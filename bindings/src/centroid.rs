@@ -1,10 +1,14 @@
 use super::{X, Y, features::Input, invalid};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
-use sklearn_rust::cluster::{CentroidInit, Clusters, KMeans, MiniBatchClusters, MiniBatchKMeans};
+use sklearn_rust::cluster::{
+    BisectingClusters, BisectingKMeans, BisectingStrategy, CentroidInit, Clusters, KMeans,
+    MiniBatchClusters, MiniBatchKMeans,
+};
 
 enum Fit {
     Lloyd(Clusters),
+    Bisect(Box<BisectingClusters>),
     Mini(Box<MiniBatchClusters>),
 }
 
@@ -23,6 +27,7 @@ impl Centroids {
         initial: (&str, Option<X<'_>>),
         weights: Option<Y<'_>>,
         mini: Option<MiniOptions>,
+        bisect: Option<&str>,
     ) -> PyResult<Self> {
         let (n_clusters, max_iter, seed, n_init, tol) = settings;
         let init = match initial {
@@ -37,6 +42,26 @@ impl Centroids {
         };
         let weights = weights.map(|w| w.as_array().to_owned());
         py.detach(move || {
+            if let Some(strategy) = bisect {
+                let cfg = BisectingKMeans {
+                    n_clusters,
+                    max_iter,
+                    seed,
+                    tol,
+                    init,
+                    n_init: n_init.ok_or("bisecting requires a positive integer n_init")?,
+                    strategy: match strategy {
+                        "biggest_inertia" => BisectingStrategy::BiggestInertia,
+                        "largest_cluster" => BisectingStrategy::LargestCluster,
+                        _ => return Err("expected 'biggest_inertia' or 'largest_cluster'"),
+                    },
+                };
+                let fit = match weights.as_ref() {
+                    Some(w) => cfg.fit_with_sample_weight(x.view(), w),
+                    None => cfg.fit(x.view()),
+                }?;
+                return Ok(Fit::Bisect(Box::new(fit)));
+            }
             let Some((
                 batch_size,
                 init_size,
@@ -93,6 +118,7 @@ impl Centroids {
         Ok(py
             .detach(|| match &self.0 {
                 Fit::Lloyd(m) => m.predict(x.view()),
+                Fit::Bisect(m) => m.predict(x.view()),
                 Fit::Mini(m) => m.predict(x.view()),
             })
             .map_err(invalid)?
@@ -102,6 +128,7 @@ impl Centroids {
         Ok(py
             .detach(|| match &self.0 {
                 Fit::Lloyd(m) => m.transform(x.view()),
+                Fit::Bisect(m) => m.transform(x.view()),
                 Fit::Mini(m) => m.transform(x.view()),
             })
             .map_err(invalid)?
@@ -112,6 +139,8 @@ impl Centroids {
         py.detach(|| match (&self.0, weights.as_ref()) {
             (Fit::Lloyd(m), None) => m.score(x.view()),
             (Fit::Lloyd(m), Some(w)) => m.score_with_sample_weight(x.view(), w),
+            (Fit::Bisect(m), None) => m.score(x.view()),
+            (Fit::Bisect(m), Some(w)) => m.score_with_sample_weight(x.view(), w),
             (Fit::Mini(m), None) => m.score(x.view()),
             (Fit::Mini(m), Some(w)) => m.score_with_sample_weight(x.view(), w),
         })
@@ -120,6 +149,7 @@ impl Centroids {
     fn centers<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
         match &self.0 {
             Fit::Lloyd(m) => &m.centers,
+            Fit::Bisect(m) => &m.centers,
             Fit::Mini(m) => m.centers(),
         }
         .clone()
@@ -128,19 +158,21 @@ impl Centroids {
     fn labels<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray1<usize>>> {
         match &self.0 {
             Fit::Lloyd(m) => Some(&m.labels),
+            Fit::Bisect(m) => Some(&m.labels),
             Fit::Mini(m) => m.labels.as_ref(),
         }
         .map(|v| v.clone().into_pyarray(py))
     }
     fn counts<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray1<f64>>> {
         match &self.0 {
-            Fit::Lloyd(_) => None,
+            Fit::Lloyd(_) | Fit::Bisect(_) => None,
             Fit::Mini(m) => Some(m.counts().clone().into_pyarray(py)),
         }
     }
     fn diagnostics(&self) -> (Option<f64>, Option<usize>, Option<usize>) {
         match &self.0 {
             Fit::Lloyd(m) => (Some(m.inertia), Some(m.iterations), None),
+            Fit::Bisect(m) => (Some(m.inertia), None, None),
             Fit::Mini(m) => (m.inertia, m.n_iter, Some(m.n_steps)),
         }
     }

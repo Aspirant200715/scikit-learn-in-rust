@@ -126,3 +126,26 @@ def test_minibatch_smoothed_inertia_and_stopping(tol):
     assert_allclose(ours.inertia_, ref.inertia_, rtol=1e-12)
     assert_allclose(ours.cluster_centers_, ref.cluster_centers_, atol=1e-12)
     assert_allclose(ours.score(x), ref.score(x), rtol=1e-12)
+
+
+@pytest.mark.parametrize("strategy", ["biggest_inertia", "largest_cluster"])
+@pytest.mark.parametrize("init", ["k-means++", "random"])
+@pytest.mark.parametrize("compressed", [False, True])
+def test_bisection_tree_routes_and_flat_distances(strategy, init, compressed):
+    x, w = cloud()
+    if compressed:
+        x = sparse.csr_matrix(x)
+    opts = dict(n_clusters=9, n_init=3, init=init, random_state=24, bisecting_strategy=strategy)
+    ours = rust.BisectingKMeans(**opts)
+    ref = cluster.BisectingKMeans(**opts).fit(x[:400], sample_weight=w[:400])
+    distances = ours.fit_transform(x[:400], sample_weight=w[:400])
+    assert clone(ours).bisecting_strategy == strategy
+    assert_allclose(ours.cluster_centers_, ref.cluster_centers_, atol=1e-12)
+    assert_allclose(distances, ref.transform(x[:400]), atol=1e-12)
+    assert_allclose(ours.inertia_, ref.inertia_, rtol=1e-12)
+    assert_array_equal(ours.labels_, ref.labels_)
+    query = x[400:]
+    assert_array_equal(ours.predict(query), ref.predict(query))
+    assert np.any(ours.predict(query) != ours.transform(query).argmin(axis=1))
+    assert_allclose(ours.score(query, sample_weight=w[400:]),
+                    ref.score(query, sample_weight=w[400:]), rtol=1e-12)

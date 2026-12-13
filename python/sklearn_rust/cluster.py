@@ -19,7 +19,7 @@ class _Centroids(_Estimator):
             initial = (self.init, None) if isinstance(self.init, str) else ("centers", _array(self.init))
             settings = (_integer(self.n_clusters, "n_clusters", 1),
                         _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), runs, self.tol)
-            model = _native.Centroids(x, settings, initial, weights, self._options(online))
+            model = _native.Centroids(x, settings, initial, weights, *self._options(online))
         self.cluster_centers_ = model.centers()
         inertia, iterations, steps = model.diagnostics()
         for name, value in (("inertia_", inertia), ("n_iter_", iterations), ("n_steps_", steps),
@@ -72,7 +72,24 @@ class KMeans(_Centroids):
     def _options(self, online):
         if self.algorithm != "lloyd":
             raise ValueError("Expected algorithm='lloyd'")
-        return None
+        return None, None
+
+
+class BisectingKMeans(KMeans):
+    """Split one group at a time. Predict along the fitted binary tree."""
+    _params = KMeans._params + ("bisecting_strategy",)
+
+    def __init__(self, n_clusters=8, *, init="random", n_init=1, random_state=None,
+                 max_iter=300, tol=1e-4, algorithm="lloyd", bisecting_strategy="biggest_inertia"):
+        super().__init__(n_clusters, max_iter, random_state, init=init, n_init=n_init,
+                         tol=tol, algorithm=algorithm)
+        self.bisecting_strategy = bisecting_strategy
+
+    def _options(self, online):
+        super()._options(online)
+        if self.bisecting_strategy not in ("biggest_inertia", "largest_cluster"):
+            raise ValueError("Expected 'biggest_inertia' or 'largest_cluster'")
+        return None, self.bisecting_strategy
 
 
 class MiniBatchKMeans(_Centroids):
@@ -95,7 +112,7 @@ class MiniBatchKMeans(_Centroids):
         if limit is not None:
             limit = _integer(limit, "max_no_improvement", 0)
         return (_integer(self.batch_size, "batch_size", 1), size, limit,
-                self.reassignment_ratio, self.compute_labels, online)
+                self.reassignment_ratio, self.compute_labels, online), None
 
     def partial_fit(self, X, y=None, sample_weight=None):
         return self._train(X, sample_weight, True)
