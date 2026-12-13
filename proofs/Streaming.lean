@@ -73,6 +73,16 @@ theorem bisect_sse (a b left right u v old x y : Int)
     grind
   omega
 
+-- Mean shift maximizes a sum of positive parts max(0, h² - distance²).
+-- On the old neighborhood, taking its mean increases the unclipped sum;
+-- dropping newly negative terms and adding new neighbors can only help.
+theorem shift_step (n total squares old mean radius adjusted : Int)
+    (hn : 0 ≤ n) (hm : total = n*mean)
+    (h : n*radius^2 - sse n total squares mean ≤ adjusted) :
+    n*radius^2 - sse n total squares old ≤ adjusted := by
+  have bound := centroid_step n total squares old mean hn hm
+  omega
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by

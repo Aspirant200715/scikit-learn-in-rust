@@ -183,7 +183,7 @@ impl Index {
             (self.defaults.n_neighbors, f64::INFINITY)
         }
     }
-    fn collect(
+    fn gather(
         &self,
         row: ArrayView1<f64>,
         exclude: Option<usize>,
@@ -206,13 +206,33 @@ impl Index {
         } else {
             search.descend(&self.order, 0)?;
         }
-        finish_neighbors(edges, k);
         Ok(())
+    }
+    fn collect(
+        &self,
+        row: ArrayView1<f64>,
+        exclude: Option<usize>,
+        limits: (usize, f64),
+        edges: &mut Vec<Edge>,
+    ) -> Result<()> {
+        self.gather(row, exclude, limits, edges)?;
+        finish_neighbors(edges, limits.0);
+        Ok(())
+    }
+    /// Internal radius queries can reuse a worker's buffer without sorting
+    /// by distance or allocating an entire graph.
+    pub(crate) fn within(
+        &self,
+        row: ArrayView1<f64>,
+        radius: f64,
+        edges: &mut Vec<Edge>,
+    ) -> Result<()> {
+        self.gather(row, None, (self.n_samples_fit(), radius), edges)
     }
     pub(crate) fn search(&self, row: ArrayView1<f64>, edges: &mut Vec<Edge>) -> Result<()> {
         self.collect(row, None, self.limits(), edges)
     }
-    fn map<T: Send>(
+    pub(crate) fn map<T: Send>(
         &self,
         x: Option<&Matrix>,
         limits: (usize, f64),

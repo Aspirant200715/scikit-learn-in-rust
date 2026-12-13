@@ -395,6 +395,12 @@ greatest inertia or the most rows. `predict` follows the two-way decision
 at each branch. The nearest final center can be in another branch;
 [compare the two decisions](tests/cluster.rs) with `fit.leaves.predict`.
 
+`MeanShift` finds peaks without specifying a cluster count. It moves each
+seed to the mean of its neighbors, then keeps the densest candidate within
+each bandwidth. Use `bin_seeding` to start fewer searches, or supply seeds
+directly. `estimate_bandwidth` can sample rows before making exact neighbor
+queries. Both routines reuse per-worker buffers instead of storing a graph.
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -540,9 +546,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 111 | Mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
+| Rust core in this repository | 112 | Mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 92 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 91 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

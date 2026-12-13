@@ -5,6 +5,8 @@ mod centroid;
 pub use centroid::{CentroidInit, Clusters, KMeans};
 mod density;
 pub use density::{DBSCAN, DensityClusters};
+mod mean_shift;
+pub use mean_shift::{MeanShift, MeanShiftClusters, estimate_bandwidth, get_bin_seeds};
 mod mini_batch;
 pub use mini_batch::{MiniBatchClusters, MiniBatchKMeans};
 mod spectral;
@@ -15,5 +17,5 @@ pub use ferrolearn_cluster as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_cluster::{
     AffinityPropagation, AgglomerativeClustering, Birch, FeatureAgglomeration, Hdbscan as HDBSCAN,
-    Linkage, MeanShift, OPTICS, SpectralClustering,
+    Linkage, OPTICS, SpectralClustering,
 };

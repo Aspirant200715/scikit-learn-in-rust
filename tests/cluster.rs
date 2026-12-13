@@ -1,5 +1,8 @@
 use sklearn_rust::{
-    cluster::{BisectingKMeans, BisectingStrategy, CentroidInit, DBSCAN, KMeans, MiniBatchKMeans},
+    cluster::{
+        BisectingKMeans, BisectingStrategy, CentroidInit, DBSCAN, KMeans, MeanShift,
+        MiniBatchKMeans, estimate_bandwidth, get_bin_seeds,
+    },
     csr::Features,
     *,
 };
@@ -213,5 +216,48 @@ fn bisections_use_weighted_child_means_and_allow_a_single_root() -> Result<()> {
     let same = BisectingKMeans::new(4).fit(&Matrix::ones((5, 2)))?;
     assert_eq!(same.inertia, 0.);
     assert_eq!(same.predict(&Matrix::ones((5, 2)))?, same.labels);
+    Ok(())
+}
+
+#[test]
+fn shift_modes_merge_overlapping_seeds_and_leave_remote_rows_unassigned() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [8.], [9.], [30.]];
+    let cfg = MeanShift {
+        seeds: Some(array![[0.], [1.], [1.5], [9.], [100.]]),
+        cluster_all: false,
+        ..MeanShift::new(1.5)
+    };
+    let fit = cfg.fit(&x)?;
+    assert_eq!(fit.centers(), &array![[1.], [8.5]]);
+    assert_eq!(fit.labels, array![0, 0, 0, 1, 1, -1]);
+    assert_eq!(fit.predict(&array![[30.], [0.]])?, array![1, 0]);
+    assert_eq!(fit.iterations, 2);
+    assert!(
+        MeanShift {
+            seeds: Some(array![[-40.]]),
+            ..cfg
+        }
+        .fit(&x)
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn bandwidth_includes_the_query_and_grid_rounds_half_to_even() -> Result<()> {
+    let x = array![[-1.], [0.], [1.], [3.], [4.], [5.]];
+    assert_eq!(estimate_bandwidth(&x, 0.5, None, 0)?, 10. / 6.);
+    assert_eq!(estimate_bandwidth(&x, 0., None, 0)?, 0.);
+    assert_eq!(get_bin_seeds(&x, 2., 3)?, array![[0.], [4.]]);
+    let cfg = MeanShift {
+        bin_seeding: true,
+        min_bin_freq: 3,
+        ..MeanShift::new(2.)
+    };
+    let fit = cfg.fit(&x)?;
+    assert_eq!(fit.centers(), &array![[4.], [0.]]);
+    let repeated = MeanShift::default().fit(&Matrix::zeros((213, 3)))?;
+    assert_eq!(repeated.bandwidth, 0.);
+    assert_eq!(repeated.centers().dim(), (1, 3));
     Ok(())
 }
