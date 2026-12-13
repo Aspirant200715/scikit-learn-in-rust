@@ -108,6 +108,48 @@ x = [[0], [5], [6]]
 fit = KNeighborsClassifier(3, weights="distance")
 fit.fit(x, [0, 1, 1])
 print(fit.predict([[1]]))  # [0]`
+  },
+  {
+    title: "Can a test row choose your features?",
+    text: "Column two is always 8 in training. A test observation of 100 would make it look useful if we included it when selecting columns. Learn the median and the variance mask before looking at that row.",
+    try: "Fit both steps again with the test row included. How many columns survive? Explain why this would leak information even without any test labels.",
+    imports: "impute::{SimpleImputer, Strategy}, feature_selection::VarianceThreshold",
+    rust: `let train = array![[1., 8.], [2., 8.], [12., 8.]];
+let test = array![[f64::NAN, 100.]];
+let fill = SimpleImputer::new(Strategy::Median).fit(&train)?;
+let keep = VarianceThreshold(0.).fit(&fill.transform(&train)?)?;
+let clean = keep.transform(&fill.transform(&test)?)?;
+println!("{clean:?}"); // [[2.0]]`,
+    python: `from sklearn_rust import SimpleImputer, VarianceThreshold
+
+train = [[1, 8], [2, 8], [12, 8]]
+test = [[float("nan"), 100]]
+fill = SimpleImputer(strategy="median").fit(train)
+keep = VarianceThreshold().fit(fill.transform(train))
+print(keep.transform(fill.transform(test)))  # [[2.]]`
+  },
+  {
+    title: "Would a constant prediction do as well?",
+    text: "A baseline can ignore every feature and predict the training median, 7. The two unseen targets are 13 and 15, so the baseline misses by 7 on average. Compare ridge on those same rows. Lower mean absolute error (MAE) wins.",
+    try: "Replace the unseen targets with 7 and 8. Which model wins now? A trend in the training set need not continue.",
+    imports: "dummy::{DummyRegressor, Statistic}, linear_model::Ridge, metrics::native::mean_absolute_error",
+    rust: `let x = array![[1.], [2.], [3.], [4.], [5.]];
+let y = array![3., 5., 7., 9., 11.];
+let test = array![[6.], [7.]];
+let truth = array![13., 15.];
+let base = DummyRegressor::fit(&x, &y, Statistic::Median)?;
+let ridge = Ridge::new(1.).fit(&x, &y)?;
+for pred in [base.predict(&test)?, ridge.predict(&test)?] {
+    println!("{:.2}", mean_absolute_error(&truth, &pred)?);
+}`,
+    python: `from sklearn_rust import DummyRegressor, Ridge
+from sklearn_rust.metrics import mean_absolute_error
+
+x, y = [[1], [2], [3], [4], [5]], [3, 5, 7, 9, 11]
+test, truth = [[6], [7]], [13, 15]
+for model in [DummyRegressor(strategy="median"), Ridge()]:
+    pred = model.fit(x, y).predict(test)
+    print(round(mean_absolute_error(truth, pred), 2))`
   }
 ];
 
@@ -132,7 +174,11 @@ function showLesson() {
   });
   $("copy").textContent = "Copy code";
 }
-steps.forEach((button,i) => button.onclick = () => { current = i; showLesson(); });
+steps.forEach((button,i) => button.onclick = () => {
+  current = i;
+  showLesson();
+  if (matchMedia("(max-width:820px)").matches) $("lesson").scrollIntoView();
+});
 for (const lang of ["rust","python"]) $(lang).onclick = () => { language = lang; showLesson(); };
 $("next").onclick = () => {
   if (current === lessons.length - 1) { location.hash = "lab"; return; }
@@ -212,11 +258,16 @@ function display() {
 $("prevPage").onclick = () => { page--; display(); };
 $("nextPage").onclick = () => { page++; display(); };
 $("search").oninput = $("source").onchange = () => { page = 0; display(); };
-$("showPython").onclick = () => {
+function showPython() {
   $("search").value = "";
   $("source").value = "python";
   $("source").onchange();
-};
+}
+$("showPython").onclick = showPython;
+window.addEventListener("hashchange", () => {
+  if (location.hash === "#python-api") showPython();
+});
+if (location.hash === "#python-api") showPython();
 display();
 fetch("estimators.json").then(response => response.json()).then(rows => {
   inventory = rows;

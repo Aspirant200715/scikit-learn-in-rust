@@ -58,10 +58,23 @@ model.partial_fit([[2], [3]], [5, 7])
 print(model.predict([[4]]))  # [8.16666667]
 ```
 
-Python also exposes `LinearRegression`, `StandardScaler`, `GaussianNB`,
-`KMeans`, `KernelDensity`, `KNeighborsClassifier` and `KNeighborsRegressor`.
-Dense arrays are copied before releasing the
-GIL. Use `partial_fit` on ridge, the scaler or Gaussian NB to bound batch size.
+Browse the [Python bindings](https://dmoliveira.github.io/scikit-learn-in-rust/#python-api).
+Dense arrays are copied before releasing the GIL. Use `partial_fit` on `Ridge`,
+`StandardScaler`, `MaxAbsScaler`, `MinMaxScaler` or `GaussianNB` to bound batch size.
+
+## 📏 Evaluate a model
+
+Fit `SimpleImputer` and `VarianceThreshold` on training rows, then reuse both
+on the test set. Compare your model to a `DummyClassifier` or `DummyRegressor`
+using the same held-out rows. [Run the example](examples/baseline.rs):
+
+```sh
+cargo run --locked --example baseline
+# Held-out MAE: training median 7.00, ridge 0.64
+```
+
+`sklearn_rust::metrics::native` in Rust and `sklearn_rust.metrics` in Python
+provide accuracy, balanced accuracy, one-vs-rest F1, MAE, MSE, RMSE and R².
 
 ## 🧭 Algorithm coverage
 
@@ -71,9 +84,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 33 | Ridge, KMeans, k-nearest neighbors, GaussianNB, sparse coding, TF-IDF |
+| Rust core in this repository | 43 | Ridge, KMeans, nearest neighbors, scalers, imputation, sparse coding, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 170 | Forests, boosting, SVMs, PCA, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 160 | Forests, boosting, SVMs, PCA, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
