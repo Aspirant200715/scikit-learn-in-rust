@@ -183,6 +183,33 @@ square matrix over features unless you explicitly call `covariance()`.
 [Tests](tests/bayesian.rs) cover a 20,000-feature fit, integer weights,
 uncertainty in unseen directions and pruning every coefficient.
 
+## 📈 Counts, costs and rates
+
+Use `PoissonRegressor` for counts or rates, `GammaRegressor` for strictly
+positive measurements and `TweedieRegressor` with power between 1 and 2 for
+outcomes such as insurance costs that include zeros. The log link keeps
+predicted means positive. For rates, pass exposure as `sample_weight`:
+
+```rust
+use sklearn_rust::{array, linear_model::PoissonRegressor};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![[0.], [0.], [1.], [1.]];
+    let claims = array![1., 3., 4., 6.];
+    let years = array![10., 30., 10., 15.];
+    let rates = &claims / &years;
+    let fit = PoissonRegressor::new(0.).fit_with_sample_weight(&x, &rates, &years)?;
+    println!("annual rates: {:.3}", fit.predict(&array![[0.], [1.]])?);
+    Ok(())
+}
+```
+
+Training accepts dense or CSR inputs. `GlmOptions` controls regularization:
+set `l1_ratio` to mix L1 and L2 penalties on the slopes. `score` reports
+the fraction of deviance explained (D²) relative to predicting the mean.
+Power zero with the identity link reduces to ordinary squared loss.
+[Weighted fits and optimality checks →](tests/glm.rs)
+
 ## 🔎 Neighbors and outliers
 
 `NearestNeighbors` uses exact Euclidean distance. For low-dimensional data
@@ -444,7 +471,8 @@ cargo run --locked --example baseline
 ```
 
 `sklearn_rust::metrics::native` in Rust and `sklearn_rust.metrics` in Python
-provide accuracy, balanced accuracy, one-vs-rest F1, MAE, MSE, RMSE and R².
+provide accuracy, balanced accuracy, one-vs-rest F1, MAE, MSE, RMSE, R²,
+Poisson, Gamma and Tweedie deviances, and the Tweedie D² score.
 
 ## 🧭 Algorithm coverage
 
@@ -454,9 +482,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 106 | Random projections, Bayesian ridge, ARD, iterative and KNN imputation, polynomial features, categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
+| Rust core in this repository | 109 | Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, KMeans, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 97 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 94 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

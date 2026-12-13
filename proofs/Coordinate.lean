@@ -85,4 +85,20 @@ theorem diagonal_gap (noise a b c d : Int) :
   unfold predictive
   grind
 
+-- L1 optimality: a zero slope is optimal for this coordinate if its
+-- smooth gradient is in [-penalty, penalty]. An active slope balances
+-- the signed penalty. In either case the tangent plus penalty cannot fall.
+theorem l1_stationarity (gradient penalty w x : Int)
+    (lo : -penalty ≤ -gradient) (hi : -gradient ≤ penalty)
+    (active : -gradient*w = penalty*magnitude w) :
+    0 ≤ gradient*(x-w) + penalty*(magnitude x - magnitude w) := by
+  have := support_bound penalty (-gradient) x lo hi
+  grind
+
+-- At Tweedie power 3/2 and positive mean m², half the deviance is
+-- 2*(sqrt(y)-m)^2/m. Clear m to avoid both division and cancellation.
+theorem tweedie_square (r m : Int) :
+    -4*r*m + 2*r*r + 2*m*m = 2*(r-m)^2 := by
+  grind
+
 end Coordinate

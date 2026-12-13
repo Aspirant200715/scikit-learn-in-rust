@@ -1,5 +1,6 @@
 //! Pairwise kernels and single-output scores. `native` is available in both configurations.
 //! `full` also retains the original FerroLearn metric signatures at module level.
+pub(crate) mod deviance;
 pub mod pairwise;
 #[cfg(feature = "full")]
 pub use ferrolearn_metrics::*;
@@ -7,6 +8,10 @@ pub use ferrolearn_metrics::*;
 pub use native::*;
 
 pub mod native {
+    pub use super::deviance::{
+        d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
+        mean_poisson_deviance, mean_tweedie_deviance, mean_tweedie_deviance_with_sample_weight,
+    };
     use crate::{Labels, Result, Vector};
     use std::collections::BTreeMap;
 

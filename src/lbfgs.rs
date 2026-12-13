@@ -50,13 +50,31 @@ fn direction(history: &mut VecDeque<Pair>, gradient: &[f64]) -> Vec<f64> {
 }
 
 pub(super) fn minimize(
-    mut params: Vec<f64>,
+    params: Vec<f64>,
     max_iter: usize,
     tol: f64,
     evaluate: impl Fn(&[f64], &mut [f64]) -> f64,
 ) -> Result<Solution> {
+    minimize_l1(params, max_iter, tol, 0, 0., evaluate)
+}
+
+/// Orthant-wise L-BFGS for an L1 penalty on the first `width` parameters.
+/// The evaluator supplies only the smooth part. Keep curvature pairs smooth
+/// but use the minimum-norm subgradient for descent and stopping.
+pub(super) fn minimize_l1(
+    mut params: Vec<f64>,
+    max_iter: usize,
+    tol: f64,
+    width: usize,
+    l1: f64,
+    evaluate: impl Fn(&[f64], &mut [f64]) -> f64,
+) -> Result<Solution> {
+    let width = if l1 == 0. { 0 } else { width };
+    let objective = |w: &[f64], g: &mut [f64]| {
+        evaluate(w, g) + l1 * w[..width].iter().map(|v| v.abs()).sum::<f64>()
+    };
     let mut gradient = vec![0.; params.len()];
-    let mut loss = evaluate(&params, &mut gradient);
+    let mut loss = objective(&params, &mut gradient);
     if !loss.is_finite() || gradient.iter().any(|v| !v.is_finite()) {
         return Err("invalid objective; rescale features or weights");
     }
@@ -64,13 +82,38 @@ pub(super) fn minimize(
     let mut trial = params.clone();
     let mut next_grad = gradient.clone();
     let mut iterations = 0;
-    while iterations < max_iter && gradient.iter().any(|v| v.abs() > tol) {
-        let mut d = direction(&mut history, &gradient);
-        let mut slope = dot(&gradient, &d);
+    let mut pseudo = Vec::new();
+    let gradient_norm = loop {
+        let g = if width == 0 {
+            &gradient
+        } else {
+            pseudo.clone_from(&gradient);
+            for (v, &w) in pseudo.iter_mut().zip(&params[..width]) {
+                *v += if w > 0. {
+                    l1
+                } else if w < 0. {
+                    -l1
+                } else {
+                    -v.clamp(-l1, l1)
+                };
+            }
+            &pseudo
+        };
+        let norm = g.iter().map(|v| v.abs()).fold(0., f64::max);
+        if iterations >= max_iter || norm <= tol {
+            break norm;
+        }
+        let mut d = direction(&mut history, g);
+        for j in 0..width {
+            if d[j] * g[j] >= 0. {
+                d[j] = 0.;
+            }
+        }
+        let mut slope = dot(g, &d);
         if !slope.is_finite() || slope >= 0. {
             history.clear();
-            d = direction(&mut history, &gradient);
-            slope = dot(&gradient, &d);
+            d = direction(&mut history, g);
+            slope = dot(g, &d);
         }
         if !slope.is_finite() {
             return Err("gradient overflow; rescale features");
@@ -84,10 +127,19 @@ pub(super) fn minimize(
         for _ in 0..50 {
             trial.copy_from_slice(&params);
             add(&mut trial, rate, &d);
+            // Stop at a zero crossing. A coefficient can enter the other
+            // orthant on the next iteration if its gradient warrants it.
+            let mut change = rate * slope;
+            for j in 0..width {
+                if params[j] * trial[j] < 0. {
+                    change -= g[j] * trial[j];
+                    trial[j] = 0.;
+                }
+            }
             next_grad.fill(0.);
-            let candidate = evaluate(&trial, &mut next_grad);
+            let candidate = objective(&trial, &mut next_grad);
             if candidate.is_finite()
-                && candidate <= loss + 1e-4 * rate * slope
+                && candidate <= loss + 1e-4 * change
                 && next_grad.iter().all(|v| v.is_finite())
             {
                 loss = candidate;
@@ -97,7 +149,7 @@ pub(super) fn minimize(
             rate *= 0.5;
         }
         if !accepted {
-            break;
+            break norm;
         }
         std::mem::swap(&mut params, &mut trial);
         std::mem::swap(&mut gradient, &mut next_grad);
@@ -120,8 +172,7 @@ pub(super) fn minimize(
             });
         }
         iterations += 1;
-    }
-    let gradient_norm = gradient.iter().map(|v| v.abs()).fold(0., f64::max);
+    };
     Ok(Solution {
         params,
         iterations,
