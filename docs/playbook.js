@@ -906,6 +906,111 @@ visits = [[9,1,8,1], [8,1,9,1], [1,8,1,9], [1,9,1,8]]
 fit = SpectralCoclustering(2).fit(visits)
 print("Readers:", fit.row_labels_)
 print("Topics:", fit.column_labels_)`
+  },
+  {
+    title: "Can distances alone recover a triangle?",
+    text: "A surveyor reports side lengths of 3, 4 and 5. Classical multidimensional scaling squares the distances, subtracts row and column means, adds back the overall mean and multiplies by −½. That gives inner products for a centered map. Two eigenvectors recover the triangle.",
+    try: "Compute the distance between the first and third rows. It should be 4. Request just one coordinate and check which lengths change.",
+    imports: "manifold::ClassicalMDS",
+    rust: `let d = array![[0.,3.,4.],[3.,0.,5.],[4.,5.,0.]];
+let fit = ClassicalMDS(2).fit(&d)?;
+let z = fit.embedding;
+let side = &z.row(0) - &z.row(2);
+println!("Coordinates: {z}");
+println!("Side: {:.3}", side.dot(&side).sqrt());`,
+    python: `import numpy as np
+from sklearn_rust import ClassicalMDS
+
+d = [[0,3,4],[3,0,5],[4,5,0]]
+fit = ClassicalMDS(2, metric="precomputed").fit(d)
+z = fit.embedding_
+print("Coordinates:", z)
+print("Side:", np.linalg.norm(z[0] - z[2]))`
+  },
+  {
+    title: "How much distortion does a flat map introduce?",
+    text: "Four landmarks are equally distant from one another. A regular tetrahedron fits them exactly in three dimensions. A plane cannot. Metric MDS repeatedly updates the coordinates to reduce stress: the sum of squared differences between requested and achieved distances over all pairs.",
+    try: "Change the dimension from 2 to 3. Then use a random start and compare the number of iterations with a classical start.",
+    imports: "manifold::{MDS, DistanceMetric}",
+    rust: `let d = array![[0.,1.,1.,1.],[1.,0.,1.,1.],
+               [1.,1.,0.,1.],[1.,1.,1.,0.]];
+let cfg = MDS { metric: DistanceMetric::Precomputed,
+    ..MDS::new(2) };
+let fit = cfg.fit(&d)?;
+println!("Stress: {:.5}", fit.stress);
+println!("Steps: {}", fit.iterations);`,
+    python: `from sklearn_rust import MDS
+
+d = [[0,1,1,1],[1,0,1,1],[1,1,0,1],[1,1,1,0]]
+fit = MDS(2, metric="precomputed").fit(d)
+print("Stress:", fit.stress_)
+print("Steps:", fit.n_iter_)`
+  },
+  {
+    title: "Two stops are close on a map. How far apart is the walk?",
+    text: "Follow a U-shaped path in unit steps. The straight line between the first and last stops measures 2, but walking the trail takes 6. Isomap links nearby stops and measures shortest paths through those links. A line can represent every walking distance here.",
+    try: "Raise the radius to 2. What is the new shortest path from start to finish? Check whether one coordinate still captures all the distances.",
+    imports: "manifold::{Isomap, IsomapNeighbors}",
+    rust: `let x = array![[0.,0.],[1.,0.],[2.,0.],[2.,1.],
+               [2.,2.],[1.,2.],[0.,2.]];
+let cfg = Isomap {
+    neighbors: IsomapNeighbors::Radius(1.),
+    ..Isomap::new(1)
+};
+let fit = cfg.fit(&x)?;
+println!("Walk: {}", fit.dist_matrix[[0,6]]);
+println!("Error: {:.5}", fit.reconstruction_error());`,
+    python: `from sklearn_rust import Isomap
+
+x = [[0,0],[1,0],[2,0],[2,1],[2,2],[1,2],[0,2]]
+cfg = Isomap(n_components=1, n_neighbors=None, radius=1)
+fit = cfg.fit(x)
+print("Walk:", fit.dist_matrix_[0,6])
+print("Error:", fit.reconstruction_error())`
+  },
+  {
+    title: "Where does a new stop belong on a learned route?",
+    text: "Locally linear embedding represents each training stop as a weighted combination of neighbors. The weights sum to one. The map tries to preserve these combinations with one coordinate per stop. For a new stop, fit its weights in the original space and reuse them on the map.",
+    try: "The new stop is halfway between the first two. Compare its coordinate with the mean of their coordinates. What changes with three neighbors?",
+    imports: "manifold::LocallyLinearEmbedding",
+    rust: `let x = array![[0.,0.],[1.,0.],[2.,0.],
+               [3.,0.5],[4.,1.5],[5.,3.]];
+let cfg = LocallyLinearEmbedding {
+    n_neighbors: 2, ..LocallyLinearEmbedding::new(1)
+};
+let fit = cfg.fit(&x)?;
+let z = fit.transform(&array![[0.5,0.]])?;
+println!("Training: {}", fit.embedding);
+println!("Midpoint: {z}");`,
+    python: `from sklearn_rust import LocallyLinearEmbedding
+
+x = [[0,0],[1,0],[2,0],[3,.5],[4,1.5],[5,3]]
+cfg = LocallyLinearEmbedding(n_neighbors=2, n_components=1)
+fit = cfg.fit(x)
+print("Training:", fit.embedding_)
+print("Midpoint:", fit.transform([[.5,0]]))`
+  },
+  {
+    title: "Can you trust the nearest neighbors in a t-SNE plot?",
+    text: "Map a three-dimensional helix to a plane. Perplexity controls the scale at which t-SNE measures similarity. Trustworthiness asks a separate question: were the five closest neighbors on the map also close in the original features? A score of 1 means no intrusions at that scale.",
+    try: "Compare perplexities 4 and 20, holding the scoring neighborhood at five. A wide gap between two islands need not mean that they were far apart in the original space.",
+    imports: "Matrix, manifold::{TSNE, DistanceMetric, trustworthiness}",
+    rust: `let x = Matrix::from_shape_fn((60,3), |(i,j)| {
+    let t = 0.18*i as f64;
+    [t.cos(), t.sin(), t/4.][j]
+});
+let cfg = TSNE { perplexity: 8., max_iter: 500,
+    ..TSNE::new(2) };
+let z = cfg.fit_transform(&x)?;
+let t = trustworthiness(&x, &z, 5, DistanceMetric::Euclidean)?;
+println!("Trustworthiness: {t:.3}");`,
+    python: `import numpy as np
+from sklearn_rust.manifold import TSNE, trustworthiness
+
+t = .18 * np.arange(60)
+x = np.column_stack([np.cos(t), np.sin(t), t/4])
+z = TSNE(2, perplexity=8, max_iter=500).fit_transform(x)
+print("Trustworthiness:", trustworthiness(x, z, n_neighbors=5))`
   }
 ];
 

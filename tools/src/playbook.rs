@@ -239,27 +239,33 @@ pub fn lessons() -> Result<()> {
         const {models}=await import('./models.js');
         const {clusterChecks,lloyd,stream,divisions,modes,exemplars,wardCuts,birchTrees,
                prefixes,strengths,partitions}=await import('./cluster-data.js');
+        const {mapChecks,stressMaps,paths,localMaps,islands}=await import('./manifold-data.js');
         const specs=[['kmeans',lloyd],['mini-batch',stream],['bisecting',divisions],
                      ['mean-shift',modes],['affinity',exemplars],['ward',wardCuts],
-                     ['birch',birchTrees],['optics',prefixes],['hdbscan',strengths],['spectral',partitions]];
+                     ['birch',birchTrees],['optics',prefixes],['hdbscan',strengths],['spectral',partitions],
+                     ['mds',stressMaps,mapChecks],['isomap',paths,mapChecks],
+                     ['lle',localMaps,mapChecks],['tsne',islands,mapChecks]];
         let max=0;
-        for(const [id,fits] of specs) {
+        for(const [id,fits,checks=clusterChecks] of specs) {
             const model=models.find(m=>m.id===id);
             const [lo,hi,step]=model.range;
             if(Math.round((hi-lo)/step)+1!==fits.length) throw Error('slider size: '+id);
+            const tolerance=id==='lle'?5.01e-7:1e-12;
             for(let i=0;i<fits.length;i++) {
                 const field=model.build(id==='affinity'?hi-step*i:lo+step*i);
                 const expected=fits[i].at(-1);
-                clusterChecks.forEach((p,j)=>{
+                checks.forEach((p,j)=>{
                     if(!Number.isFinite(field.height(...p)))throw Error('invalid height: '+id);
-                    max=Math.max(max,Math.abs(field.probe(...p)-expected[j]));
+                    const error=Math.abs(field.probe(...p)-expected[j])/tolerance;
+                    if(!(error<=1))throw Error('probe mismatch: '+id+' setting '+i+' sample '+j);
+                    max=Math.max(max,error);
                 });
             }
         }
         return max;")?;
     ensure!(
-        error.as_f64().is_some_and(|e| e < 1e-12),
-        "clustering probes disagree with Rust: {error}"
+        error.as_f64().is_some_and(|v| v <= 1.),
+        "cluster or manifold probes exceeded tolerance by a factor of {error}"
     );
     for width in [1280, 390] {
         check_viewer(&mut browser, width)?;

@@ -111,6 +111,7 @@ pub fn stage() -> Result<()> {
         ("rate", "rate_surface"),
         ("projection", "projection_surface"),
         ("cluster", "cluster_surfaces"),
+        ("manifold", "manifold_surfaces"),
     ] {
         let data = fs::File::create(out.join(format!("{name}-data.js")))?;
         super::run(

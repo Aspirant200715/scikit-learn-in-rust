@@ -6,6 +6,7 @@ import {rateChecks,rates} from "./rate-data.js";
 import {sketches} from "./projection-data.js";
 import {sites,lloyd,stream,divisions,modes,exemplars,wardCuts,birchTrees,visitOrder,
         coreRadius,prefixes,arcSamples,strengths,orbit,partitions} from "./cluster-data.js";
+import {stressMaps,trail,trailLength,paths,localMaps,islands} from "./manifold-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -173,6 +174,53 @@ function spectral(k) {
     height:(x,z)=>1-Math.exp(-.5*probe(x,z)), probe, dots:orbit, pitch:.67,
     pins:[[...orbit[0],"ANCHOR"],[...orbit[74],"INNER RING"]],
     readout:`Anchor group: ${outer}/60 outer · ${ids.length-outer}/28 inner · second eigenvalue ${gap.toFixed(3)}`
+  };
+}
+
+function mds(step) {
+  const [points,target,stress]=stressMaps[step-1];
+  const rest=points.slice(1);
+  const probe=(x,z)=>rest.reduce((loss,p,i)=>loss+(Math.sqrt(sq(x,z,p))-target[i+1])**2,0);
+  return {
+    height:(x,z)=>.05+.92*(1-Math.exp(-2.1*probe(x,z))), probe, dots:points, pitch:.68,
+    pins:[[...points[0],"SITE A"],[...points[2],"SITE C"]],
+    readout:`Total stress ${stress.toFixed(5)} · site A cost ${probe(...points[0]).toFixed(5)}`
+  };
+}
+
+function isomap(k) {
+  const [d,error]=paths[k-2];
+  const probe=(x,z)=>trail.reduce((high,p,i)=>Math.max(high,(.18+.82*d[i]/trailLength)*Math.exp(-sq(x,z,p)/.012)),0);
+  return {
+    height:probe, probe, dots:trail, pitch:.69,
+    pins:[[...trail[0],"START"],[...trail.at(-1),"FINISH"]],
+    readout:`Shortest path ${d.at(-1).toFixed(3)} · 1D reconstruction error ${error.toFixed(4)}`
+  };
+}
+
+function localMap(k) {
+  const [grid,error]=localMaps[k-3];
+  const n=Math.sqrt(grid.length)-1;
+  const probe=(x,z)=>{
+    const u=Math.max(0,Math.min(n,x*n)), v=Math.max(0,Math.min(n,z*n));
+    const i=Math.min(n-1,Math.floor(u)), j=Math.min(n-1,Math.floor(v));
+    const row=b=>grid[b*(n+1)+i]*(1-u+i)+grid[b*(n+1)+i+1]*(u-i);
+    return (row(j)*(1-v+j)+row(j+1)*(v-j))/1e6;
+  };
+  return {
+    height:probe,probe,dots:trail,pitch:.78,
+    pins:[[...trail[0],"START"],[...trail.at(-1),"FINISH"]],
+    readout:`${grid.length.toLocaleString("en-US")} query points · reconstruction error ${error.toExponential(2)}`
+  };
+}
+
+function tsne(perplexity) {
+  const [sites,score,loss]=islands[(perplexity-4)/2];
+  const probe=(x,z)=>sites.reduce((s,p)=>s+Math.exp(-sq(x,z,p)/.011),0);
+  return {
+    height:(x,z)=>1-Math.exp(-.18*probe(x,z)),probe,dots:sites,pitch:.53,
+    pins:ends(sites,i=>`ROW ${i+1}`),
+    readout:`Trustworthiness at 5 neighbors ${score.toFixed(3)} · KL divergence ${loss.toFixed(3)}`
   };
 }
 
@@ -605,5 +653,29 @@ export const models = [
     title:"Can a cluster wrap around another?",
     text:"The two rings have the same center. Rust links each row to its nearest neighbors, embeds the graph and uses pivoted QR to divide it. Height shows the smoothed concentration of rows grouped with the anchor. Add neighbors until connections cross the gap between rings.",
     label:"Neighbors", range:[5,35,2,9]
+  },
+  {
+    id:"mds", name:"Multidimensional scaling", build:mds,
+    title:"Where should the next point go?",
+    text:"Seven sites have known pairwise distances. Pause the optimizer after any step. Hold six sites fixed and imagine moving A across the map. Height is the cost of getting A’s six distances wrong. Low ground means a better fit. The total stress includes every pair.",
+    label:"Optimizer steps", range:[1,stressMaps.length,1,4]
+  },
+  {
+    id:"isomap", name:"Isomap", build:isomap,
+    title:"When does a graph invent a shortcut?",
+    text:"Follow 39 stops around a curved trail. Height along the ridge grows with shortest-path distance from the start. Increase the number of neighbors until a link jumps across the gap. Can a line still preserve the travel distances?",
+    label:"Neighbors", range:[2,17,1,3]
+  },
+  {
+    id:"lle", name:"Locally linear embedding", build:localMap,
+    title:"Which stops shape a new location?",
+    text:"The dots follow the same trail as in Isomap. Rust learns one coordinate per stop with regularization 0.03, then interpolates locations across the plane using nearby stops. Height shows the coordinate on a compressed scale. Cliffs can appear where a small move changes the chosen neighbors.",
+    label:"Neighbors", range:[3,12,1,4]
+  },
+  {
+    id:"tsne", name:"t-SNE", build:tsne,
+    title:"Which neighbors survive the map?",
+    text:"Each dot is a five-feature row mapped to two dimensions. Hills show where dots gather, with each fit scaled to the frame. Perplexity sets the effective neighborhood size. Look for a high trustworthiness score: it falls when distant rows become close neighbors on the map.",
+    label:"Perplexity", range:[4,28,2,12]
   }
 ];
