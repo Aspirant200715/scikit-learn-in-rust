@@ -27,6 +27,7 @@ from .neighbors import (
     LocalOutlierFactor, NearestCentroid, NearestNeighbors, NeighborhoodComponentsAnalysis, RadiusNeighborsClassifier,
     RadiusNeighborsRegressor, RadiusNeighborsTransformer,
 )
+from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 
 __all__ = [
@@ -53,6 +54,7 @@ __all__ = [
     "AdditiveChi2Sampler", "KernelCenterer", "PolynomialCountSketch", "RBFSampler",
     "SkewedChi2Sampler",
     "Nystroem", "KernelRidge",
+    "LabelPropagation", "LabelSpreading", "SelfTrainingClassifier",
 ]
 
 

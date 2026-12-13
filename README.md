@@ -155,6 +155,9 @@ scores. Both work with dense and CSR features. The default RBF graph takes
 quadratic space during fitting. Choose `Affinity::Knn(k)` to keep only
 `k` neighbor IDs per row. `SelfTrainingClassifier` instead refits a classifier
 on confident predictions. [See the Rust examples and checks](tests/semi_supervised.rs).
+The optional NumPy interface uses `-1` for unknown labels. Its
+[reference comparisons](tests/test_semi_supervised.py) check both kernels,
+mixed dense/CSR queries and the round each pseudo-label was assigned.
 
 ```rust
 use sklearn_rust::{array, semi_supervised::{LabelPropagation, UNLABELED}};

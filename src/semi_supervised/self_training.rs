@@ -1,5 +1,5 @@
 use super::{UNLABELED, known_classes};
-use crate::{Axis, Labels, Matrix, Result, argmax, check};
+use crate::{Axis, Error, Labels, Matrix, Result, argmax, check};
 
 #[derive(Debug, Clone, Copy)]
 pub enum Criterion {
@@ -61,20 +61,41 @@ impl SelfTrainingClassifier {
         probabilities: impl Fn(&M, &Matrix) -> Result<Matrix>,
     ) -> Result<SelfTrained<M>> {
         check(x, x.ncols())?;
-        if x.nrows() != y.len()
-            || matches!(self.criterion, Criterion::KBest(0))
-            || matches!(self.criterion,Criterion::Threshold(t) if !(0.0..1.0).contains(&t))
-        {
-            return Err("expected matching labels, threshold in [0,1) or positive k");
+        if x.nrows() != y.len() {
+            return Err("expected one label per training row");
         }
-        let classes = known_classes(y)?;
+        self.fit_indexed(
+            y,
+            |ids, targets| train(&x.select(Axis(0), ids), &targets),
+            |model, ids| probabilities(model, &x.select(Axis(0), ids)),
+            std::convert::identity,
+        )
+    }
+
+    /// Supply row access through callbacks for sparse or externally stored data.
+    /// The training callback receives row IDs and their current labels. Prediction
+    /// must return rows in the requested order and columns in sorted class order.
+    /// `invalid` converts validation failures to the callbacks' error type.
+    pub fn fit_indexed<M, E>(
+        &self,
+        y: &Labels,
+        train: impl Fn(&[usize], Labels) -> std::result::Result<M, E>,
+        probabilities: impl Fn(&M, &[usize]) -> std::result::Result<Matrix, E>,
+        invalid: fn(Error) -> E,
+    ) -> std::result::Result<SelfTrained<M>, E> {
+        if matches!(self.criterion, Criterion::KBest(0))
+            || matches!(self.criterion, Criterion::Threshold(t) if !(0.0..1.0).contains(&t))
+        {
+            return Err(invalid("expected threshold in [0,1) or positive k"));
+        }
+        let classes = known_classes(y).map_err(invalid)?;
         let mut labels = y.clone();
         let mut labeled_iter: Vec<_> = y.iter().map(|&v| (v != UNLABELED).then_some(0)).collect();
         let mut n_iter = 0;
         let (estimator, termination) = loop {
             let (known, unknown): (Vec<_>, Vec<_>) =
                 (0..labels.len()).partition(|&i| labels[i] != UNLABELED);
-            let estimator = train(&x.select(Axis(0), &known), &labels.select(Axis(0), &known))?;
+            let estimator = train(&known, labels.select(Axis(0), &known))?;
             if unknown.is_empty() || self.max_iter == Some(n_iter) {
                 let reason = if unknown.is_empty() {
                     Termination::AllLabeled
@@ -83,11 +104,11 @@ impl SelfTrainingClassifier {
                 };
                 break (estimator, reason);
             }
-            let p = probabilities(&estimator, &x.select(Axis(0), &unknown))?;
+            let p = probabilities(&estimator, &unknown)?;
             if p.dim() != (unknown.len(), classes.len())
                 || p.iter().any(|v| !(0.0..=1.0).contains(v))
             {
-                return Err("invalid probability matrix");
+                return Err(invalid("invalid probability matrix"));
             }
             n_iter += 1;
             let mut choices: Vec<_> = unknown

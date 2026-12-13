@@ -21,6 +21,7 @@ mod logistic;
 mod metrics;
 mod naive_bayes;
 mod neighbors;
+mod semi_supervised;
 mod transforms;
 mod tree;
 
@@ -291,5 +292,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<neighbors::NeighborIndex>()?;
     m.add_class::<neighbors::Nca>()?;
     m.add_class::<neighbors::ClassMeans>()?;
+    m.add_class::<semi_supervised::Diffusion>()?;
+    m.add_function(wrap_pyfunction!(semi_supervised::self_train, m)?)?;
     m.add_class::<Density>()
 }
