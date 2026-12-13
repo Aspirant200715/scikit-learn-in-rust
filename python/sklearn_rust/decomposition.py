@@ -1,8 +1,103 @@
 """Linear and kernel projections fitted with Rust spectral solvers."""
+import warnings
+
 import numpy as np
 
 from . import _native
-from ._base import _array, _features, _integer, _Transformer
+from ._base import _array, _features, _integer, _seed, _Transformer
+
+
+class _Latent(_Transformer):
+    def _training_data(self, X):
+        if hasattr(X, "tocsr"):
+            raise ValueError("Latent model fitting requires dense observations")
+        x = _array(X)
+        if x.ndim != 2 or not x.size:
+            raise ValueError("Expected a nonempty matrix")
+        return x
+
+    def _finish(self, model, x):
+        attrs = model.attributes()
+        if not attrs["converged_"]:
+            warnings.warn(f"{type(self).__name__} did not converge", RuntimeWarning)
+        for name in ("mean_", "whitening_"):
+            self.__dict__.pop(name, None)
+        self.__dict__.update(attrs)
+        return self._store(model, x)
+
+    def transform(self, X):
+        return self._fitted().transform(_features(X))
+
+    def inverse_transform(self, X):
+        return self._fitted().inverse(_array(X))
+
+    def get_feature_names_out(self, input_features=None):
+        self._fitted()
+        prefix = type(self).__name__.lower()
+        return np.array([f"{prefix}{i}" for i in range(len(self.components_))], dtype=object)
+
+
+class FastICA(_Latent):
+    """Separate independent sources by symmetric or deflationary fixed-point updates."""
+    _params = ("n_components", "algorithm", "whiten", "fun", "fun_args", "max_iter",
+               "tol", "w_init", "whiten_solver", "random_state")
+
+    def __init__(self, n_components=None, *, algorithm="parallel", whiten="unit-variance",
+                 fun="logcosh", fun_args=None, max_iter=200, tol=1e-4, w_init=None,
+                 whiten_solver="svd", random_state=None):
+        self.n_components, self.algorithm, self.whiten = n_components, algorithm, whiten
+        self.fun, self.fun_args = fun, fun_args
+        self.max_iter, self.tol, self.w_init = max_iter, tol, w_init
+        self.whiten_solver, self.random_state = whiten_solver, random_state
+
+    def fit(self, X, y=None):
+        x = self._training_data(X)
+        k = None if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        if self.whiten is False:
+            k = None
+        elif self.whiten not in ("unit-variance", "arbitrary-variance"):
+            raise ValueError("Expected whiten='unit-variance', 'arbitrary-variance' or False")
+        args = {} if self.fun_args is None else self.fun_args
+        if not isinstance(args, dict) or set(args) - {"alpha"} or not 1 <= args.get("alpha", 1.) <= 2:
+            raise ValueError("Expected fun_args with alpha in [1, 2]")
+        if self.fun not in ("logcosh", "exp", "cube"):
+            raise ValueError("Expected logcosh, exp or cube")
+        init = None if self.w_init is None else _array(self.w_init)
+        settings = (k, _integer(self.max_iter, "max_iter", 1), self.tol, _seed(self.random_state))
+        opts = (self.algorithm, self.whiten or None, self.fun, args.get("alpha", 1.), self.whiten_solver)
+        return self._finish(_native.Latent.ica(x, settings, opts, init), x)
+
+
+class FactorAnalysis(_Latent):
+    """Gaussian latent variables, feature-specific noise and optional orthogonal rotation."""
+    _params = ("n_components", "tol", "max_iter", "noise_variance_init", "svd_method",
+               "iterated_power", "rotation", "random_state")
+
+    def __init__(self, n_components=None, *, tol=1e-2, max_iter=1000, noise_variance_init=None,
+                 svd_method="randomized", iterated_power=3, rotation=None, random_state=0):
+        self.n_components, self.tol, self.max_iter = n_components, tol, max_iter
+        self.noise_variance_init, self.svd_method = noise_variance_init, svd_method
+        self.iterated_power, self.rotation, self.random_state = iterated_power, rotation, random_state
+
+    def fit(self, X, y=None):
+        x = self._training_data(X)
+        k = None if self.n_components is None else _integer(self.n_components, "n_components", 0)
+        noise = None if self.noise_variance_init is None else _array(self.noise_variance_init)
+        settings = (k, _integer(self.max_iter, "max_iter", 1), self.tol, _seed(self.random_state))
+        opts = (self.svd_method, _integer(self.iterated_power, "iterated_power", 0), self.rotation)
+        return self._finish(_native.Latent.factor(x, settings, opts, noise), x)
+
+    def get_covariance(self):
+        return self._fitted().covariance(False)
+
+    def get_precision(self):
+        return self._fitted().covariance(True)
+
+    def score_samples(self, X):
+        return self._fitted().score_samples(_array(X))
+
+    def score(self, X, y=None):
+        return float(self.score_samples(X).mean())
 
 
 class _Projection(_Transformer):
