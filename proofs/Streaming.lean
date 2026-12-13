@@ -1,0 +1,59 @@
+import Std
+
+/- Exact-arithmetic specifications. Cross multiplication avoids division and
+   rounding. The same identities apply to each entry of XᵀX and Xᵀy. -/
+namespace Streaming
+
+private theorem square_nonneg (x : Int) : 0 ≤ x*x := by
+  by_cases h : 0 ≤ x
+  · exact Int.mul_nonneg h h
+  · have h' : 0 ≤ -x := by omega
+    have same : x*x = -x * -x := by grind
+    rw [same]
+    exact Int.mul_nonneg h' h'
+
+-- A weighted mean lies between the two shard means.
+theorem mean_bounds (a b x y : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) (h : x ≤ y) :
+    (a+b)*x ≤ a*x+b*y ∧ a*x+b*y ≤ (a+b)*y := by
+  constructor
+  · have := Int.mul_le_mul_of_nonneg_left h hb
+    grind
+  · have := Int.mul_le_mul_of_nonneg_left h ha
+    grind
+
+-- Re-centering the two shards contributes n₁ n₂ / (n₁+n₂) times
+-- the product of their differences in means (denominators cleared).
+theorem centered_merge (a b x y u v : Int) :
+    (a+b)*(a*x*u+b*y*v) - (a*x+b*y)*(a*u+b*v) =
+      a*b*(y-x)*(v-u) := by
+  grind
+
+-- The correction to a diagonal (variance) cannot be negative.
+theorem variance_correction (a b x y : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) :
+    0 ≤ a*b*(y-x)*(y-x) := by
+  rw [Int.mul_assoc]
+  exact Int.mul_nonneg (Int.mul_nonneg ha hb) (square_nonneg _)
+
+-- In one coordinate, replacing a center by the sample mean cannot increase SSE.
+def sse (n total squares center : Int) :=
+  squares - 2*center*total + n*center*center
+
+theorem centroid_step (n total squares old mean : Int)
+    (hn : 0 ≤ n) (hm : total = n*mean) :
+    sse n total squares mean ≤ sse n total squares old := by
+  have diff : sse n total squares old - sse n total squares mean =
+      n*((old-mean)*(old-mean)) := by
+    unfold sse
+    grind
+  have nonneg : 0 ≤ n*((old-mean)*(old-mean)) := Int.mul_nonneg hn (square_nonneg _)
+  omega
+
+-- Squared distance is nonnegative and exactly zero only for equal coordinates.
+theorem squared_distance (x y : Int) :
+    0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by
+  constructor
+  · exact square_nonneg _
+  · rw [Int.mul_eq_zero]
+    omega
+
+end Streaming
