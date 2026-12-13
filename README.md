@@ -750,6 +750,11 @@ Each subsequent `partial_fit` estimates weights just for the new rows.
 The model keeps the dictionary and two running sums, three values per
 topic and feature. Set `forget_factor` closer to zero to adapt faster.
 
+For KL loss, `NMF.transform` charges the L1 penalty once per weight.
+This differs from scikit-learn 1.10, which adds it to a cached sum again
+on each iteration. The [reference checks](tests/test_nmf.py) compare the
+one-component result with its exact solution.
+
 `SpectralEmbedding` places nearby rows together using the low-frequency
 modes of a graph Laplacian. It embeds the training set as a whole. Use
 `SpectralAffinity::NearestNeighbors(k)` for a sparse graph, or supply

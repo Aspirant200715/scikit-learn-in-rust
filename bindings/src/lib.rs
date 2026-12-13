@@ -31,6 +31,7 @@ mod metrics;
 mod modes;
 mod naive_bayes;
 mod neighbors;
+mod nonnegative;
 mod random_projection;
 mod reachability;
 mod ridge;
@@ -239,6 +240,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<cross_decomposition::Paired>()?;
     m.add_class::<decomposition::Axes>()?;
     m.add_class::<latent::Latent>()?;
+    m.add_class::<nonnegative::Nonnegative>()?;
     m.add_class::<discriminant::GaussianRule>()?;
     m.add_class::<features::Input>()?;
     m.add_class::<features::Vocabulary>()?;

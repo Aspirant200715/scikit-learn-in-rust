@@ -7,7 +7,20 @@ from . import _native
 from ._base import _array, _features, _integer, _seed, _Transformer
 
 
-class _Latent(_Transformer):
+class _Components(_Transformer):
+    def transform(self, X):
+        return self._fitted().transform(_features(X))
+
+    def inverse_transform(self, X):
+        return self._fitted().inverse(_array(X))
+
+    def get_feature_names_out(self, input_features=None):
+        self._fitted()
+        prefix = type(self).__name__.lower()
+        return np.array([f"{prefix}{i}" for i in range(len(self.components_))], dtype=object)
+
+
+class _Latent(_Components):
     def _training_data(self, X):
         if hasattr(X, "tocsr"):
             raise ValueError("Latent model fitting requires dense observations")
@@ -24,17 +37,6 @@ class _Latent(_Transformer):
             self.__dict__.pop(name, None)
         self.__dict__.update(attrs)
         return self._store(model, x)
-
-    def transform(self, X):
-        return self._fitted().transform(_features(X))
-
-    def inverse_transform(self, X):
-        return self._fitted().inverse(_array(X))
-
-    def get_feature_names_out(self, input_features=None):
-        self._fitted()
-        prefix = type(self).__name__.lower()
-        return np.array([f"{prefix}{i}" for i in range(len(self.components_))], dtype=object)
 
 
 class FastICA(_Latent):
@@ -98,6 +100,105 @@ class FactorAnalysis(_Latent):
 
     def score(self, X, y=None):
         return float(self.score_samples(X).mean())
+
+
+class _Nmf(_Components):
+    _params = ("n_components", "init", "beta_loss", "tol", "max_iter", "alpha_W",
+               "alpha_H", "l1_ratio", "random_state")
+
+    def _finish(self, model, x):
+        attrs = model.attributes()
+        for key in ("n_iter_", "reconstruction_err_", "converged_"):
+            self.__dict__.pop(key, None)
+        self.__dict__.update(attrs)
+        self._fit_params = self.get_params()
+        return self._store(model, x)
+
+    def _start(self, x, W, H, partial):
+        k = self.n_components
+        if k in ("auto", None):
+            k = None
+        else:
+            k = _integer(k, "n_components", 1)
+        init, pair = self.init, None
+        if init == "custom":
+            if W is None or H is None:
+                raise ValueError("Custom NMF requires both W and H")
+            init, pair = None, (_array(W), _array(H))
+        elif W is not None or H is not None:
+            warnings.warn("W and H are ignored unless init='custom'", RuntimeWarning)
+        loss = {"frobenius": 2., "kullback-leibler": 1., "itakura-saito": 0.}
+        beta = loss.get(self.beta_loss, self.beta_loss)
+        if not isinstance(beta, (int, float, np.number)):
+            raise ValueError("Invalid beta_loss")
+        alpha_h = None if self.alpha_H == "same" else float(self.alpha_H)
+        options = (k, "auto" if init is None else init, beta,
+                   _integer(self.max_iter, "max_iter", 1), self.tol, self.alpha_W,
+                   alpha_h, self.l1_ratio, _seed(self.random_state))
+        solver, mini = self._solver()
+        model, codes = _native.Nonnegative.fit(x, options, solver, mini, pair, partial)
+        self._finish(model, x)
+        return codes
+
+    def fit(self, X, y=None, *, W=None, H=None):
+        self.fit_transform(X, y, W=W, H=H)
+        return self
+
+    def fit_transform(self, X, y=None, W=None, H=None):
+        return self._start(_features(X), W, H, False)
+
+
+class NMF(_Nmf):
+    """Nonnegative factors for dense or sparse input, with a fixed dictionary at transform."""
+    _params = _Nmf._params + ("solver", "shuffle")
+
+    def __init__(self, n_components="auto", *, init=None, solver="cd", beta_loss="frobenius",
+                 tol=1e-4, max_iter=200, random_state=None, alpha_W=0., alpha_H="same",
+                 l1_ratio=0., shuffle=False):
+        self.n_components, self.init, self.solver = n_components, init, solver
+        self.beta_loss, self.tol, self.max_iter = beta_loss, tol, max_iter
+        self.alpha_W, self.alpha_H, self.l1_ratio = alpha_W, alpha_H, l1_ratio
+        self.random_state, self.shuffle = random_state, shuffle
+
+    def _solver(self):
+        if self.solver not in ("mu", "cd"):
+            raise ValueError("Expected 'cd' or 'mu'")
+        return ("shuffle" if self.shuffle and self.solver == "cd" else self.solver), None
+
+
+class MiniBatchNMF(_Nmf):
+    """Online beta-divergence updates with discounted dictionary statistics."""
+    _params = _Nmf._params + ("batch_size", "max_no_improvement", "forget_factor",
+                             "fresh_restarts", "fresh_restarts_max_iter", "transform_max_iter")
+
+    def __init__(self, n_components="auto", *, init=None, batch_size=1024, beta_loss="frobenius",
+                 tol=1e-4, max_no_improvement=10, max_iter=200, alpha_W=0., alpha_H="same",
+                 l1_ratio=0., forget_factor=.7, fresh_restarts=False,
+                 fresh_restarts_max_iter=30, transform_max_iter=None, random_state=None):
+        self.n_components, self.init, self.batch_size = n_components, init, batch_size
+        self.beta_loss, self.tol, self.max_iter = beta_loss, tol, max_iter
+        self.alpha_W, self.alpha_H, self.l1_ratio = alpha_W, alpha_H, l1_ratio
+        self.forget_factor, self.max_no_improvement = forget_factor, max_no_improvement
+        self.fresh_restarts, self.fresh_restarts_max_iter = fresh_restarts, fresh_restarts_max_iter
+        self.transform_max_iter, self.random_state = transform_max_iter, random_state
+
+    def _solver(self):
+        def optional(value, name):
+            return None if value is None else _integer(value, name, 1)
+        return "mu", (_integer(self.batch_size, "batch_size", 1), self.forget_factor,
+                      optional(self.max_no_improvement, "max_no_improvement"), self.fresh_restarts,
+                      _integer(self.fresh_restarts_max_iter, "fresh_restarts_max_iter", 1),
+                      optional(self.transform_max_iter, "transform_max_iter"))
+
+    def partial_fit(self, X, y=None, W=None, H=None):
+        x = _features(X)
+        if not hasattr(self, "_model"):
+            self._start(x, W, H, True)
+            return self
+        if self.get_params() != self._fit_params:
+            raise ValueError("Cannot change NMF settings between batches")
+        self._model.update(x)
+        return self._finish(self._model, x)
 
 
 class _Projection(_Transformer):
