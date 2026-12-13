@@ -4,8 +4,10 @@ use ndarray::ArrayView1;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 mod kernel;
+mod latent;
 mod projection;
 pub use kernel::{KernelPCA, KernelProjection};
+pub use latent::{FastICA, IcaAlgorithm, IcaContrast, IcaSolver, IcaWhiten, IndependentSources};
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 

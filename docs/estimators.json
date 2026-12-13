@@ -30,7 +30,7 @@
   {"module": "cross_decomposition", "name": "PLSSVD", "source": "core", "python": true},
   {"module": "decomposition", "name": "DictionaryLearning", "source": "ferrolearn"},
   {"module": "decomposition", "name": "FactorAnalysis", "source": "ferrolearn"},
-  {"module": "decomposition", "name": "FastICA", "source": "ferrolearn"},
+  {"module": "decomposition", "name": "FastICA", "source": "core"},
   {"module": "decomposition", "name": "IncrementalPCA", "source": "core", "python": true},
   {"module": "decomposition", "name": "KernelPCA", "source": "core", "python": true},
   {"module": "decomposition", "name": "LatentDirichletAllocation", "source": "ferrolearn"},

@@ -124,4 +124,14 @@ theorem barnes_hut_center (xs : List Int) (x center weight : Int)
     simp only [List.map_cons, List.sum_cons, List.length_cons, Int.natCast_add, Int.natCast_one]
     grind
 
+-- In a whitened plane, rotating the two sources and then applying the
+-- transposed rotation recovers both coordinates. Use a common scale
+-- for the sine and cosine, allowing exact rational rotations.
+theorem ica_remix (a b d x y : Int) (orthogonal : a^2+b^2 = d^2) :
+    (a*(a*x+b*y)-b*(-b*x+a*y), b*(a*x+b*y)+a*(-b*x+a*y)) =
+    (d^2*x, d^2*y) := by
+  have := congrArg (fun v => v*x) orthogonal
+  have := congrArg (fun v => v*y) orthogonal
+  grind
+
 end Kernels

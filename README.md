@@ -709,13 +709,20 @@ with 50,003 terms at [26.47 MiB peak RSS](BENCHMARKS.md#a-wide-text-vocabulary).
 | `PCA` | Full centered SVD; optional whitening and variance-fraction selection | Dense data that fits in memory |
 | `IncrementalPCA` | Update a truncated basis with `partial_fit` | Dense batches; batch boundaries can affect the result |
 | `TruncatedSVD` | Full uncentered SVD on dense data, seeded randomized SVD on CSR | Sparse text where centering would fill in zeros |
+| `FastICA` | Whiten, then rotate to separate statistically independent signals | Recover sources mixed across several sensors |
 | `GaussianRandomProjection` | Seeded Gaussian axes with variance `1/k` | Reuse a fixed map across batches without a decomposition |
 | `SparseRandomProjection` | Signed weights with default density `1/√p` | Wide CSR inputs where a dense map would be expensive |
 
-All five support `transform` and `inverse_transform`. Python `IncrementalPCA.fit`
+All six support `transform` and `inverse_transform`. Python `IncrementalPCA.fit`
 also accepts sparse input and densifies one batch at a time. The
 [projection lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection)
 shows how centering changes the axis that gets retained.
+
+`FastICA::new(2)` looks for two independent signals. The parallel algorithm
+updates both directions together; deflation extracts one at a time. Both
+accept dense training data and transform new dense or CSR rows. Component
+order and signs can change across fits, so [check source correlations and
+held-out reconstruction](tests/ica.rs) rather than comparing labels.
 
 `SpectralEmbedding` places nearby rows together using the low-frequency
 modes of a graph Laplacian. It embeds the training set as a whole. Use
@@ -902,8 +909,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 151 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 56 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 152 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 55 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
