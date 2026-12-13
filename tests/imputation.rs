@@ -1,10 +1,82 @@
 use sklearn_rust::{
     Result, array,
-    impute::{KNNImputer, MissingIndicator},
+    impute::{ImputationOrder, IterativeImputer, KNNImputer, MissingIndicator},
     metrics::pairwise::nan_euclidean_distances,
     neighbors::Weights,
 };
 const NA: f64 = f64::NAN;
+
+#[test]
+fn chained_models_replay_updates_without_using_query_targets() -> Result<()> {
+    let x = array![
+        [0., 1., NA],
+        [1., 3., NA],
+        [2., 5., NA],
+        [3., NA, NA],
+        [4., 9., NA]
+    ];
+    let cfg = IterativeImputer {
+        add_indicator: true,
+        ..Default::default()
+    };
+    let (fit, filled) = cfg.fit_transform(&x)?;
+    assert!(fit.converged);
+    assert!(fit.n_iter >= 2);
+    assert_eq!(fit.retained_features(), [0, 1]);
+    assert_eq!(fit.transform(&x)?, filled);
+    assert!((filled[[3, 1]] - 7.).abs() < 1e-4);
+    let test = array![[NA, 13., 8.], [5., NA, NA]];
+    let z = fit.transform(&test)?;
+    assert!((z[[0, 0]] - 6.).abs() < 1e-4);
+    assert!((z[[1, 1]] - 11.).abs() < 1e-4);
+    assert_eq!(z.column(2), array![0., 1.]);
+    assert_eq!(z.column(3), array![0., 1.]);
+    let skipped = IterativeImputer {
+        skip_complete: true,
+        max_value: 6.,
+        ..cfg
+    }
+    .fit(&x)?;
+    let z = skipped.transform(&test)?;
+    assert_eq!(z.row(0), array![2., 13., 0., 0.]);
+    assert_eq!(z[[1, 1]], 6.);
+    Ok(())
+}
+
+#[test]
+fn sampled_chains_keep_distinct_predictors_and_custom_linear_fits() -> Result<()> {
+    let x = array![
+        [0., 1., NA, 3.],
+        [1., NA, 8., 9.],
+        [NA, 4., 4., 6.],
+        [2., 5., 1., NA],
+        [1., 4., 2., 3.]
+    ];
+    let cfg = IterativeImputer {
+        order: ImputationOrder::Random,
+        n_nearest_features: Some(2),
+        seed: 8,
+        max_iter: 4,
+        tol: 0.,
+        ..Default::default()
+    };
+    let (fit, z) = cfg.fit_with_linear(&x, |a, b| {
+        sklearn_rust::linear_model::Ridge::new(1.).fit(a, b)
+    })?;
+    assert_eq!(fit.n_iter, 4);
+    assert_eq!(fit.sequence().len(), 16);
+    for step in fit.sequence() {
+        assert_ne!(step.predictors[0], step.predictors[1]);
+        assert!(!step.predictors.contains(&step.feature));
+    }
+    assert_eq!(fit.transform(&x)?, z);
+    assert!(z.iter().all(|v| v.is_finite()));
+    assert!(
+        cfg.fit_with_linear(&x, |_, _| Err("estimator failed"))
+            .is_err()
+    );
+    Ok(())
+}
 
 #[test]
 fn jointly_observed_distance_rescales_and_tolerates_extreme_differences() -> Result<()> {

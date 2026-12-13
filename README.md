@@ -357,6 +357,13 @@ overlap. Each worker keeps at most twice `k` candidates per missing column.
 Use `add_indicator` to flag columns that had missing values during training.
 [Missing-data checks →](tests/imputation.rs)
 
+`IterativeImputer` starts with means or medians. Each round estimates one
+column at a time from the current values of the others, using Bayesian ridge
+on rows with an observed target. A fitted chain stores the linear predictors
+in order and replays them on new rows. Use `fit_with_linear` to supply a
+different linear estimator, or `n_nearest_features` to sample predictors
+by absolute correlation. The latter builds a square correlation matrix.
+
 ## 🧩 Encode categories
 
 `LabelEncoder` learns a sorted target vocabulary. `LabelBinarizer` uses
@@ -437,9 +444,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 103 | Bayesian ridge, ARD, KNN imputation, polynomial features, categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
+| Rust core in this repository | 104 | Bayesian ridge, ARD, iterative and KNN imputation, polynomial features, categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 100 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 99 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

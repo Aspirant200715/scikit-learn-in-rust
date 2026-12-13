@@ -1,11 +1,13 @@
-//! Impute NaNs using training statistics or neighboring observations.
+//! Impute NaNs using training statistics, neighboring observations or chained regressions.
 use crate::{Matrix, Result, Vector, preprocessing::quantile};
+mod iterative;
+pub use iterative::{ChainedImputation, ImputationOrder, ImputationStep, IterativeImputer};
 mod knn;
 #[cfg(feature = "full")]
-pub use ferrolearn_preprocess::{ImputeStrategy, IterativeImputer, imputer as backend};
+pub use ferrolearn_preprocess::{ImputeStrategy, imputer as backend};
 pub use knn::{KNNImputer, NeighborImputation};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Strategy {
     Mean,
     Median,
