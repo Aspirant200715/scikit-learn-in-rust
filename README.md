@@ -514,6 +514,14 @@ also accepts sparse input and densifies one batch at a time. The
 [projection lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection)
 shows how centering changes the axis that gets retained.
 
+`SpectralEmbedding` places nearby rows together using the low-frequency
+modes of a graph Laplacian. It embeds the training set as a whole. Use
+`SpectralAffinity::NearestNeighbors(k)` for a sparse graph, or supply
+nonnegative similarities with `SpectralAffinity::Kernel(Kernel::Precomputed)`.
+Large sparse graphs with few requested modes use a restarted Krylov basis
+and check the eigenpair residuals. Small graphs and dense kernels use a
+full symmetric eigendecomposition.
+
 Use `SparseRandomProjection::new(k)` to choose the width, or `Default::default()`
 to use the Johnson–Lindenstrauss bound. A fitted sparse map's `transform_sparse`
 keeps inputs and outputs in CSR. Its column index stores only sampled weights;
@@ -621,9 +629,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 118 | HDBSCAN, OPTICS, BIRCH, hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
+| Rust core in this repository | 119 | Spectral embedding, HDBSCAN, OPTICS, BIRCH, hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 85 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 84 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

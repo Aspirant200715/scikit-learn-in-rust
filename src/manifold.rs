@@ -1,10 +1,13 @@
 use crate::{Matrix, Result, check, preprocessing::KernelCenterer};
 use nalgebra::DMatrix;
 
+mod spectral;
+pub use spectral::{AffinityMatrix, SpectralAffinity, SpectralEmbedding, SpectralLayout};
+
 #[cfg(feature = "full")]
-pub use ferrolearn_decomp::{
-    Isomap, LLE as LocallyLinearEmbedding, MDS, SpectralEmbedding, Tsne as TSNE,
-};
+pub use ferrolearn_decomp as backend;
+#[cfg(feature = "full")]
+pub use ferrolearn_decomp::{Isomap, LLE as LocallyLinearEmbedding, MDS, Tsne as TSNE};
 
 /// Classical multidimensional scaling on a precomputed distance matrix.
 pub struct ClassicalMDS(pub usize);

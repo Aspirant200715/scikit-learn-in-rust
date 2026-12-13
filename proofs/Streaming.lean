@@ -132,6 +132,14 @@ theorem stability_selection (parent left right : Int) :
   · intro h
     exact h left right (by omega) (by omega)
 
+-- One undirected edge contributes a squared difference to the Laplacian
+-- energy. Consequently a constant signal has energy zero on each component.
+theorem laplacian_edge (w x y : Int) (hw : 0 ≤ w) :
+    0 ≤ w*x*x + w*y*y - 2*w*x*y ∧
+    w*x*x + w*y*y - 2*w*x*y = w*((x-y)*(x-y)) := by
+  have h := Int.mul_nonneg hw (square_nonneg (x-y))
+  grind
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by

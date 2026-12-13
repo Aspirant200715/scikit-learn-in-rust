@@ -5,7 +5,7 @@ use crate::{
     csr::Features,
     euclidean,
     metrics::pairwise::{squared_distance, sum},
-    neighbors::{Index, NearestNeighbors, finish_neighbors, push_neighbor},
+    neighbors::{Graph, Index, NearestNeighbors, finish_neighbors, push_neighbor},
 };
 use rayon::prelude::*;
 
@@ -92,6 +92,18 @@ impl<'a> Distances<'a> {
     /// Distance to the k-th row, including the query itself. For narrow
     /// Euclidean data, keep the index for subsequent radius searches.
     pub fn core(&self, k: usize, limit: f64) -> Result<(Vector, Option<Index>)> {
+        let (values, index) = self.map_neighbors(k, limit, |edges| {
+            edges.get(k - 1).map_or(f64::INFINITY, |e| e.1)
+        })?;
+        Ok((Vector::from_vec(values), index))
+    }
+
+    fn map_neighbors<T: Send>(
+        &self,
+        k: usize,
+        limit: f64,
+        f: impl Fn(&[(usize, f64)]) -> T + Sync,
+    ) -> Result<(Vec<T>, Option<Index>)> {
         let n = self.len();
         if !(1..=n).contains(&k) || limit.is_nan() || limit < 0. {
             return Err("expected 1..=n_samples neighbors and nonnegative search radius");
@@ -101,10 +113,8 @@ impl<'a> Distances<'a> {
             && n > 64
         {
             let index = NearestNeighbors::new().fit(x)?;
-            let values = index.map(Some(x), (k, limit), |edges| {
-                Ok(edges.get(k - 1).map_or(f64::INFINITY, |e| e.1))
-            })?;
-            return Ok((Vector::from_vec(values), Some(index)));
+            let values = index.map(Some(x), (k, limit), |edges| Ok(f(edges)))?;
+            return Ok((values, Some(index)));
         }
         let values = (0..n)
             .into_par_iter()
@@ -120,9 +130,15 @@ impl<'a> Distances<'a> {
                     }
                 }
                 finish_neighbors(edges, k);
-                Ok(edges.get(k - 1).map_or(f64::INFINITY, |e| e.1))
+                Ok(f(edges))
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok((Vector::from_vec(values), None))
+        Ok((values, None))
     }
+}
+
+pub(crate) fn nearest_rows(x: Features<'_>, metric: DistanceMetric, k: usize) -> Result<Graph> {
+    Ok(Distances::new(x, metric)?
+        .map_neighbors(k, f64::INFINITY, |row| row.to_vec())?
+        .0)
 }

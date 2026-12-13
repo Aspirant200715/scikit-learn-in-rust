@@ -16,6 +16,7 @@ mod density;
 pub use density::{DBSCAN, DensityClusters};
 mod distance;
 pub use distance::DistanceMetric;
+pub(crate) use distance::nearest_rows;
 mod hdbscan;
 pub use hdbscan::{ClusterCenters, ClusterSelection, HDBSCAN, HdbscanClusters};
 mod mean_shift;

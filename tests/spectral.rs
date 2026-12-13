@@ -1,0 +1,106 @@
+use sklearn_rust::{
+    Matrix, Result, array,
+    csr::Features,
+    manifold::{AffinityMatrix, SpectralAffinity, SpectralEmbedding, SpectralLayout},
+    metrics::pairwise::Kernel,
+};
+
+// Eigenmaps return v = D^(-1/2)u, so Wv = (1-lambda)Dv, vᵀDv = 1.
+fn check_modes(fit: &SpectralLayout, tol: f64) {
+    let mut w = match &fit.affinity_matrix {
+        AffinityMatrix::Sparse(a) => a.to_dense(),
+        AffinityMatrix::Dense(a) => a.clone(),
+    };
+    w.diag_mut().fill(0.);
+    let d = w.sum_axis(sklearn_rust::Axis(1));
+    for (j, x) in fit.embedding.columns().into_iter().enumerate() {
+        let dx = &d * &x;
+        assert!((x.dot(&dx) - 1.).abs() < tol);
+        assert!(dx.sum().abs() < tol);
+        let residual = w.dot(&x) - (1. - fit.eigenvalues[j]) * dx;
+        assert!(residual.iter().all(|v| v.abs() < tol));
+    }
+}
+
+#[test]
+fn path_modes_ignore_self_loops_and_are_degree_orthonormal() -> Result<()> {
+    let w = array![
+        [3., 1., 0., 0.],
+        [1., 7., 1., 0.],
+        [0., 1., 5., 1.],
+        [0., 0., 1., 2.]
+    ];
+    let cfg = SpectralEmbedding {
+        affinity: SpectralAffinity::Kernel(Kernel::Precomputed),
+        ..Default::default()
+    };
+    let fit = cfg.fit(&w)?;
+    assert!((fit.eigenvalues[0] - 0.5).abs() < 1e-12);
+    assert!((fit.eigenvalues[1] - 1.5).abs() < 1e-12);
+    check_modes(&fit, 1e-12);
+    let sparse = cfg.fit(&Features::from(&w).to_csr()?)?;
+    assert_eq!(sparse.embedding, fit.embedding);
+    let mut broken = w;
+    broken[[1, 0]] = 0.;
+    assert!(cfg.fit(&broken).is_err());
+    assert!(cfg.fit(&Features::from(&broken).to_csr()?).is_err());
+    Ok(())
+}
+
+#[test]
+fn nearest_graph_averages_both_directions_including_self() -> Result<()> {
+    let x = array![[0.], [1.], [3.], [6.]];
+    let w = array![
+        [1., 1., 0., 0.],
+        [1., 1., 0.5, 0.],
+        [0., 0.5, 1., 0.5],
+        [0., 0., 0.5, 1.]
+    ];
+    let distances = Matrix::from_shape_fn((4, 4), |(i, j)| f64::abs(x[[i, 0]] - x[[j, 0]]));
+    let cfg = SpectralEmbedding {
+        affinity: SpectralAffinity::NearestNeighbors(2),
+        ..Default::default()
+    };
+    let fit = cfg.fit(&x)?;
+    let AffinityMatrix::Sparse(a) = &fit.affinity_matrix else {
+        panic!("expected a sparse graph")
+    };
+    assert_eq!(a.to_dense(), w);
+    let pre = SpectralEmbedding {
+        affinity: SpectralAffinity::PrecomputedNearestNeighbors(2),
+        ..cfg
+    };
+    assert_eq!(pre.fit_transform(&distances)?, fit.embedding);
+    assert_eq!(
+        cfg.fit_transform(&Features::from(&x).to_csr()?)?,
+        fit.embedding
+    );
+    check_modes(&fit, 1e-12);
+    Ok(())
+}
+
+#[test]
+fn sparse_ring_modes_recover_the_first_fourier_pair() -> Result<()> {
+    let n = 320;
+    let x = Matrix::from_shape_fn((n, 2), |(i, j)| {
+        let t = std::f64::consts::TAU * i as f64 / n as f64;
+        if j == 0 { t.cos() } else { t.sin() }
+    });
+    let cfg = SpectralEmbedding {
+        affinity: SpectralAffinity::NearestNeighbors(17),
+        ..Default::default()
+    };
+    let fit = cfg.fit(&x)?;
+    let expected = 1. - (1..=8).map(|i| x[[i, 0]]).sum::<f64>() / 8.;
+    assert!(
+        fit.eigenvalues
+            .iter()
+            .all(|&v| (v - expected).abs() < 1e-10)
+    );
+    check_modes(&fit, 2e-7);
+    let AffinityMatrix::Sparse(a) = &fit.affinity_matrix else {
+        panic!("expected a sparse graph")
+    };
+    assert_eq!(a.nnz(), n * 17);
+    Ok(())
+}

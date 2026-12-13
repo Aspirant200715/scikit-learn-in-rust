@@ -135,7 +135,7 @@
   {"module": "manifold", "name": "Isomap", "source": "ferrolearn"},
   {"module": "manifold", "name": "LocallyLinearEmbedding", "source": "ferrolearn"},
   {"module": "manifold", "name": "MDS", "source": "ferrolearn"},
-  {"module": "manifold", "name": "SpectralEmbedding", "source": "ferrolearn"},
+  {"module": "manifold", "name": "SpectralEmbedding", "source": "core"},
   {"module": "manifold", "name": "TSNE", "source": "ferrolearn"},
   {"module": "mixture", "name": "BayesianGaussianMixture", "source": "ferrolearn"},
   {"module": "mixture", "name": "GaussianMixture", "source": "ferrolearn"},
