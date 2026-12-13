@@ -12,7 +12,7 @@ import {groupFits,validations} from "./penalty-data.js";
 import {atoms,pursuitFits,angleFits,readings,huberFits,stations,consensusFits} from "./robust-data.js";
 import {planes,deletedFits,marginFits,logitFits,durationFits} from "./validation-data.js";
 import {windFits,frontFits,normalSites,supportFits,audioFits,factorFits} from "./online-data.js";
-import {noteFits,pickupFits} from "./nonnegative-data.js";
+import {noteFits,pickupFits,topicFits} from "./nonnegative-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -486,6 +486,21 @@ function pickups(memory) {
     probe,height:(x,z)=>probe(x,z)/91,pitch:.61,
     pins:[[.25,.6875,"STATION"],[.75,.3125,"CAMPUS"]],
     readout:`Estimated pickups · station ${probe(.25,.6875).toFixed(1)} · campus ${probe(.75,.3125).toFixed(1)}`
+  };
+}
+
+function topics(alpha) {
+  const [grid]=topicFits[Math.round(20*alpha)-1];
+  const music=interpolate(grid);
+  const probe=(x,z)=>{
+    const p=music(x,z);
+    return -p*Math.log2(p)-(1-p)*Math.log2(1-p);
+  };
+  const single=music(1/16,0);
+  return {
+    height:probe,probe,pitch:.76,
+    pins:[[.125,.75,"SPACE"],[.75,.125,"MUSIC"]],
+    readout:`One “guitar” · ${(100*single).toFixed(1)}% music · ${(100*(1-single)).toFixed(1)}% space`
   };
 }
 
@@ -1035,5 +1050,11 @@ export const models = [
     title:"Where should the bikes wait tomorrow?",
     text:"Bike pickups clustered near the station for eight days, then shifted toward campus for two days. MiniBatchNMF updates one spatial profile per day. Height estimates pickups at each location. Lower the memory factor to give yesterday’s evidence more weight than last week’s.",
     label:"Memory",range:[0,1,.05,.8]
+  },
+  {
+    id:"topic-mixtures",name:"Latent Dirichlet allocation",build:topics,
+    title:"How evenly does a note mix two topics?",
+    text:"A topic model learns from six notes about music and space. The axes count “guitar” and “moon” from 0 to 16. Height shows topic entropy: one bit at an even split, close to zero when one topic dominates. Raise the prior α and check how much a single word can tell you.",
+    label:"Prior α",range:[.05,1,.05,.35]
   }
 ];

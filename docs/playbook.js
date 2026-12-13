@@ -1454,6 +1454,35 @@ for day in [old]*8 + [recent]*2:
     fit.partial_fit(day)
 volume = fit.transform(recent)
 print("Station, campus:", fit.inverse_transform(volume))`
+  },
+  {
+    title: "What happens when a note contains only unfamiliar words?",
+    text: "Count words using a vocabulary learned from six notes. Latent Dirichlet allocation groups words that often appear together. Each new note gets a share of each topic. The word “violin” never appeared during training, so its count vector is empty and the symmetric prior gives both topics equal weight.",
+    try: "Compare “guitar”, “moon” and “guitar moon”. Which column represents music? Repeat “guitar” five times. How does the estimated share change?",
+    imports: "decomposition::LatentDirichletAllocation, feature_extraction::CountVectorizer",
+    rust: `let docs = ["guitar bass drums", "moon orbit stars",
+    "stars moon moon", "bass guitar drums",
+    "guitar guitar bass", "moon orbit moon"];
+let words = CountVectorizer::fit(&docs)?;
+let counts = words.transform_sparse(&docs)?;
+let cfg = LatentDirichletAllocation {
+    doc_topic_prior: Some(0.35), topic_word_prior: Some(0.15),
+    seed: 3, ..LatentDirichletAllocation::new(2)
+};
+let fit = cfg.fit(&counts)?;
+let notes = ["guitar", "moon", "guitar moon", "violin"];
+println!("{}", fit.transform(&words.transform_sparse(&notes)?)?);`,
+    python: `from sklearn_rust import CountVectorizer, LatentDirichletAllocation
+
+docs = ["guitar bass drums", "moon orbit stars",
+        "stars moon moon", "bass guitar drums",
+        "guitar guitar bass", "moon orbit moon"]
+words = CountVectorizer()
+counts = words.fit_transform(docs)
+fit = LatentDirichletAllocation(2, doc_topic_prior=.35,
+    topic_word_prior=.15, random_state=3).fit(counts)
+notes = ["guitar", "moon", "guitar moon", "violin"]
+print(fit.transform(words.transform(notes)))`
   }
 ];
 

@@ -41,6 +41,7 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [factor analysis](https://dmoliveira.github.io/scikit-learn-in-rust/#models/factor-analysis),
 [NMF spectrograms](https://dmoliveira.github.io/scikit-learn-in-rust/#models/nmf),
 [mini-batch NMF](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mini-batch-nmf),
+[topic mixtures](https://dmoliveira.github.io/scikit-learn-in-rust/#models/topic-mixtures),
 [K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kmeans),
 [mini-batch updates](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mini-batch),
 [bisecting K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/bisecting),

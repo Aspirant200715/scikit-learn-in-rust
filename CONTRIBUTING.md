@@ -67,6 +67,8 @@ against predictions from the corresponding fitted Rust model.
 `examples/nonnegative_surfaces.rs` fits a spectrogram at four ranks and
 updates a pickup map at 21 memory settings. Its probes use the complete
 Rust reconstructions to check the compact factors used by Three.js.
+It also exports topic proportions for 289 notes at each prior setting;
+the browser checks entropy against both posterior columns in Rust.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered
