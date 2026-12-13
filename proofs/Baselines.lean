@@ -61,6 +61,24 @@ theorem forest_mean_bound (errors : List Int) :
     simp only [List.length_cons, Int.natCast_add, Int.natCast_one, List.sum_cons, List.map_cons]
     grind
 
+-- One least-squares boosting leaf. n is total weight, s and q are the
+-- weighted sums of residuals and squared residuals. Subtracting p/d times
+-- the leaf mean from each residual cannot increase training SSE for
+-- 0 ≤ p/d ≤ 2. Multiply every residual by n*d to clear denominators.
+def leafLoss (n s q scale shift : Int) :=
+  scale*scale*q - 2*scale*shift*s + n*shift*shift
+
+theorem residual_shrinkage (n s q p d : Int) (hn : 0 < n)
+    (lo : 0 ≤ p) (hi : p ≤ 2*d) :
+    leafLoss n s q (n*d) (p*s) ≤ leafLoss n s q (n*d) 0 := by
+  have gain : leafLoss n s q (n*d) 0 - leafLoss n s q (n*d) (p*s) =
+      n*(p*(2*d-p))*(s*s) := by
+    unfold leafLoss
+    grind
+  have pos : 0 ≤ n*(p*(2*d-p))*(s*s) :=
+    Int.mul_nonneg (Int.mul_nonneg (by omega) (Int.mul_nonneg lo (by omega))) (square_nonneg s)
+  omega
+
 -- Pair the smallest target with the largest, and so on. Any median m
 -- lies in every resulting interval, including for an even number of rows.
 def pairCost (p : Int × Int) (c : Int) : Nat :=
