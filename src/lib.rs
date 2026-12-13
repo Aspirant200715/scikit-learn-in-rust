@@ -17,6 +17,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub mod cluster;
 pub mod linear_model;
 pub mod naive_bayes;
+pub mod neighbors;
 pub mod preprocessing;
 
 #[cfg(feature = "full")]

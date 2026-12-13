@@ -91,6 +91,3 @@ pub mod kernel_approximation {
 pub mod feature_extraction {
     pub use ferrolearn_preprocess::{CountVectorizer, TfidfTransformer};
 }
-pub mod neighbors {
-    pub use ferrolearn_neighbors::*;
-}
