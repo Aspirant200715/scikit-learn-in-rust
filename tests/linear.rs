@@ -55,6 +55,52 @@ fn robust_slope_ignores_single_outlier() -> Result<()> {
 }
 
 #[test]
+fn theil_sen_exhaustive_scalar_and_subsampled_fits() -> Result<()> {
+    let x = array![[1.], [2.], [3.], [4.], [5.]];
+    let y = array![2., 6., 15., 28., 500.];
+    let opts = TheilSenOptions {
+        fit_intercept: false,
+        ..Default::default()
+    };
+    let one = TheilSenRegressor::default().fit_with_options(&x, &y, opts)?;
+    assert_eq!(one.n_subpopulation, 5);
+    assert_eq!(one.coef, array![5.]);
+    assert_eq!(one.intercept, 0.);
+    let all = TheilSenRegressor::default().fit_with_options(
+        &x,
+        &y,
+        TheilSenOptions {
+            n_subsamples: Some(5),
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(all.n_subpopulation, 1);
+    let ordinary = LinearRegression.fit(&x, &y)?;
+    assert!((ordinary.coef[0] - all.coef[0]).abs() < 1e-10);
+    let cfg = TheilSenRegressor {
+        max_subpopulation: 7,
+        seed: 12,
+    };
+    let options = TheilSenOptions {
+        permutation: true,
+        ..Default::default()
+    };
+    let fit = |n| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build()
+            .unwrap()
+            .install(|| cfg.fit_with_options(&x, &y, options))
+    };
+    let (a, b) = (fit(1)?, fit(3)?);
+    assert_eq!(a.n_subpopulation, 7);
+    assert_eq!(a.coef, b.coef);
+    assert_eq!(a.intercept, b.intercept);
+    assert!(a.breakdown > 0. && a.breakdown < 0.5);
+    Ok(())
+}
+
+#[test]
 fn sparse_model_selection_recovers_signal() -> Result<()> {
     let x = array![
         [0., 1.],

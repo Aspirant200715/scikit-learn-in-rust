@@ -282,6 +282,12 @@ in target units for absolute loss or squared units for squared loss. By
 default it uses the median absolute deviation of the targets. Multiple
 responses share an inlier mask. [Weighted consensus checks →](tests/ransac.rs)
 
+`TheilSenRegressor` takes the spatial median of many small least-squares
+fits. `TheilSenOptions` controls subset size, intercept and stopping
+tolerance. The native sampler draws small subsets directly; the optional
+`permutation` mode reproduces NumPy's seeded shuffles. Only a bounded
+batch of row indices is held at once.
+
 ## 📉 Regression with uncertainty
 
 `BayesianRidge` learns the noise precision α and one coefficient precision

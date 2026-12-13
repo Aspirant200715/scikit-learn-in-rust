@@ -28,7 +28,8 @@ mod least_squares;
 pub use least_squares::{LinearRegression, MultiLinearModel};
 mod robust;
 pub use robust::{
-    HuberFit, HuberRegressor, RANSACRegressor, RansacFit, RansacLoss, TheilSenRegressor,
+    HuberFit, HuberRegressor, RANSACRegressor, RansacFit, RansacLoss, TheilSenFit, TheilSenOptions,
+    TheilSenRegressor,
 };
 mod selection;
 pub use selection::{LarsCV, LarsCriterion, LarsSelection, LassoLarsCV, LassoLarsIC};
