@@ -305,6 +305,32 @@ for p, mse in zip(stages, fit.train_score_):
     print(f"{p[0]:.3f}  {mse:.4f}")`
   },
   {
+    title: "What counts as unusual here?",
+    text: "Fit on 15 observations, then score two new locations. Local Outlier Factor compares the density around a query to the densities around its neighbors. The API returns negative factors so higher scores mean more typical points. The lab shows positive factors.",
+    try: "Change k from 4 to 5. Why does the first point stop being flagged? At five neighbors each training point must look beyond its own group of five, since it cannot count itself.",
+    imports: "neighbors::LocalOutlierFactor",
+    rust: `let x = array![
+    [0.24,0.67],[0.29,0.56],[0.13,0.58],[0.13,0.71],[0.24,0.81],
+    [0.61,0.29],[0.49,0.24],[0.64,0.17],[0.70,0.32],[0.57,0.40],
+    [0.71,0.68],[0.81,0.59],[0.84,0.75],[0.72,0.80],[0.65,0.62]
+];
+let fit = LocalOutlierFactor::new().with_n_neighbors(4).fit(&x)?;
+let q = array![[0.07,0.08],[0.22,0.66]];
+println!("{:.2}", -fit.score_samples(&q)?); // [2.43, 0.96]
+println!("{}", fit.predict(&q)?); // [-1, 1]`,
+    python: `from sklearn_rust import LocalOutlierFactor
+
+x = [
+    [.24,.67],[.29,.56],[.13,.58],[.13,.71],[.24,.81],
+    [.61,.29],[.49,.24],[.64,.17],[.70,.32],[.57,.40],
+    [.71,.68],[.81,.59],[.84,.75],[.72,.80],[.65,.62],
+]
+fit = LocalOutlierFactor(n_neighbors=4, novelty=True).fit(x)
+q = [[.07,.08], [.22,.66]]
+print(-fit.score_samples(q).round(2))  # [2.43 0.96]
+print(fit.predict(q))  # [-1  1]`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",

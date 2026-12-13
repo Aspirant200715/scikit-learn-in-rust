@@ -147,6 +147,27 @@ function boosting(count) {
   return {...field,readout:`At (0.8, 0.3): ${field.height(.8,.3).toFixed(3)} · training MSE ${mse[count-1].toFixed(4)}`};
 }
 
+function lof(k) {
+  // Training neighborhoods leave the observation out. A new query can
+  // match a training point exactly and still counts it as a neighbor.
+  const nearest = (x,z,skip=-1) => sites.map((p,i)=>[i,Math.sqrt(sq(x,z,p))])
+    .filter(([i])=>i!==skip).sort((a,b)=>a[1]-b[1] || a[0]-b[0]).slice(0,k);
+  const training = sites.map(([x,z],i)=>nearest(x,z,i));
+  const kth = training.map(row=>row.at(-1)[1]);
+  const density = row => 1/(1e-10+row.reduce((s,[i,d])=>s+Math.max(d,kth[i])/k,0));
+  const local = training.map(density);
+  const factor = (x,z) => {
+    const row = nearest(x,z);
+    return row.reduce((s,[i])=>s+local[i],0)/(k*density(row));
+  };
+  const probe = factor(.07,.08);
+  const pins = [[.07,.08],[.22,.66]].map(([x,z])=>[x,z,`LOF ${fmt(factor(x,z))}`]);
+  return {
+    height:(x,z)=>1/(1+(1.5/factor(x,z))**2), pins, dots:sites, pitch:.63,
+    readout:`At (0.07, 0.08): ${fmt(probe)} · ${probe>1.5 ? "outlier" : "inlier"}`
+  };
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -207,5 +228,11 @@ export const models = [
     title:"What does the next tree fix?",
     text:"Start with the mean on the forest’s 64 points. Each new tree predicts the remaining error. Add 18% of that correction to the surface and watch the training mean squared error (MSE) fall.",
     label:"Boosting stage", range:[1,corrections.length,1,16]
+  },
+  {
+    id:"lof", name:"Local outlier factor", build:lof,
+    title:"When does a point look isolated?",
+    text:"The dots are training points. Higher ground means a new point lies in a sparser area than its neighbors. A factor of 1 means similar density. The default outlier cutoff of 1.5 sits halfway up the vertical scale.",
+    label:"Neighbors k", range:[2,9,1,4]
   }
 ];

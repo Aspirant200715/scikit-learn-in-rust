@@ -34,8 +34,9 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [k-NN](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn),
 [Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso),
 [decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree),
-[random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest) and
-[gradient boosting](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting).
+[random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest),
+[gradient boosting](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting) and
+[local outlier detection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lof).
 
 ## 🚀 Quick start
 
@@ -96,6 +97,33 @@ Sample weights and `class_weight="balanced"` are supported. See the
 count. It queries neighborhoods on demand, so auxiliary storage is linear
 in the number of rows. Worst-case distance work remains quadratic. Sample
 weights can be negative; a point labeled `-1` is noise.
+
+## 🔎 Neighbors and outliers
+
+`NearestNeighbors` uses exact Euclidean distance. For low-dimensional data
+it builds a KD-tree over row IDs. Omit `X` in `kneighbors` or `radius_neighbors`
+to exclude each training row from its own neighborhood. The graph methods
+and both neighbor transformers return SciPy CSR matrices, including explicit
+zero distances for duplicates. [Reference checks](tests/test_neighbors.py)
+cover search, radius classification and regression, and local density ratios.
+
+```python
+from sklearn_rust import LocalOutlierFactor
+
+model = LocalOutlierFactor(n_neighbors=2, novelty=True)
+model.fit([[0], [.1], [.2], [.4], [6]])
+print(model.predict([[.15], [4]]))  # [ 1 -1]
+```
+
+For training-set outliers use `fit_predict` with `novelty=False`. The
+[million-point example](examples/local_outliers.rs) used [59.75 MiB peak RSS](BENCHMARKS.md#a-million-local-density-estimates).
+Equal-distance neighbors are ordered by training row, which can affect scores
+when several neighbors tie for the last spot.
+
+For a supervised projection before k-NN, `NeighborhoodComponentsAnalysis` learns
+a linear distance metric with L-BFGS. It defaults to identity initialization
+and also accepts `"pca"`, `"random"` or an initial matrix. Pairwise work is
+quadratic, but training avoids allocating a square distance matrix.
 
 ## 🌳 Decision trees
 
@@ -177,9 +205,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 66 | Gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, nearest neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 70 | Local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 137 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 133 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -198,8 +226,9 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 
 - [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn,
   including [sparse text and held-out handwritten digits](tests/test_text.py).
-- [Lean 4](proofs/) checks identities behind shard merging, clustering, k-NN pruning,
-  voting, [tree split gains, forest averaging and residual shrinkage](proofs/Baselines.lean),
+- [Lean 4](proofs/) checks identities behind shard merging, clustering,
+  [KD-tree pruning, voting and local density](proofs/Neighbors.lean),
+  [tree split gains, forest averaging and residual shrinkage](proofs/Baselines.lean),
   [naive Bayes likelihoods](proofs/NaiveBayes.lean) and
   [coordinate minimization](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
