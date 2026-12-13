@@ -1,4 +1,5 @@
 """Save the lab's default PNGs and prepare WebP previews for browsers without WebGL."""
+from argparse import ArgumentParser
 from functools import partial
 from http.server import ThreadingHTTPServer
 from threading import Thread
@@ -9,7 +10,7 @@ from playwright.sync_api import sync_playwright
 from lessons import Handler, ROOT, SITE, TARGET
 
 
-def export(url):
+def export(url, selected):
     originals, posters = TARGET / "figures", ROOT / "docs" / "figures"
     originals.mkdir(exist_ok=True)
     posters.mkdir(exist_ok=True)
@@ -18,7 +19,10 @@ def export(url):
         page = browser.new_page(viewport={"width": 1320, "height": 900}, reduced_motion="reduce")
         page.goto(url + "#models", wait_until="networkidle")
         page.locator("#mesh").wait_for(state="visible", timeout=5000)
-        for key in page.locator("#modelSelect option").evaluate_all("opts => opts.map(o => o.value)"):
+        keys = page.locator("#modelSelect option").evaluate_all("opts => opts.map(o => o.value)")
+        if unknown := set(selected) - set(keys):
+            raise SystemExit(f"Unknown models: {unknown}")
+        for key in selected or keys:
             page.locator("#modelSelect").select_option(key)
             with page.expect_download() as save:
                 page.locator("#saveFigure").click()
@@ -35,7 +39,10 @@ def export(url):
 
 
 if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("models", nargs="*", help="Model IDs, e.g. kde tree (default: all)")
+    args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=SITE)) as server:
         Thread(target=server.serve_forever, daemon=True).start()
-        export(f"http://127.0.0.1:{server.server_port}/")
+        export(f"http://127.0.0.1:{server.server_port}/", args.models)
         server.shutdown()

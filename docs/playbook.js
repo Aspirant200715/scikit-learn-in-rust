@@ -221,6 +221,30 @@ fit = DBSCAN(eps=1, min_samples=3)
 print(fit.fit_predict(x))  # [0 0 0 1 1 1 -1]`
   },
   {
+    title: "What does a leaf predict?",
+    text: "Fit eight observations arranged in two rows. At depth one the best cut divides the four columns into two halves. A new point at (0.8, 0.3) lands on the right, where the training targets average 0.76. Deeper splits shrink the region that supplies the mean.",
+    try: "Predict at (0.5, 0.3). A value exactly on a threshold follows the left branch. Would you choose the deepest tree on a noisy dataset? Compare validation errors.",
+    imports: "tree::DecisionTreeRegressor",
+    rust: `let x = array![
+    [0.125,0.25],[0.125,0.75],[0.375,0.25],[0.375,0.75],
+    [0.625,0.25],[0.625,0.75],[0.875,0.25],[0.875,0.75],
+];
+let y = array![0.32,0.,0.48,0.16,0.84,0.52,1.,0.68];
+for depth in 1..=3 {
+    let fit = DecisionTreeRegressor::new()
+        .with_max_depth(Some(depth)).fit(&x, &y)?;
+    println!("{:.2}", fit.predict(&array![[0.8,0.3]])?[0]);
+} // 0.76, 0.92, 1.00`,
+    python: `from sklearn_rust import DecisionTreeRegressor
+
+x = [[u, z] for u in [.125, .375, .625, .875]
+     for z in [.25, .75]]
+y = [.32, 0, .48, .16, .84, .52, 1, .68]
+for depth in (1, 2, 3):
+    fit = DecisionTreeRegressor(max_depth=depth).fit(x, y)
+    print(fit.predict([[.8, .3]]))  # 0.76, 0.92, 1.00`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",

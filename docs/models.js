@@ -98,6 +98,20 @@ function dbscan(eps) {
   };
 }
 
+function tree(depth) {
+  // The eight training targets from the lesson. For this grid the best
+  // splits are x = 1/2, then z = 1/2, then x = 1/4 or 3/4.
+  const base = [0,.16,.52,.68];
+  function height(x,z) {
+    const half = x<=.5 ? 0 : 2;
+    const col = half + Number(x > (half===0 ? .25 : .75));
+    const rowMean = depth<3 ? (base[half]+base[half+1])/2 : base[col];
+    return rowMean + (depth===1 ? .16 : z<=.5 ? .32 : 0);
+  }
+  const pins = [[.125,.75],[.875,.25]].map(([x,z]) => [x,z,`FIT ${fmt(height(x,z))}`]);
+  return {height,pins,pitch:.52,readout:`${2**depth} leaves · prediction at (0.8, 0.3): ${fmt(height(.8,.3))}`};
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -140,5 +154,11 @@ export const models = [
     title:"Which rows become core points?",
     text:"Height counts observations within the radius, displayed on a relative scale. A training point becomes a core point at four neighbors, counting itself. A border point is within reach of a core point; all other rows are noise.",
     label:"Radius ε", range:[.08,.42,.01,.2]
+  },
+  {
+    id:"tree", name:"Decision tree regression", build:tree,
+    title:"Why do trees predict in steps?",
+    text:"Each plateau is the mean of the training targets in a leaf. On the eight rows in the code lesson, the first cut is at x = 0.5. The next splits use z, then x again. Rotate overhead to see the rectangles.",
+    label:"Maximum depth", range:[1,3,1,3]
   }
 ];

@@ -202,8 +202,8 @@
   {"module": "svm", "name": "OneClassSVM", "source": "ferrolearn"},
   {"module": "svm", "name": "SVC", "source": "ferrolearn"},
   {"module": "svm", "name": "SVR", "source": "ferrolearn"},
-  {"module": "tree", "name": "DecisionTreeClassifier", "source": "ferrolearn"},
-  {"module": "tree", "name": "DecisionTreeRegressor", "source": "ferrolearn"},
-  {"module": "tree", "name": "ExtraTreeClassifier", "source": "ferrolearn"},
-  {"module": "tree", "name": "ExtraTreeRegressor", "source": "ferrolearn"}
+  {"module": "tree", "name": "DecisionTreeClassifier", "source": "core", "python": true},
+  {"module": "tree", "name": "DecisionTreeRegressor", "source": "core", "python": true},
+  {"module": "tree", "name": "ExtraTreeClassifier", "source": "core", "python": true},
+  {"module": "tree", "name": "ExtraTreeRegressor", "source": "core", "python": true}
 ]
