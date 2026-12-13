@@ -20,6 +20,7 @@ mod cross_decomposition;
 mod decomposition;
 mod dictionary;
 mod discriminant;
+mod distributions;
 mod features;
 mod forest;
 mod glm;
@@ -237,6 +238,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(metrics::regression_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::tweedie, m)?)?;
     m.add_class::<Scale>()?;
+    m.add_class::<distributions::Marginals>()?;
     m.add_class::<covariance::Moments>()?;
     m.add_class::<covariance::Covariance>()?;
     m.add_class::<cross_decomposition::Paired>()?;
