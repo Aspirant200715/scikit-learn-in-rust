@@ -14,6 +14,7 @@ mod bayesian;
 mod boosting;
 mod centroid;
 mod covariance;
+mod cross_decomposition;
 mod decomposition;
 mod discriminant;
 mod features;
@@ -229,6 +230,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Scale>()?;
     m.add_class::<covariance::Moments>()?;
     m.add_class::<covariance::Covariance>()?;
+    m.add_class::<cross_decomposition::Paired>()?;
     m.add_class::<decomposition::Axes>()?;
     m.add_class::<discriminant::GaussianRule>()?;
     m.add_class::<features::Input>()?;
