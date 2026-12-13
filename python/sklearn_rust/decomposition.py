@@ -102,6 +102,70 @@ class FactorAnalysis(_Latent):
         return float(self.score_samples(X).mean())
 
 
+class LatentDirichletAllocation(_Transformer):
+    """Variational Bayes topics for dense and sparse document counts."""
+    _params = ("n_components", "doc_topic_prior", "topic_word_prior", "learning_method",
+               "learning_decay", "learning_offset", "max_iter", "batch_size", "evaluate_every",
+               "total_samples", "perp_tol", "mean_change_tol", "max_doc_update_iter", "random_state")
+
+    def __init__(self, n_components=10, *, doc_topic_prior=None, topic_word_prior=None,
+                 learning_method="batch", learning_decay=.7, learning_offset=10.,
+                 max_iter=10, batch_size=128, evaluate_every=-1, total_samples=1e6,
+                 perp_tol=.1, mean_change_tol=1e-3, max_doc_update_iter=100, random_state=None):
+        self.n_components, self.learning_method = n_components, learning_method
+        self.doc_topic_prior, self.topic_word_prior = doc_topic_prior, topic_word_prior
+        self.learning_decay, self.learning_offset = learning_decay, learning_offset
+        self.max_iter, self.batch_size = max_iter, batch_size
+        self.evaluate_every, self.total_samples = evaluate_every, total_samples
+        self.perp_tol, self.mean_change_tol = perp_tol, mean_change_tol
+        self.max_doc_update_iter, self.random_state = max_doc_update_iter, random_state
+
+    def _train(self, x, partial):
+        if partial and hasattr(self, "_model"):
+            if self.get_params() != self._fit_params:
+                raise ValueError("Cannot change topic settings between batches")
+            model = self._model
+            model.update(x)
+        else:
+            priors = (_integer(self.n_components, "n_components", 1), self.doc_topic_prior,
+                      self.topic_word_prior, _seed(self.random_state))
+            schedule = (self.learning_method, self.learning_decay, self.learning_offset,
+                        _integer(self.batch_size, "batch_size", 1), self.total_samples)
+            every = _integer(self.evaluate_every, "evaluate_every", -2**63)
+            stopping = (_integer(self.max_iter, "max_iter", 0), every if every > 0 else None,
+                        self.perp_tol, self.mean_change_tol,
+                        _integer(self.max_doc_update_iter, "max_doc_update_iter", 0))
+            model = _native.Topics(x, priors, schedule, stopping, partial)
+        self.__dict__.pop("bound_", None)
+        self.__dict__.update(model.attributes())
+        self._fit_params = self.get_params()
+        return self._store(model, x)
+
+    def fit(self, X, y=None):
+        return self._train(_features(X), False)
+
+    def partial_fit(self, X, y=None):
+        return self._train(_features(X), True)
+
+    def transform(self, X, *, normalize=True):
+        return self._fitted().transform(_features(X), normalize)
+
+    def fit_transform(self, X, y=None, *, normalize=True):
+        x = _features(X)
+        return self._train(x, False)._model.transform(x, normalize)
+
+    def score(self, X, y=None):
+        return self._fitted().score(_features(X))
+
+    def perplexity(self, X, sub_sampling=False):
+        return self._fitted().perplexity(_features(X), sub_sampling)
+
+    def get_feature_names_out(self, input_features=None):
+        self._fitted()
+        return np.array([f"latentdirichletallocation{i}" for i in range(len(self.components_))],
+                        dtype=object)
+
+
 class _Nmf(_Components):
     _params = ("n_components", "init", "beta_loss", "tol", "max_iter", "alpha_W",
                "alpha_H", "l1_ratio", "random_state")

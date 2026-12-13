@@ -15,7 +15,8 @@ from .covariance import (
 )
 from .cross_decomposition import CCA, PLSCanonical, PLSRegression, PLSSVD
 from .decomposition import (
-    FactorAnalysis, FastICA, IncrementalPCA, KernelPCA, MiniBatchNMF, NMF, PCA, TruncatedSVD,
+    FactorAnalysis, FastICA, IncrementalPCA, KernelPCA, LatentDirichletAllocation,
+    MiniBatchNMF, NMF, PCA, TruncatedSVD,
 )
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from .ensemble import (
@@ -65,7 +66,8 @@ __all__ = [
     "DummyClassifier", "DummyRegressor",
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
     "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",
-    "FactorAnalysis", "FastICA", "IncrementalPCA", "KernelPCA", "MiniBatchNMF", "NMF", "PCA", "TruncatedSVD",
+    "FactorAnalysis", "FastICA", "IncrementalPCA", "KernelPCA", "LatentDirichletAllocation",
+    "MiniBatchNMF", "NMF", "PCA", "TruncatedSVD",
     "CCA", "PLSCanonical", "PLSRegression", "PLSSVD",
     "GaussianRandomProjection", "SparseRandomProjection",
     "ARDRegression", "BayesianRidge", "ElasticNet", "Lasso", "LogisticRegression", "LogisticRegressionCV",

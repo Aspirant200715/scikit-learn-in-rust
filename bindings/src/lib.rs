@@ -40,6 +40,7 @@ mod selection;
 mod semi_supervised;
 mod spectral;
 mod stochastic;
+mod topics;
 mod transforms;
 mod tree;
 
@@ -241,6 +242,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<decomposition::Axes>()?;
     m.add_class::<latent::Latent>()?;
     m.add_class::<nonnegative::Nonnegative>()?;
+    m.add_class::<topics::Topics>()?;
     m.add_class::<discriminant::GaussianRule>()?;
     m.add_class::<features::Input>()?;
     m.add_class::<features::Vocabulary>()?;
