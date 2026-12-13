@@ -16,6 +16,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub mod cluster;
 pub mod linear_model;
+pub mod naive_bayes;
 pub mod preprocessing;
 
 #[cfg(feature = "full")]
@@ -43,4 +44,19 @@ fn supervised(x: &Matrix, y: &Vector) -> Result<()> {
 
 fn distance2(a: ndarray::ArrayView1<f64>, b: ndarray::ArrayView1<f64>) -> f64 {
     a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum()
+}
+
+fn classes(x: &Matrix, y: &Labels) -> Result<Vec<usize>> {
+    check(x, x.ncols())?;
+    if x.nrows() != y.len() {
+        return Err("expected one label per sample");
+    }
+    let mut labels = y.to_vec();
+    labels.sort_unstable();
+    labels.dedup();
+    Ok(labels)
+}
+
+fn argmax(scores: ndarray::ArrayView1<f64>) -> usize {
+    (1..scores.len()).fold(0, |best, j| if scores[j] > scores[best] { j } else { best })
 }

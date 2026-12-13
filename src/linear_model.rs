@@ -1,5 +1,5 @@
 //! Dense least squares and additive, centered ridge statistics.
-use crate::{Axis, Matrix, Result, Vector, check, supervised};
+use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
 use nalgebra::{DMatrix, DVector};
 
 #[cfg(feature = "full")]
@@ -42,6 +42,58 @@ impl LinearRegression {
             intercept: my - mx.dot(&coef),
             coef,
         })
+    }
+}
+
+/// One-vs-rest perceptron with deterministic sample order and early stopping.
+pub struct Perceptron {
+    pub max_iter: usize,
+}
+
+pub struct LinearClassifier {
+    weights: Matrix,
+    bias: Vector,
+    labels: Vec<usize>,
+}
+
+impl Perceptron {
+    pub fn fit(&self, x: &Matrix, y: &Labels) -> Result<LinearClassifier> {
+        let labels = classes(x, y)?;
+        if labels.len() < 2 || self.max_iter == 0 {
+            return Err("need two classes and positive max_iter");
+        }
+        let mut weights = Matrix::zeros((labels.len(), x.ncols()));
+        let mut bias = Vector::zeros(labels.len());
+        for (c, &label) in labels.iter().enumerate() {
+            let mut w = weights.row_mut(c);
+            for _ in 0..self.max_iter {
+                let mut mistakes = 0;
+                for (row, &yi) in x.rows().into_iter().zip(y) {
+                    let sign = if yi == label { 1. } else { -1. };
+                    if sign * (w.dot(&row) + bias[c]) <= 0. {
+                        w.scaled_add(sign, &row);
+                        bias[c] += sign;
+                        mistakes += 1;
+                    }
+                }
+                if mistakes == 0 {
+                    break;
+                }
+            }
+        }
+        Ok(LinearClassifier {
+            weights,
+            bias,
+            labels,
+        })
+    }
+}
+
+impl LinearClassifier {
+    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
+        check(x, self.weights.ncols())?;
+        let scores = x.dot(&self.weights.t()) + &self.bias;
+        Ok(scores.map_axis(Axis(1), |row| self.labels[argmax(row)]))
     }
 }
 

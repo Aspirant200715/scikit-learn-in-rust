@@ -94,6 +94,3 @@ pub mod feature_extraction {
 pub mod neighbors {
     pub use ferrolearn_neighbors::*;
 }
-pub mod naive_bayes {
-    pub use ferrolearn_bayes::*;
-}

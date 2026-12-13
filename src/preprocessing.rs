@@ -74,6 +74,14 @@ impl StandardScaler {
         &self.mean
     }
 
+    pub fn variance(&self) -> Vector {
+        &self.m2 / self.count as f64
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
     pub fn scale(&self) -> Vector {
         self.m2.mapv(|v| {
             if v == 0.0 {
