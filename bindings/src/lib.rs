@@ -10,6 +10,7 @@ use sklearn_rust::{
 };
 
 mod baselines;
+mod boosting;
 mod decomposition;
 mod features;
 mod forest;
@@ -275,6 +276,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Centroids>()?;
     m.add_class::<tree::Branches>()?;
     m.add_class::<forest::Grove>()?;
+    m.add_class::<boosting::Boost>()?;
     m.add_function(wrap_pyfunction!(dbscan, m)?)?;
     m.add_class::<neighbors::NeighborVotes>()?;
     m.add_class::<neighbors::ClassMeans>()?;

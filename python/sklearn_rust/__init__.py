@@ -6,7 +6,10 @@ from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .cluster import DBSCAN, KMeans
 from .decomposition import IncrementalPCA, PCA, TruncatedSVD
-from .ensemble import ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor
+from .ensemble import (
+    ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier,
+    GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor,
+)
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
 from .linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
@@ -25,6 +28,7 @@ __all__ = [
     "ElasticNet", "Lasso", "LogisticRegression",
     "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
     "RandomForestClassifier", "RandomForestRegressor", "ExtraTreesClassifier", "ExtraTreesRegressor",
+    "GradientBoostingClassifier", "GradientBoostingRegressor",
 ]
 
 
