@@ -14,6 +14,7 @@ pub type Labels = Array1<usize>;
 pub type Error = &'static str;
 pub type Result<T> = std::result::Result<T, Error>;
 
+pub mod cluster;
 pub mod linear_model;
 pub mod preprocessing;
 
@@ -38,4 +39,8 @@ fn supervised(x: &Matrix, y: &Vector) -> Result<()> {
         return Err("expected one finite target per sample");
     }
     Ok(())
+}
+
+fn distance2(a: ndarray::ArrayView1<f64>, b: ndarray::ArrayView1<f64>) -> f64 {
+    a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum()
 }

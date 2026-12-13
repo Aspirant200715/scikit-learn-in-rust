@@ -91,13 +91,6 @@ pub mod kernel_approximation {
 pub mod feature_extraction {
     pub use ferrolearn_preprocess::{CountVectorizer, TfidfTransformer};
 }
-pub mod cluster {
-    pub use ferrolearn_cluster::{
-        AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
-        FeatureAgglomeration, Hdbscan as HDBSCAN, KMeans, Linkage, MeanShift, MiniBatchKMeans,
-        OPTICS, SpectralClustering,
-    };
-}
 pub mod neighbors {
     pub use ferrolearn_neighbors::*;
 }
