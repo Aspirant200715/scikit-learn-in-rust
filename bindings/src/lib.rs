@@ -3,7 +3,7 @@ use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2}
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
     cluster::{Clusters, KMeans},
-    linear_model::{LinearModel, LinearRegression, RidgeStats},
+    linear_model::{ElasticNet, LinearModel, LinearRegression, RidgeStats},
     naive_bayes::GaussianNB,
     neighbors::KernelDensity,
     preprocessing::StandardScaler,
@@ -89,10 +89,33 @@ impl Linear {
             .map(Self)
             .map_err(invalid)
     }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
+    #[staticmethod]
+    fn coordinate(
+        py: Python<'_>,
+        x: &features::Input,
+        y: Y<'_>,
+        settings: (f64, f64, bool, usize, f64, bool),
+    ) -> PyResult<(Self, usize, f64, bool)> {
+        let (alpha, l1_ratio, fit_intercept, max_iter, tol, positive) = settings;
+        let cfg = ElasticNet {
+            alpha,
+            l1_ratio,
+            fit_intercept,
+            max_iter,
+            tol,
+            positive,
+        };
+        let y = y.as_array().to_owned();
+        let fit = py.detach(|| cfg.fit(x.view(), &y)).map_err(invalid)?;
+        Ok((Self(fit.model), fit.n_iter, fit.dual_gap, fit.converged))
+    }
+    fn predict<'py>(
+        &self,
+        py: Python<'py>,
+        x: &features::Input,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(py
-            .detach(|| self.0.predict(&x))
+            .detach(|| self.0.predict(x.view()))
             .map_err(invalid)?
             .into_pyarray(py))
     }

@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _array, _features, _Transformer
+from ._base import _array, _features, _integer, _Transformer
 
 
 class _Projection(_Transformer):
@@ -19,12 +19,6 @@ class _Projection(_Transformer):
 
     def inverse_transform(self, X):
         return self._fitted().inverse(_array(X))
-
-
-def _integer(value, name, minimum):
-    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < minimum:
-        raise ValueError(f"{name} must be an integer >= {minimum}")
-    return int(value)
 
 
 class PCA(_Projection):

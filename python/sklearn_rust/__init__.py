@@ -6,6 +6,7 @@ from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .decomposition import IncrementalPCA, PCA, TruncatedSVD
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
+from .linear_model import ElasticNet, Lasso, LinearRegression, Ridge
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 
 __all__ = [
@@ -18,6 +19,7 @@ __all__ = [
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
     "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",
     "IncrementalPCA", "PCA", "TruncatedSVD",
+    "ElasticNet", "Lasso",
 ]
 
 
@@ -167,49 +169,6 @@ class RobustScaler(_ScaleFeatures):
 
     def _stats(self):
         self.center_, self.scale_ = map(np.asarray, self._model.stats())
-
-
-class LinearRegression(_Regressor, _Estimator):
-    """Single-output least squares with intercept."""
-
-    def _linear(self, model, x):
-        weights, self.intercept_ = model.parameters()
-        self.coef_ = np.asarray(weights)
-        return self._store(model, x)
-
-    def fit(self, X, y):
-        x = _array(X)
-        return self._linear(_native.Linear(x, _array(y)), x)
-
-
-class Ridge(LinearRegression):
-    """Positive-alpha streaming ridge. Batch alpha=0 uses least squares."""
-    _params = ("alpha",)
-
-    def __init__(self, alpha=1.0):
-        self.alpha = alpha
-
-    def fit(self, X, y):
-        if self.alpha == 0:
-            super().fit(X, y)
-            self._stats = None
-            return self
-        x = _array(X)
-        stats = _native.NormalEquations(x, _array(y))
-        self._linear(stats.solve(self.alpha), x)
-        self._stats = stats
-        return self
-
-    def partial_fit(self, X, y):
-        if not np.isfinite(self.alpha) or self.alpha <= 0:
-            raise ValueError("Streaming ridge requires positive finite alpha")
-        if not hasattr(self, "_model"):
-            return self.fit(X, y)
-        if self._stats is None:
-            raise ValueError("Refit with positive alpha before partial_fit")
-        x = _array(X)
-        self._stats.update(x, _array(y))
-        return self._linear(self._stats.solve(self.alpha), x)
 
 
 class DummyClassifier(_Classifier, _Estimator):

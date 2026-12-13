@@ -8,6 +8,12 @@ def _array(x):
     return np.asarray(x, dtype=np.float64)
 
 
+def _integer(value, name, minimum):
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return int(value)
+
+
 def _features(x):
     """Accept dense arrays or SciPy sparse objects without densifying them."""
     if not hasattr(x, "tocsr"):
