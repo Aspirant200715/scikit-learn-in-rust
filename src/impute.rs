@@ -1,6 +1,94 @@
-use crate::{Matrix, Result};
+use crate::{Matrix, Result, Vector, preprocessing::quantile};
 #[cfg(feature = "full")]
-pub use ferrolearn_preprocess::{ImputeStrategy, IterativeImputer, KNNImputer, SimpleImputer};
+pub use ferrolearn_preprocess::{ImputeStrategy, IterativeImputer, KNNImputer, imputer as backend};
+
+#[derive(Clone, Copy)]
+pub enum Strategy {
+    Mean,
+    Median,
+}
+
+/// Numeric imputation for NaNs. Fit only on training data. All-missing columns
+/// are dropped unless `keep_empty_features` requests a zero fallback.
+pub struct SimpleImputer {
+    pub strategy: Strategy,
+    pub keep_empty_features: bool,
+}
+
+pub struct Imputation {
+    statistics: Vector,
+    retained: Vec<usize>,
+}
+
+fn validate(x: &Matrix) -> Result<()> {
+    if x.is_empty() || x.iter().any(|v| v.is_infinite()) {
+        return Err("expected a nonempty matrix of finite values or NaNs");
+    }
+    Ok(())
+}
+
+impl SimpleImputer {
+    pub fn new(strategy: Strategy) -> Self {
+        Self {
+            strategy,
+            keep_empty_features: false,
+        }
+    }
+
+    pub fn fit(&self, x: &Matrix) -> Result<Imputation> {
+        validate(x)?;
+        let mut statistics = Vector::from_elem(x.ncols(), f64::NAN);
+        let mut retained = Vec::new();
+        for (j, col) in x.columns().into_iter().enumerate() {
+            let present = col.iter().copied().filter(|v| !v.is_nan());
+            let value = match self.strategy {
+                Strategy::Mean => {
+                    let (n, mean) = present.fold((0_usize, 0.), |(n, m), v| {
+                        let k = (n + 1) as f64;
+                        (n + 1, m * (n as f64 / k) + v / k)
+                    });
+                    (n > 0).then_some(mean)
+                }
+                Strategy::Median => {
+                    let mut values: Vec<_> = present.collect();
+                    values.sort_unstable_by(f64::total_cmp);
+                    (!values.is_empty()).then(|| quantile(&values, 0.5))
+                }
+            };
+            if let Some(v) = value.or(self.keep_empty_features.then_some(0.)) {
+                if !v.is_finite() {
+                    return Err("invalid imputation statistic");
+                }
+                statistics[j] = v;
+                retained.push(j);
+            }
+        }
+        Ok(Imputation {
+            statistics,
+            retained,
+        })
+    }
+}
+
+impl Imputation {
+    pub fn statistics(&self) -> &Vector {
+        &self.statistics
+    }
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        validate(x)?;
+        if x.ncols() != self.statistics.len() {
+            return Err("feature count mismatch");
+        }
+        Ok(Matrix::from_shape_fn(
+            (x.nrows(), self.retained.len()),
+            |(i, j)| {
+                let c = self.retained[j];
+                let v = x[[i, c]];
+                if v.is_nan() { self.statistics[c] } else { v }
+            },
+        ))
+    }
+}
 
 /// Track columns with NaNs in the training set. Reject new missing columns.
 pub struct MissingIndicator {
@@ -10,9 +98,7 @@ pub struct MissingIndicator {
 
 impl MissingIndicator {
     pub fn fit(x: &Matrix) -> Result<Self> {
-        if x.is_empty() || x.iter().any(|v| v.is_infinite()) {
-            return Err("invalid imputer input");
-        }
+        validate(x)?;
         let columns = (0..x.ncols())
             .filter(|&j| x.column(j).iter().any(|v| v.is_nan()))
             .collect();

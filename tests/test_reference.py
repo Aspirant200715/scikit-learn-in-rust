@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
-from sklearn import cluster, linear_model, naive_bayes, neighbors, preprocessing
+from sklearn import cluster, feature_selection, impute, linear_model, naive_bayes, neighbors, preprocessing
 from sklearn.metrics import adjusted_rand_score
 from sklearn.base import clone
 
@@ -121,6 +121,22 @@ def test_row_transforms(norm):
                        preprocessing.Binarizer(threshold=1).transform(x))
     with pytest.raises(ValueError):
         rust.Normalizer(norm).fit(x).transform([[1]])
+
+
+@pytest.mark.parametrize("strategy", ["mean", "median"])
+def test_imputation_and_selection(strategy):
+    x = np.array([[1., 2., np.nan], [2., 2., np.nan], [12., 2., np.nan], [np.nan, 2., np.nan]])
+    test = np.array([[np.nan, 99., np.nan], [1., -4., 7.]])
+    opts = dict(strategy=strategy, keep_empty_features=True)
+    ours = rust.SimpleImputer(**opts).fit(x)
+    ref = impute.SimpleImputer(**opts).fit(x)
+    assert_allclose(ours.statistics_, ref.statistics_)
+    assert_allclose(ours.transform(test), ref.transform(test))
+    assert rust.SimpleImputer().fit_transform(x).shape == (4, 2)
+    selector = rust.VarianceThreshold(0.1).fit(ours.transform(x))
+    control = feature_selection.VarianceThreshold(0.1).fit(ref.transform(x))
+    assert_array_equal(selector.get_support(), control.get_support())
+    assert_allclose(selector.transform(ours.transform(test)), control.transform(ref.transform(test)))
 
 
 @pytest.mark.parametrize("weights", ["uniform", "distance"])

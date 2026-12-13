@@ -1,6 +1,70 @@
 use super::{X, invalid};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
+use sklearn_rust::{
+    feature_selection::{VarianceMask, VarianceThreshold},
+    impute::{Imputation, SimpleImputer, Strategy},
+};
+
+#[pyclass]
+pub struct Impute(Imputation);
+#[pymethods]
+impl Impute {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>, strategy: &str, keep_empty_features: bool) -> PyResult<Self> {
+        let strategy = match strategy {
+            "mean" => Strategy::Mean,
+            "median" => Strategy::Median,
+            _ => return Err(invalid("expected 'mean' or 'median'")),
+        };
+        let x = x.as_array().to_owned();
+        py.detach(|| {
+            SimpleImputer {
+                strategy,
+                keep_empty_features,
+            }
+            .fit(&x)
+        })
+        .map(Self)
+        .map_err(invalid)
+    }
+    fn statistics(&self) -> Vec<f64> {
+        self.0.statistics().to_vec()
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.transform(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
+#[pyclass]
+pub struct Variance(VarianceMask);
+#[pymethods]
+impl Variance {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>, threshold: f64) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        py.detach(|| VarianceThreshold(threshold).fit(&x))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn variances(&self) -> Vec<f64> {
+        self.0.variances().to_vec()
+    }
+    fn indices(&self) -> Vec<usize> {
+        self.0.indices().to_vec()
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.transform(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
 use sklearn_rust::preprocessing::{
     Binarizer, MaxAbsScaler, MinMaxScaler, Norm, Normalizer, RobustScaler,
 };

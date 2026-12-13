@@ -1,4 +1,21 @@
+use sklearn_rust::{
+    feature_selection::VarianceThreshold,
+    impute::{SimpleImputer, Strategy},
+};
 use sklearn_rust::{preprocessing::*, *};
+
+#[test]
+fn learn_imputation_and_feature_mask_only_from_training_rows() -> Result<()> {
+    let nan = f64::NAN;
+    let x = array![[1., nan, 0.1], [2., nan, 0.1], [12., nan, 0.1]];
+    let q = array![[nan, 99., 400.]];
+    let imputer = SimpleImputer::new(Strategy::Median).fit(&x)?;
+    let mask = VarianceThreshold(0.).fit(&imputer.transform(&x)?)?;
+    assert_eq!(mask.transform(&imputer.transform(&q)?)?, array![[2.]]);
+    assert!(VarianceThreshold(0.).fit(&Matrix::ones((10, 2))).is_err());
+    assert!(imputer.transform(&array![[nan]]).is_err());
+    Ok(())
+}
 
 #[test]
 fn normalize_extremes_without_overflow() -> Result<()> {

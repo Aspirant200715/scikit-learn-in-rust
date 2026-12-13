@@ -3,8 +3,60 @@ use crate::{Axis, Matrix, Result, Vector, check};
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{
     RFE, RFECV, ScoreFunc, SelectFdr, SelectFpr, SelectFromModel, SelectFwe, SelectKBest,
-    SelectPercentile, SequentialFeatureSelector, VarianceThreshold,
+    SelectPercentile, SequentialFeatureSelector, feature_selection as backend,
 };
+
+/// Keep features whose population variance is strictly above the threshold.
+pub struct VarianceThreshold(pub f64);
+
+pub struct VarianceMask {
+    variances: Vector,
+    selected: Selected,
+}
+
+impl VarianceThreshold {
+    pub fn fit(&self, x: &Matrix) -> Result<VarianceMask> {
+        if !self.0.is_finite() || self.0 < 0. {
+            return Err("threshold must be finite and nonnegative");
+        }
+        let mut variances = crate::preprocessing::StandardScaler::fit(x)?.variance();
+        let mut indices = Vec::new();
+        for (j, v) in variances.iter_mut().enumerate() {
+            // A constant such as 0.1 can differ from its accumulated mean.
+            if x.column(j).iter().all(|&value| value == x[[0, j]]) {
+                *v = 0.;
+            }
+            if !v.is_finite() {
+                return Err("variance overflow");
+            }
+            if *v > self.0 {
+                indices.push(j);
+            }
+        }
+        if indices.is_empty() {
+            return Err("no features exceed the variance threshold");
+        }
+        Ok(VarianceMask {
+            variances,
+            selected: Selected {
+                indices,
+                width: x.ncols(),
+            },
+        })
+    }
+}
+
+impl VarianceMask {
+    pub fn variances(&self) -> &Vector {
+        &self.variances
+    }
+    pub fn indices(&self) -> &[usize] {
+        &self.selected.indices
+    }
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        self.selected.transform(x)
+    }
+}
 
 pub enum GenericUnivariateSelect {
     KBest(usize),

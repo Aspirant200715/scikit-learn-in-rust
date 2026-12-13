@@ -9,6 +9,7 @@ __all__ = [
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
     "Binarizer", "Normalizer",
+    "SimpleImputer", "VarianceThreshold",
 ]
 
 
@@ -43,6 +44,46 @@ class _Estimator:
 class _Transformer(_Estimator):
     def fit_transform(self, X, y=None):
         return self.fit(X, y).transform(X)
+
+    def transform(self, X):
+        return self._fitted().transform(_array(X))
+
+
+class SimpleImputer(_Transformer):
+    """Fill numeric NaNs with training means or medians."""
+    _params = ("strategy", "keep_empty_features")
+
+    def __init__(self, *, strategy="mean", keep_empty_features=False):
+        self.strategy = strategy
+        self.keep_empty_features = keep_empty_features
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        model = _native.Impute(x, self.strategy, self.keep_empty_features)
+        self.statistics_ = np.asarray(model.statistics())
+        return self._store(model, x)
+
+
+class VarianceThreshold(_Transformer):
+    """Select columns above the training variance threshold."""
+    _params = ("threshold",)
+
+    def __init__(self, threshold=0.0):
+        self.threshold = threshold
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        model = _native.Variance(x, self.threshold)
+        self.variances_ = np.asarray(model.variances())
+        return self._store(model, x)
+
+    def get_support(self, indices=False):
+        kept = np.asarray(self._fitted().indices(), dtype=np.intp)
+        if indices:
+            return kept
+        mask = np.zeros(self.n_features_in_, dtype=bool)
+        mask[kept] = True
+        return mask
 
 
 class _Stateless(_Transformer):
@@ -101,9 +142,6 @@ class StandardScaler(_Transformer):
             return self.fit(X)
         self._model.update(_array(X))
         return self._stats()
-
-    def transform(self, X):
-        return self._fitted().transform(_array(X))
 
     def inverse_transform(self, X):
         self._fitted()

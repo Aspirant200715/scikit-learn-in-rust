@@ -192,6 +192,8 @@ impl Density {
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Scale>()?;
     m.add_class::<transforms::Scaler>()?;
+    m.add_class::<transforms::Impute>()?;
+    m.add_class::<transforms::Variance>()?;
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
