@@ -1,7 +1,7 @@
 use sklearn_rust::{
     Axis, Matrix, Result, Vector, array,
     csr::{CsrMatrix, Features},
-    linear_model::{Ridge, RidgeClassifier},
+    linear_model::{Ridge, RidgeCV, RidgeClassifier, RidgeClassifierCV},
 };
 
 #[test]
@@ -68,5 +68,105 @@ fn sparse_penalty_never_materializes_the_identity() -> Result<()> {
     let model = Ridge::new(n as f64).fit(&x, &y)?;
     assert!((model.coef[p - 1] - 1.5).abs() < 1e-10);
     assert!((model.intercept - 4.).abs() < 1e-10);
+    Ok(())
+}
+
+#[test]
+fn press_matches_refitting_every_deleted_row_including_zero_weights() -> Result<()> {
+    for (n, p) in [(19, 5), (8, 13), (6, 6)] {
+        let x = Matrix::from_shape_fn((n, p), |(i, j)| {
+            if j == 0 || (i + 3 * j) % 4 == 0 {
+                0.
+            } else {
+                ((i * 7 + j * j) as f64).cos()
+            }
+        });
+        let y = Matrix::from_shape_fn((n, 2), |(i, t)| {
+            if t == 0 {
+                2. * x[[i, 1]] + x[[i, 2]] + 4.
+            } else {
+                (i as f64).sin()
+            }
+        });
+        let w = Vector::from_shape_fn(n, |i| (i % 5) as f64);
+        let csr = Features::from(&x).to_csr()?;
+        for fit_intercept in [true, false] {
+            let cfg = RidgeCV {
+                fit_intercept,
+                alpha_per_target: true,
+                store_cv_results: true,
+                ..RidgeCV::new([0.02, 0.4, 21.])
+            };
+            let dense = cfg.solve(&x, y.view(), Some(&w))?;
+            let sparse = cfg.solve(&csr, y.view(), Some(&w))?;
+            assert_eq!(dense.alpha, sparse.alpha);
+            assert!((&dense.coef - &sparse.coef).mapv(f64::abs).sum() < 1e-9);
+            for (a, &alpha) in cfg.alphas.iter().enumerate() {
+                let ridge = Ridge::new(alpha);
+                for i in 0..n {
+                    let train: Vec<_> = (0..n).filter(|&j| j != i).collect();
+                    let model = ridge.solve(
+                        &x.select(Axis(0), &train),
+                        y.select(Axis(0), &train).view(),
+                        Some(&w.select(Axis(0), &train)),
+                        fit_intercept,
+                    )?;
+                    let pred = model.predict(&x.select(Axis(0), &[i]))?;
+                    for t in 0..2 {
+                        let expected = w[i] * (pred[[0, t]] - y[[i, t]]).powi(2);
+                        for model in [&dense, &sparse] {
+                            let got = model.cv_results.as_ref().unwrap()[[i, t, a]];
+                            assert!(
+                                (got - expected).abs() < 1e-8,
+                                "row {i} response {t}: {got} vs {expected}"
+                            );
+                        }
+                    }
+                }
+            }
+            for t in 0..2 {
+                let expected =
+                    Ridge::new(dense.alpha[t]).solve(&x, y.view(), Some(&w), fit_intercept)?;
+                assert!(
+                    (&dense.coef.row(t) - &expected.coef.row(t))
+                        .mapv(f64::abs)
+                        .sum()
+                        < 1e-9
+                );
+                assert!((dense.intercept[t] - expected.intercept[t]).abs() < 1e-9);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn stratified_folds_keep_class_blocks_and_ties_use_first_penalty() -> Result<()> {
+    let y = array![19, 19, 19, 19, 19, 19, 1, 1, 1, 1, 1, 1, 7, 7, 7, 7, 7, 7];
+    let x = Matrix::from_shape_fn((y.len(), 3), |(i, j)| f64::from(i / 6 == j));
+    let cfg = RidgeClassifierCV {
+        cv: Some(3),
+        ..RidgeClassifierCV::new([5., 0., 1.])
+    };
+    let fit = cfg.fit(&x, &y)?;
+    assert_eq!(fit.predict(&x)?, y);
+    assert_eq!(fit.best_score, array![1.]);
+    assert_eq!(fit.alpha, array![5.]);
+    assert!(fit.cv_results.is_none());
+    let target = Vector::from_elem(18, 7.);
+    assert!(RidgeCV::new([0.]).fit(&x, &target).is_err());
+    let cv = RidgeCV {
+        cv: Some(4),
+        ..RidgeCV::new([0., 1.])
+    };
+    assert_eq!(cv.fit(&x, &target)?.best_score, array![1.]);
+    assert!(
+        RidgeCV {
+            alpha_per_target: true,
+            ..cv
+        }
+        .fit(&x, &target)
+        .is_err()
+    );
     Ok(())
 }

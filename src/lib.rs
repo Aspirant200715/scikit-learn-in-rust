@@ -103,6 +103,43 @@ fn validation_range(n: usize, count: usize, fold: usize) -> std::ops::Range<usiz
     start..start + n / count + usize::from(fold < n % count)
 }
 
+// Distribute the sorted class blocks round-robin, then take a contiguous
+// slice of each class in original row order. First appearance determines
+// the class order, so renaming a label never changes the split.
+fn stratified_folds(y: &Labels, count: usize) -> Result<Vec<Vec<usize>>> {
+    if !(2..=y.len()).contains(&count) {
+        return Err("require 2 <= folds <= n_samples");
+    }
+    let mut positions = std::collections::BTreeMap::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, &label) in y.iter().enumerate() {
+        let j = *positions.entry(label).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[j].push(i);
+    }
+    if groups.iter().all(|g| g.len() < count) || groups.iter().any(|g| g.len() < 2) {
+        return Err("need two rows per class and at least one class as large as the fold count");
+    }
+    let mut folds = vec![Vec::new(); count];
+    let mut start = 0;
+    for group in groups {
+        let mut offset = 0;
+        for (i, fold) in folds.iter_mut().enumerate() {
+            let extra = (i + count - start) % count < group.len() % count;
+            let end = offset + group.len() / count + usize::from(extra);
+            fold.extend_from_slice(&group[offset..end]);
+            offset = end;
+        }
+        start = (start + group.len()) % count;
+    }
+    for fold in &mut folds {
+        fold.sort_unstable();
+    }
+    Ok(folds)
+}
+
 fn folds(n: usize, count: usize) -> Result<Vec<(Vec<usize>, Vec<usize>)>> {
     if count < 2 || count > n {
         return Err("require 2 <= folds <= n_samples");

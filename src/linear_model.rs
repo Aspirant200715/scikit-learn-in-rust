@@ -27,7 +27,7 @@ pub use lars::{Lars, LarsKnot, LarsOptions, LarsPath, LassoLars};
 mod least_squares;
 pub use least_squares::{LinearRegression, MultiLinearModel};
 mod ridge;
-pub use ridge::{RidgeClassifier, RidgeDecision};
+pub use ridge::{RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision, RidgeSelection};
 mod robust;
 pub use robust::{
     HuberFit, HuberRegressor, RANSACRegressor, RansacFit, RansacLoss, TheilSenFit, TheilSenOptions,
@@ -40,8 +40,7 @@ pub use selection::{LarsCV, LarsCriterion, LarsSelection, LassoLarsCV, LassoLars
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::{
-    LogisticRegressionCV, QuantileRegressor, RidgeCV, RidgeClassifierCV, SGDClassifier,
-    SGDOneClassSVM, SGDRegressor, sgd,
+    LogisticRegressionCV, QuantileRegressor, SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd,
 };
 
 #[derive(Clone, Debug)]

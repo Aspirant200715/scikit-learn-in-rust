@@ -6,6 +6,10 @@ use super::{
 use crate::{Axis, Labels, Matrix, Result, Vector, argmax, csr::Features};
 use ndarray::ArrayView2;
 
+mod cv;
+pub use cv::{RidgeCV, RidgeClassifierCV, RidgeSelection};
+mod press;
+
 impl Ridge {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<LinearModel> {
         let x = x.into();

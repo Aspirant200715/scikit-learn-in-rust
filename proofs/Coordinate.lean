@@ -256,4 +256,17 @@ theorem damped_ridge_gap (s d y x w : Int)
   have := congrArg (fun a => a*(x-w)) normal
   grind
 
+-- A linear smoother reproduces the fit with a row deleted if that
+-- observation is replaced by its deleted prediction. Only h_ii times
+-- the change in observation can affect the ith fitted value. This gives
+-- the PRESS formula after clearing the leverage denominator.
+theorem ridge_deleted_residual (y fitted deleted h scale : Int)
+    (linear : scale*(fitted-deleted) = h*(y-deleted)) :
+    (scale-h)*(y-deleted) = scale*(y-fitted) := by grind
+
+-- In the sample-space inverse both the residual and 1-h_ii
+-- contain a factor lambda, which cancels from their ratio.
+theorem ridge_dual_deletion (residual diagonal lambda : Int) :
+    (lambda*residual)*diagonal = residual*(lambda*diagonal) := by grind
+
 end Coordinate

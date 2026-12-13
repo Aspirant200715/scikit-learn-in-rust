@@ -1,0 +1,241 @@
+//! Prediction sum of squares (PRESS). A single eigensystem supplies all
+//! deleted residuals, penalties, responses and the final coefficient fit.
+use super::{MultiLinearModel, RegressionData, RidgeCV, RidgeSelection};
+use crate::{
+    Matrix, Result, Vector, covariance::symmetric_eigen, csr::Features,
+    linear_model::least_squares::Centering, metrics::pairwise,
+};
+use ndarray::{Array3, linalg::general_mat_mul, s};
+
+// A = diag(root) (X - mx), B = diag(root) (Y - my).
+// Tall: return AᵀA and AᵀB. Wide: return AAᵀ and B, avoiding p² storage.
+fn products(x: Features<'_>, c: &Centering, b: Matrix, dual: bool) -> (Matrix, Matrix) {
+    let (n, p) = x.shape();
+    let dim = n.min(p);
+    let mut gram = Matrix::zeros((dim, dim));
+    let mut rhs = Matrix::zeros((if dual { 0 } else { p }, b.ncols()));
+    match x {
+        Features::Dense(x) => {
+            // Accumulate rows of A (or columns in the dual) in bounded
+            // blocks. Center before multiplying, even for large offsets.
+            let len = n.max(p);
+            let mut block = Matrix::zeros((len.min(256), dim));
+            for start in (0..len).step_by(256) {
+                let size = (len - start).min(256);
+                let mut a = block.slice_mut(s![..size, ..]);
+                for ((i, j), v) in a.indexed_iter_mut() {
+                    let (i, j) = if dual { (j, start + i) } else { (start + i, j) };
+                    *v = if c.root[i] == 0. {
+                        0.
+                    } else {
+                        c.root[i] * (x[[i, j]] - c.mx[j])
+                    };
+                }
+                general_mat_mul(1., &a.t(), &a, 1., &mut gram);
+                if !dual {
+                    general_mat_mul(
+                        1.,
+                        &a.t(),
+                        &b.slice(s![start..start + size, ..]),
+                        1.,
+                        &mut rhs,
+                    );
+                }
+            }
+        }
+        Features::Sparse(a) if dual => {
+            let offsets = Vector::from_shape_fn(n, |i| a.row(i).map(|(j, v)| v * c.mx[j]).sum());
+            let center = c.mx.dot(&c.mx);
+            for i in 0..n {
+                for j in 0..=i {
+                    if c.root[i] == 0. || c.root[j] == 0. {
+                        continue;
+                    }
+                    let dot = pairwise::sum(x, i, x, j, |v, w| v * w);
+                    let value = c.root[i] * c.root[j] * (dot - offsets[i] - offsets[j] + center);
+                    gram[[i, j]] = value;
+                    gram[[j, i]] = value;
+                }
+            }
+        }
+        Features::Sparse(a) => {
+            for (i, &r) in c.root.iter().enumerate() {
+                if r == 0. {
+                    continue;
+                }
+                for (j, x) in a.row(i) {
+                    rhs.row_mut(j).scaled_add(r * x, &b.row(i));
+                    for (l, y) in a.row(i) {
+                        gram[[j, l]] += (r * x) * (r * y);
+                    }
+                }
+            }
+            let mass = c.root.dot(&c.root);
+            let offset = c.root.dot(&b);
+            for (j, &m) in c.mx.iter().enumerate() {
+                gram.row_mut(j).scaled_add(-mass * m, &c.mx);
+                rhs.row_mut(j).scaled_add(-m, &offset);
+            }
+        }
+    }
+    (gram, if dual { b } else { rhs })
+}
+
+// Map a primal solution directly, or apply Aᵀ to a dual solution. Never
+// expand a sparse row to a dense training matrix.
+fn coefficients(
+    x: Features<'_>,
+    c: &Centering,
+    solution: Matrix,
+    dual: bool,
+) -> Result<MultiLinearModel> {
+    let coef = if dual {
+        let mut coef = Matrix::zeros((solution.ncols(), x.shape().1));
+        for (i, &r) in c.root.iter().enumerate() {
+            if r != 0. {
+                x.visit(i, |j, a| {
+                    let value = if matches!(x, Features::Dense(_)) {
+                        a - c.mx[j]
+                    } else {
+                        a
+                    };
+                    coef.column_mut(j).scaled_add(r * value, &solution.row(i))
+                });
+            }
+        }
+        if matches!(x, Features::Sparse(_)) {
+            let offset = c.root.dot(&solution);
+            for (mut row, &s) in coef.rows_mut().into_iter().zip(&offset) {
+                row.scaled_add(-s, &c.mx);
+            }
+        }
+        coef
+    } else {
+        solution.reversed_axes()
+    };
+    let intercept = &c.my - &coef.dot(&c.mx);
+    if coef.iter().chain(&intercept).any(|v| !v.is_finite()) {
+        return Err("ridge coefficients overflow; rescale data");
+    }
+    Ok(MultiLinearModel { coef, intercept })
+}
+
+pub(super) fn fit(
+    data: &RegressionData<'_>,
+    opts: &RidgeCV,
+) -> Result<RidgeSelection<MultiLinearModel>> {
+    let (n, p) = data.x.shape();
+    let k = data.y.ncols();
+    let dual = n <= p;
+    let dim = n.min(p);
+    if dim > 8192 {
+        return Err("exact leave-one-out needs a dense spectrum; set cv to a fold count");
+    }
+    let c = data.center(&(0..n).collect::<Vec<_>>(), opts.fit_intercept)?;
+    if opts.fit_intercept && c.root.iter().filter(|&&v| v > 0.).count() < 2 {
+        return Err("a deleted fit has zero weight");
+    }
+    let b = Matrix::from_shape_fn((n, k), |(i, t)| {
+        if c.root[i] == 0. {
+            0.
+        } else {
+            c.root[i] * (data.y[[i, t]] - c.my[t])
+        }
+    });
+    let (gram, rhs) = products(data.x, &c, b, dual);
+    let (mut values, mut vectors) = symmetric_eigen(&gram)?;
+    drop(gram);
+    values.mapv_inplace(|v| v.max(0.));
+    let mass = c.root.dot(&c.root);
+    if dual && opts.fit_intercept {
+        // Project the unpenalized constant out of the inverse itself.
+        // This keeps its diagonal accurate even for nearly unit leverage.
+        let offset = c.root.dot(&vectors) / mass;
+        for (mut row, &r) in vectors.rows_mut().into_iter().zip(&c.root) {
+            row.scaled_add(-r, &offset);
+        }
+    }
+    let mut z = vectors.t().dot(&rhs);
+    let count = opts.alphas.len();
+    let inverse = Matrix::from_shape_fn((count, dim), |(a, j)| {
+        1. / (values[j] + opts.alphas[a] / c.scale)
+    });
+    let mut scores = Matrix::zeros((count, if opts.alpha_per_target { k } else { 1 }));
+    let mut errors = opts.store_cv_results.then(|| Array3::zeros((n, k, count)));
+    let mut q = Vector::zeros(dim);
+    let mut residual = Vector::zeros(k);
+    let mean = if dual {
+        Vector::zeros(dim)
+    } else {
+        c.mx.dot(&vectors)
+    };
+    for (i, &r) in c.root.iter().enumerate() {
+        if r == 0. {
+            continue;
+        }
+        // q is either one row of the projected sample eigenvectors, or
+        // one row of A V. Reuse it for every penalty.
+        if dual {
+            q.assign(&vectors.row(i));
+        } else {
+            match data.x {
+                Features::Sparse(x) => {
+                    q.assign(&mean);
+                    q *= -r;
+                    for (j, x) in x.row(i) {
+                        q.scaled_add(r * x, &vectors.row(j));
+                    }
+                }
+                Features::Dense(x) => {
+                    q.fill(0.);
+                    for (j, &x) in x.row(i).iter().enumerate() {
+                        q.scaled_add(r * (x - c.mx[j]), &vectors.row(j));
+                    }
+                }
+            }
+        }
+        for (a, inv) in inverse.rows().into_iter().enumerate() {
+            // Primal: residual/(1-h_ii). Dual: (C B)_i/C_ii for
+            // C = (I-H)/lambda; the common scale cancels.
+            let mut denom = if dual {
+                residual.fill(0.);
+                0.
+            } else {
+                residual.assign(&data.y.row(i));
+                residual -= &c.my;
+                residual *= r;
+                if opts.fit_intercept {
+                    1. - r * r / mass
+                } else {
+                    1.
+                }
+            };
+            for j in 0..dim {
+                let f = if dual { q[j] * inv[j] } else { -q[j] * inv[j] };
+                denom += q[j] * f;
+                residual.scaled_add(f, &z.row(j));
+            }
+            if !denom.is_finite() || denom <= 0. {
+                return Err("singular ridge deletion; rescale features or increase alpha");
+            }
+            for (t, &v) in residual.iter().enumerate() {
+                let loss = c.scale * (v / denom).powi(2);
+                scores[[a, if opts.alpha_per_target { t } else { 0 }]] -= loss;
+                if let Some(out) = &mut errors {
+                    out[[i, t, a]] = loss;
+                }
+            }
+        }
+    }
+    scores /= if opts.alpha_per_target {
+        n as f64
+    } else {
+        (n * k) as f64
+    };
+    opts.finish(scores, errors, |alpha| {
+        for ((j, t), v) in z.indexed_iter_mut() {
+            *v /= values[j] + alpha[t % alpha.len()] / c.scale;
+        }
+        coefficients(data.x, &c, vectors.dot(&z), dual)
+    })
+}
