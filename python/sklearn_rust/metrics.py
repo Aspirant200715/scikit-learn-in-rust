@@ -1,4 +1,4 @@
-"""Pairwise similarities, distances and single-output scores."""
+"""Pairwise similarities, distances, classification and regression scores."""
 import numpy as np
 from . import _native
 
@@ -51,20 +51,51 @@ def f1_score(y_true, y_pred, *, pos_label=1):
     return _classification("f1", y_true, y_pred, pos_label)
 
 
-def mean_absolute_error(y_true, y_pred):
-    return _native.regression_score("mae", *_vectors(y_true, y_pred, np.float64))
+def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite=True):
+    from ._base import _array
+    def matrix(values):
+        values = _array(values)
+        if values.ndim not in (1, 2):
+            raise ValueError("Expected vector or matrix targets")
+        return values[:, None] if values.ndim == 1 else values
+
+    a, b = matrix(y_true), matrix(y_pred)
+    w = None if sample_weight is None else _array(sample_weight)
+    if w is not None and w.ndim != 1:
+        raise ValueError("Expected one weight per observation")
+    outputs = None
+    if not isinstance(multioutput, str):
+        outputs = _array(multioutput)
+        if outputs.ndim != 1 or a.shape[1] == 1:
+            raise ValueError("Output weights require multiple targets")
+        multioutput = "weighted"
+    return _native.regression_score(metric, a, b, (multioutput, force_finite), w, outputs)
 
 
-def mean_squared_error(y_true, y_pred):
-    return _native.regression_score("mse", *_vectors(y_true, y_pred, np.float64))
+def mean_absolute_error(y_true, y_pred, *, sample_weight=None, multioutput="uniform_average"):
+    return _regression("mae", y_true, y_pred, sample_weight, multioutput)
 
 
-def root_mean_squared_error(y_true, y_pred):
-    return _native.regression_score("rmse", *_vectors(y_true, y_pred, np.float64))
+def mean_squared_error(y_true, y_pred, *, sample_weight=None, multioutput="uniform_average"):
+    return _regression("mse", y_true, y_pred, sample_weight, multioutput)
 
 
-def r2_score(y_true, y_pred):
-    return _native.regression_score("r2", *_vectors(y_true, y_pred, np.float64))
+def root_mean_squared_error(y_true, y_pred, *, sample_weight=None, multioutput="uniform_average"):
+    return _regression("rmse", y_true, y_pred, sample_weight, multioutput)
+
+
+def mean_absolute_percentage_error(y_true, y_pred, *, sample_weight=None,
+                                   multioutput="uniform_average"):
+    return _regression("mape", y_true, y_pred, sample_weight, multioutput)
+
+
+def r2_score(y_true, y_pred, *, sample_weight=None, multioutput="uniform_average", force_finite=True):
+    return _regression("r2", y_true, y_pred, sample_weight, multioutput, force_finite)
+
+
+def explained_variance_score(y_true, y_pred, *, sample_weight=None, multioutput="uniform_average",
+                             force_finite=True):
+    return _regression("explained_variance", y_true, y_pred, sample_weight, multioutput, force_finite)
 
 
 def _tweedie(y_true, y_pred, power, score, sample_weight):

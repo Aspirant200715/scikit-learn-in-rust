@@ -20,16 +20,49 @@ pub fn nan_distances<'py>(
 }
 
 #[pyfunction]
-pub fn regression_score(py: Python<'_>, metric: &str, a: Y<'_>, b: Y<'_>) -> PyResult<f64> {
+pub fn regression_score<'py>(
+    py: Python<'py>,
+    metric: &str,
+    a: X<'_>,
+    b: X<'_>,
+    options: (&str, bool),
+    sample_weight: Option<Y<'_>>,
+    output_weights: Option<Y<'_>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use RegressionMetric::*;
+    let metric = match metric {
+        "mae" => Mae,
+        "mse" => Mse,
+        "rmse" => Rmse,
+        "mape" => Mape,
+        "r2" => R2,
+        "explained_variance" => ExplainedVariance,
+        _ => return Err(invalid("unknown regression score")),
+    };
     let (a, b) = (a.as_array().to_owned(), b.as_array().to_owned());
-    py.detach(|| match metric {
-        "mae" => mean_absolute_error(&a, &b),
-        "mse" => mean_squared_error(&a, &b),
-        "rmse" => root_mean_squared_error(&a, &b),
-        "r2" => r2_score(&a, &b),
-        _ => Err("unknown regression score"),
-    })
-    .map_err(invalid)
+    let weights = sample_weight.map(|v| v.as_array().to_owned());
+    let stats = py
+        .detach(|| match weights {
+            Some(w) => RegressionStats::from_weighted(&a, &b, &w),
+            None => RegressionStats::from_batch(&a, &b),
+        })
+        .map_err(invalid)?;
+    let (mode, force_finite) = options;
+    let result = match mode {
+        "raw_values" => {
+            let scores = stats.raw_values(metric, force_finite).map_err(invalid)?;
+            return Ok(scores.into_pyarray(py).into_any());
+        }
+        "uniform_average" => stats.average(metric, force_finite, None),
+        "variance_weighted" => stats.variance_weighted(metric, force_finite),
+        "weighted" => {
+            let w = output_weights.ok_or_else(|| invalid("expected weights per output"))?;
+            stats.average(metric, force_finite, Some(&w.as_array().to_owned()))
+        }
+        _ => return Err(invalid("invalid multioutput option")),
+    }
+    .map_err(invalid)?;
+    Ok(result.into_pyobject(py)?.into_any())
 }
 
 #[pyfunction]

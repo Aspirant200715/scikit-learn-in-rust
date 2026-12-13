@@ -82,8 +82,8 @@ class _Regressor:
     def predict(self, X):
         return self._fitted().predict(_array(X))
 
-    def score(self, X, y):
-        return metrics.r2_score(y, self.predict(X))
+    def score(self, X, y, sample_weight=None):
+        return metrics.r2_score(y, self.predict(X), sample_weight=sample_weight)
 
 
 class _Classifier:

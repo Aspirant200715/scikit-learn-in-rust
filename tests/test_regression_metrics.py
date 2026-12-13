@@ -1,0 +1,48 @@
+"""Independent checks for weighted target aggregation and bias handling."""
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+from sklearn import metrics
+
+from sklearn_rust import metrics as rust
+
+
+@pytest.mark.parametrize("name", [
+    "mean_absolute_error", "mean_squared_error", "root_mean_squared_error",
+    "mean_absolute_percentage_error", "r2_score", "explained_variance_score",
+])
+def test_weighted_output_aggregation(name):
+    rng = np.random.default_rng(81)
+    y = rng.normal(size=(105, 6))[:, ::2] * [1., 12., 60.]
+    y[50, 0] = 0.
+    y[:, 1] = 5.
+    pred = y + rng.normal(size=y.shape) * [.7, 4., 1.]
+    w = rng.integers(0, 6, size=len(y))
+    modes = ["raw_values", "uniform_average", [1., 0., 3.]]
+    if name.endswith("_score"):
+        modes.append("variance_weighted")
+    for mode in modes:
+        kw = dict(multioutput=mode, sample_weight=w)
+        assert_allclose(getattr(rust, name)(y, pred, **kw),
+                        getattr(metrics, name)(y, pred, **kw), atol=1e-13)
+
+
+@pytest.mark.parametrize("name", ["r2_score", "explained_variance_score"])
+def test_constant_outputs_and_nonfinite_option(name):
+    y = np.ones((4, 2))
+    pred = y.copy()
+    pred[0, 1] = 3.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for mode in ["raw_values", "variance_weighted"]:
+            for force in [False, True]:
+                kw = dict(multioutput=mode, force_finite=force)
+                assert_allclose(getattr(rust, name)(y, pred, **kw),
+                                getattr(metrics, name)(y, pred, **kw))
+
+
+def test_vector_column_and_invalid_shapes():
+    assert rust.r2_score([0., 1.], [[0.], [1.]]) == 1.
+    for kw in [dict(sample_weight=[0., 0.]), dict(sample_weight=[1.]),
+               dict(multioutput=[.5]), dict(multioutput="variance_weighted")]:
+        with pytest.raises(ValueError):
+            rust.mean_squared_error([1., 2.], [1., 2.], **kw)
