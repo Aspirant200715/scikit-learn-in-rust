@@ -127,7 +127,7 @@ fn dense(x: Features<'_>) -> Matrix {
 
 // All supported coordinate functions are symmetric and zero at (0,0).
 // A merged CSR walk visits just the union of the two rows' supports.
-fn sum(
+pub(crate) fn sum(
     x: Features<'_>,
     i: usize,
     y: Features<'_>,

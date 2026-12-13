@@ -89,6 +89,16 @@ theorem availability (self vote other : Int) :
     min 0 (self + max 0 vote + other - max 0 vote) = min 0 (self + other) := by
   omega
 
+-- Ward's merge cost for one coordinate, clearing the common denominator.
+-- Its linkage height is the square root of twice this increase in SSE.
+theorem ward_merge (a b x y m : Int) (h : a*x + b*y = (a+b)*m) :
+    (a+b) * (a*(x-m)^2 + b*(y-m)^2) = a*b*(x-y)^2 := by
+  have zero : (a*(x-m)+b*(y-m))^2 = 0 := by
+    have t : a*(x-m)+b*(y-m) = 0 := by grind
+    rw [t]
+    decide
+  grind
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by
