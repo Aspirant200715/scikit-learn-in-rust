@@ -38,3 +38,30 @@ theorem sparse_bernoulli (terms : List Term) :
     ac_rfl
 
 end NaiveBayes
+
+namespace Discriminant
+
+-- Each term is (observation, mean₀, mean₁) in whitened coordinates.
+-- The common squared term cancels, so the difference of Gaussian
+-- squared distances is affine when the classes share a covariance.
+theorem shared_covariance (coordinates : List (Int × Int × Int)) :
+    (coordinates.map (fun (x,a,_) => (x-a)^2)).sum -
+      (coordinates.map (fun (x,_,b) => (x-b)^2)).sum =
+    (coordinates.map (fun (x,a,b) => 2*x*(b-a) + a^2 - b^2)).sum := by
+  induction coordinates with
+  | nil => simp
+  | cons p tail ih =>
+    rcases p with ⟨x,a,b⟩
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
+-- The QDA lab uses covariances with opposite off-diagonals ±b.
+-- After clearing the common determinant, the cross term alone survives.
+def quadratic (a b c x z : Int) := c*x*x - 2*b*x*z + a*z*z
+
+theorem opposite_slopes (a b c x z : Int) :
+    quadratic a (-b) c x z - quadratic a b c x z = 4*b*x*z := by
+  unfold quadratic
+  grind
+
+end Discriminant

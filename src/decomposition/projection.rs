@@ -44,7 +44,7 @@ pub struct Projection {
 }
 
 // Request right vectors only. No n_samples × n_samples covariance matrix.
-fn decompose(a: DMatrix<f64>) -> Result<(Vector, DMatrix<f64>)> {
+pub(crate) fn decompose(a: DMatrix<f64>) -> Result<(Vector, DMatrix<f64>)> {
     if a.iter().any(|v| !v.is_finite()) {
         return Err("non-finite SVD input; rescale features");
     }

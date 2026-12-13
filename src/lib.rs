@@ -18,6 +18,7 @@ pub mod cluster;
 pub mod covariance;
 pub mod csr;
 pub mod decomposition;
+pub mod discriminant_analysis;
 pub mod dummy;
 pub mod ensemble;
 pub mod feature_extraction;

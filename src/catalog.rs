@@ -21,11 +21,6 @@ pub mod compose {
 pub mod cross_decomposition {
     pub use ferrolearn_decomp::{CCA, PLSCanonical, PLSRegression, PLSSVD};
 }
-pub mod discriminant_analysis {
-    pub use ferrolearn_linear::{
-        LDA as LinearDiscriminantAnalysis, QDA as QuadraticDiscriminantAnalysis,
-    };
-}
 pub mod isotonic {
     pub use ferrolearn_linear::isotonic::*;
 }
