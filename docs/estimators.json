@@ -111,7 +111,7 @@
   {"module": "linear_model", "name": "LassoLarsIC", "source": "core", "python": true},
   {"module": "linear_model", "name": "LinearRegression", "source": "core", "python": true},
   {"module": "linear_model", "name": "LogisticRegression", "source": "core", "python": true},
-  {"module": "linear_model", "name": "LogisticRegressionCV", "source": "core"},
+  {"module": "linear_model", "name": "LogisticRegressionCV", "source": "core", "python": true},
   {"module": "linear_model", "name": "MultiTaskElasticNet", "source": "core", "python": true},
   {"module": "linear_model", "name": "MultiTaskElasticNetCV", "source": "core", "python": true},
   {"module": "linear_model", "name": "MultiTaskLasso", "source": "core", "python": true},

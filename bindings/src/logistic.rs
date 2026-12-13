@@ -1,7 +1,29 @@
 use super::{Classes, Y, features::Input, invalid};
-use numpy::{IntoPyArray, PyArray1, PyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, PyArray5};
 use pyo3::prelude::*;
-use sklearn_rust::linear_model::{LogisticModel, LogisticRegression};
+use sklearn_rust::linear_model::{
+    LogisticModel, LogisticRegression, LogisticRegressionCV, LogisticScore,
+};
+
+type Grid = (Vec<f64>, Vec<f64>, usize, bool, bool);
+type Solver = (bool, bool, usize, f64, bool, usize);
+type Selection<'py> = (
+    Logit,
+    f64,
+    f64,
+    Bound<'py, PyArray3<f64>>,
+    Bound<'py, PyArray3<usize>>,
+    Option<Bound<'py, PyArray5<f64>>>,
+    bool,
+);
+
+fn metric(log_loss: bool) -> LogisticScore {
+    if log_loss {
+        LogisticScore::NegLogLoss
+    } else {
+        LogisticScore::Accuracy
+    }
+}
 
 #[pyclass]
 pub struct Logit(LogisticModel);
@@ -32,6 +54,65 @@ impl Logit {
         })
         .map(Self)
         .map_err(invalid)
+    }
+    #[staticmethod]
+    fn grid(count: usize) -> Vec<f64> {
+        LogisticRegressionCV::grid(count)
+    }
+    #[staticmethod]
+    fn select<'py>(
+        py: Python<'py>,
+        x: &Input,
+        y: Classes<'_>,
+        grid: Grid,
+        solver: Solver,
+        weights: Option<Y<'_>>,
+    ) -> PyResult<Selection<'py>> {
+        let (alphas, l1_ratios, cv, log_loss, refit) = grid;
+        let (fit_intercept, balanced, max_iter, tol, store_paths, parallel_folds) = solver;
+        let cfg = LogisticRegressionCV {
+            alphas,
+            l1_ratios,
+            cv,
+            scoring: metric(log_loss),
+            refit,
+            fit_intercept,
+            balanced,
+            max_iter,
+            tol,
+            store_paths,
+            parallel_folds,
+        };
+        let y = y.as_array().to_owned();
+        let weights = weights.map(|v| v.as_array().to_owned());
+        let fit = py
+            .detach(|| match weights {
+                Some(ref w) => cfg.fit_with_sample_weight(x.view(), &y, w),
+                None => cfg.fit(x.view(), &y),
+            })
+            .map_err(invalid)?;
+        Ok((
+            Self(fit.model),
+            fit.alpha,
+            fit.l1_ratio,
+            fit.scores.into_pyarray(py),
+            fit.n_iter.into_pyarray(py),
+            fit.coefs_paths.map(|p| p.into_pyarray(py)),
+            fit.converged,
+        ))
+    }
+    fn score(
+        &self,
+        py: Python<'_>,
+        x: &Input,
+        y: Classes<'_>,
+        log_loss: bool,
+        w: Option<Y<'_>>,
+    ) -> PyResult<f64> {
+        let y = y.as_array().to_owned();
+        let w = w.map(|v| v.as_array().to_owned());
+        py.detach(|| self.0.score(x.view(), &y, w.as_ref(), metric(log_loss)))
+            .map_err(invalid)
     }
     fn weights<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
         self.0.weight_matrix().clone().into_pyarray(py)

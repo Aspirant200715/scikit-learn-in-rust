@@ -204,18 +204,23 @@ class RidgeCV(_RidgeGrid, _Linear):
         return self._linear(model, x)
 
 
+def _linear_weights(classes, codes, class_weight, sample_weight):
+    w = None if sample_weight is None else _array(sample_weight)
+    if w is not None and w.shape != codes.shape:
+        raise ValueError("Expected one sample weight per row")
+    if isinstance(class_weight, dict):
+        factors = _array([class_weight.get(c, 1.) for c in classes])[codes]
+        w = factors if w is None else w * factors
+    elif class_weight not in (None, "balanced"):
+        raise ValueError("Expected None, 'balanced' or a class-weight dictionary")
+    return w
+
+
 class _RidgeLabels(_Classifier, _Estimator):
     def fit(self, X, y, sample_weight=None):
         x = _features(X)
         classes, codes = self._labels(y)
-        w = None if sample_weight is None else _array(sample_weight)
-        if w is not None and w.shape != codes.shape:
-            raise ValueError("Expected one sample weight per row")
-        if isinstance(self.class_weight, dict):
-            factors = _array([self.class_weight.get(c, 1.) for c in classes])[codes]
-            w = factors if w is None else w * factors
-        elif self.class_weight not in (None, "balanced"):
-            raise ValueError("Expected None, 'balanced' or a class-weight dictionary")
+        w = _linear_weights(classes, codes, self.class_weight, sample_weight)
         model = self._train(x, codes, self.class_weight == "balanced", w)
         self.classes_ = classes
         self.coef_, self.intercept_ = model.weights(), model.intercept()
@@ -717,7 +722,7 @@ class LogisticRegression(_Classifier, _Estimator):
     """Binary logistic or multinomial softmax regression with an L2 penalty.
 
     Uses L-BFGS on dense or sparse features. Specify alpha (scikit-learn 1.10)
-    or the older inverse strength C. Class weights support None and 'balanced'.
+    or the older inverse strength C. Use class weights or 'balanced'.
     """
     _params = ("alpha", "C", "fit_intercept", "max_iter", "tol", "class_weight")
 
@@ -731,8 +736,6 @@ class LogisticRegression(_Classifier, _Estimator):
         self.class_weight = class_weight
 
     def fit(self, X, y, sample_weight=None):
-        if self.class_weight not in (None, "balanced"):
-            raise ValueError("class_weight must be None or 'balanced'")
         alpha = self.alpha
         if self.C is not None:
             if alpha != 1.0 or not self.C > 0:
@@ -742,7 +745,7 @@ class LogisticRegression(_Classifier, _Estimator):
         classes, codes = self._labels(y)
         settings = (alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
                     self.tol, self.class_weight == "balanced")
-        weights = None if sample_weight is None else _array(sample_weight)
+        weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
         model = _native.Logit(x, codes, settings, weights)
         steps, converged, gradient, loss = model.diagnostics()
         if not converged:
@@ -767,3 +770,52 @@ class LogisticRegression(_Classifier, _Estimator):
 
     def predict_proba(self, X):
         return self._fitted().scores(_features(X), "probability")
+
+
+class LogisticRegressionCV(LogisticRegression):
+    """Warm-started stratified paths, using accuracy or negative log loss."""
+    _params = ("alphas", "l1_ratios", "fit_intercept", "cv", "scoring", "max_iter",
+               "tol", "class_weight", "refit", "store_paths", "parallel_folds")
+
+    def __init__(self, *, alphas=10, l1_ratios=(0.,), fit_intercept=True, cv=None,
+                 scoring=None, max_iter=100, tol=1e-4, class_weight=None, refit=True,
+                 store_paths=True, parallel_folds=2):
+        self.alphas, self.l1_ratios, self.cv = alphas, l1_ratios, cv
+        self.fit_intercept, self.scoring, self.refit = fit_intercept, scoring, refit
+        self.max_iter, self.tol, self.class_weight = max_iter, tol, class_weight
+        self.store_paths, self.parallel_folds = store_paths, parallel_folds
+
+    def fit(self, X, y, sample_weight=None):
+        if self.scoring not in (None, "accuracy", "neg_log_loss"):
+            raise ValueError("Expected 'accuracy' or 'neg_log_loss'")
+        cv = 5 if self.cv is None else _integer(self.cv, "cv", 2)
+        if isinstance(self.alphas, (int, np.integer)):
+            alphas = _array(_native.Logit.grid(_integer(self.alphas, "alphas", 1)))
+        else:
+            alphas = _array(self.alphas).copy()
+        ratios = _array(self.l1_ratios).copy()
+        if alphas.ndim != 1 or ratios.ndim != 1:
+            raise ValueError("Expected one-dimensional alphas and l1_ratios")
+        x = _features(X)
+        classes, codes = self._labels(y)
+        weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
+        grid = (alphas.tolist(), ratios.tolist(), cv, self.scoring == "neg_log_loss", self.refit)
+        solver = (self.fit_intercept, self.class_weight == "balanced", _integer(self.max_iter, "max_iter", 1),
+                  self.tol, self.store_paths, _integer(self.parallel_folds, "parallel_folds", 1))
+        model, alpha, ratio, scores, steps, paths, converged = _native.Logit.select(x, codes, grid, solver, weights)
+        if not converged:
+            warnings.warn("L-BFGS stopped before all logistic fits converged", RuntimeWarning, stacklevel=2)
+        self.classes_, self.alphas_, self.l1_ratios_ = classes, alphas, ratios
+        self.alpha_, self.l1_ratio_, self.converged_ = alpha, ratio, converged
+        self.scores_, self.n_iter_, self.coefs_paths_ = scores, steps, paths
+        self.coef_, self.intercept_ = model.weights(), np.asarray(model.intercept())
+        return self._store(model, x)
+
+    def score(self, X, y, sample_weight=None):
+        model = self._fitted()
+        labels = np.asarray(y)
+        if labels.ndim != 1 or not np.isin(labels, self.classes_).all():
+            raise ValueError("Expected one known label per row")
+        codes = np.searchsorted(self.classes_, labels).astype(np.uintp)
+        w = None if sample_weight is None else _array(sample_weight)
+        return model.score(_features(X), codes, self.scoring == "neg_log_loss", w)

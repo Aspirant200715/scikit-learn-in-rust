@@ -31,7 +31,7 @@ from .kernel_approximation import (
 from .kernel_ridge import KernelRidge
 from .linear_model import (
     ARDRegression, BayesianRidge, ElasticNet, ElasticNetCV, GammaRegressor, HuberRegressor, Lars, LarsCV,
-    Lasso, LassoCV, LassoLars, LassoLarsCV, LassoLarsIC, LinearRegression, LogisticRegression,
+    Lasso, LassoCV, LassoLars, LassoLarsCV, LassoLarsIC, LinearRegression, LogisticRegression, LogisticRegressionCV,
     MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskLasso, MultiTaskLassoCV,
     OrthogonalMatchingPursuit, OrthogonalMatchingPursuitCV, PoissonRegressor, RANSACRegressor, Ridge,
     RidgeCV, RidgeClassifier, RidgeClassifierCV, TheilSenRegressor, TweedieRegressor,
@@ -65,7 +65,7 @@ __all__ = [
     "IncrementalPCA", "KernelPCA", "PCA", "TruncatedSVD",
     "CCA", "PLSCanonical", "PLSRegression", "PLSSVD",
     "GaussianRandomProjection", "SparseRandomProjection",
-    "ARDRegression", "BayesianRidge", "ElasticNet", "Lasso", "LogisticRegression",
+    "ARDRegression", "BayesianRidge", "ElasticNet", "Lasso", "LogisticRegression", "LogisticRegressionCV",
     "ElasticNetCV", "LassoCV", "MultiTaskElasticNet", "MultiTaskElasticNetCV",
     "MultiTaskLasso", "MultiTaskLassoCV",
     "Lars", "LarsCV", "LassoLars", "LassoLarsCV", "LassoLarsIC",
