@@ -121,6 +121,29 @@ separated. With a small threshold or widely dispersed observations, the tree
 can retain a summary for every row, and Ward needs quadratic working space
 in the number of summaries. The example defers Ward until the stream ends.
 
+## A t-SNE map of sparse rows
+
+```sh
+cargo run --release --locked --example sparse_tsne
+```
+
+The [Rust example](examples/sparse_tsne.rs) places 4,096 observations on
+eight separate rings. Each row has three stored values in a space of
+1,000,000 possible features. The CSR input holds 12,288 entries; a dense
+`f64` copy would take 30.5 GiB.
+
+One run on the machine above took **417.54 ms** for 500 Barnes–Hut iterations
+including initialization and neighbor search. Perplexity 25 retains 76
+neighbors per row before symmetrization. The final approximate KL divergence
+was 0.4735. Trustworthiness at ten neighbors, measured separately, rounded
+to 1.000000 on these deliberately simple rings.
+
+The tree approximates repulsion in the two-dimensional map. Finding the
+initial neighbors still scans all pairs of sparse rows, and the separate
+trustworthiness calculation ranks original distances for every observation.
+Exact t-SNE additionally retains all nonself affinities and recomputes all
+pairwise forces at every iteration.
+
 ## A million local density estimates
 
 ```sh

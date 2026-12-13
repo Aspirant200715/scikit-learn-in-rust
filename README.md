@@ -586,6 +586,8 @@ For CSR input or precomputed distances use `TsneInit::Random` or supply
 starting coordinates. Use `manifold::trustworthiness` to check how well
 neighbors survived the embedding. Compare neighborhoods across runs:
 t-SNE coordinates can rotate, reflect and settle at different local minima.
+The [sparse benchmark](BENCHMARKS.md#a-t-sne-map-of-sparse-rows) maps
+4,096 rows with a million possible columns and three stored entries per row.
 
 Use `SparseRandomProjection::new(k)` to choose the width, or `Default::default()`
 to use the Johnson–Lindenstrauss bound. A fitted sparse map's `transform_sparse`
