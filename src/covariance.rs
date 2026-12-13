@@ -6,9 +6,11 @@ use rayon::prelude::*;
 use std::borrow::Cow;
 
 mod graphical;
+mod robust;
 pub use graphical::{
     AlphaGrid, GraphicalFit, GraphicalLasso, GraphicalLassoCV, GraphicalSelection,
 };
+pub use robust::{EllipticEnvelope, FittedEllipticEnvelope, MinCovDet, RobustFit};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_covariance as backend;

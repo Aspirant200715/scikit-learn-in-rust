@@ -1,6 +1,23 @@
 use sklearn_rust::{Matrix, Result, array, covariance::*};
 
 #[test]
+fn robust_half_interval_and_reweighted_distance() -> Result<()> {
+    let x = array![[0.], [0.25], [0.32], [0.37], [0.49], [1.], [2.], [6.]];
+    let fit = EllipticEnvelope::new().fit(&x)?;
+    assert_eq!(fit.raw_location, array![0.5]);
+    assert!((fit.raw_covariance[[0, 0]] - 0.026584).abs() < 1e-12);
+    assert!((fit.location()[0] - 0.405).abs() < 1e-12);
+    assert_eq!(
+        fit.support,
+        array![true, true, true, true, true, true, false, false]
+    );
+    assert_eq!(fit.predict(&array![[0.3], [8.]])?, array![1, -1]);
+    assert_eq!(fit.predict(&x)?, EllipticEnvelope::new().fit_predict(&x)?);
+    assert!(MinCovDet::new().fit(&Matrix::zeros((8, 2))).is_err());
+    Ok(())
+}
+
+#[test]
 fn graphical_lasso_satisfies_stationarity_and_keeps_diagonal() -> Result<()> {
     let s = array![[1., 0.8, 0.1], [0.8, 1., -0.05], [0.1, -0.05, 2.]];
     let fit = GraphicalLasso::new(0.2).fit_covariance(&s)?;

@@ -37,6 +37,7 @@ rayon = "1.11"
 rand = "0.9"
 murmur3 = "0.6"
 rustfft = "6"
+statrs = { version = "0.18", default-features = false }
 ferrolearn-bayes = { version = "0.5", optional = true }
 ferrolearn-cluster = { version = "0.5", optional = true }
 ferrolearn-core = { version = "0.5", optional = true }

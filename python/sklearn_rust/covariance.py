@@ -86,6 +86,68 @@ class OAS(EmpiricalCovariance):
     _method = "oas"
 
 
+class MinCovDet(_Covariance):
+    """Fast minimum covariance determinant with Gaussian consistency corrections."""
+    _params = ("store_precision", "assume_centered", "support_fraction", "random_state")
+    contamination = None
+
+    def __init__(self, *, store_precision=True, assume_centered=False, support_fraction=None,
+                 random_state=None):
+        self.store_precision = store_precision
+        self.assume_centered = assume_centered
+        self.support_fraction = support_fraction
+        self.random_state = random_state
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        seed = (np.random.randint(2**32) if self.random_state is None
+                else _integer(self.random_state, "random_state", 0))
+        if seed >= 2**32:
+            raise ValueError("Expected a 32-bit random seed")
+        settings = (self.assume_centered, self.store_precision, seed)
+        (model, self.raw_location_, self.raw_covariance_, self.raw_support_,
+         self.support_, self.dist_, offset) = _native.Covariance.robust(
+            x, settings, self.support_fraction, self.contamination)
+        if offset is not None:
+            self.offset_ = offset
+        return self._store(model, x)
+
+
+class EllipticEnvelope(MinCovDet):
+    """Flag outliers by thresholding robust squared Mahalanobis distances."""
+    _params = MinCovDet._params + ("contamination",)
+
+    def __init__(self, *, store_precision=True, assume_centered=False, support_fraction=None,
+                 contamination=.1, random_state=None):
+        super().__init__(store_precision=store_precision, assume_centered=assume_centered,
+                         support_fraction=support_fraction, random_state=random_state)
+        self.contamination = contamination
+
+    def fit(self, X, y=None):
+        if self.contamination is None:
+            raise ValueError("Expected contamination in (0, 0.5]")
+        return super().fit(X, y)
+
+    def score_samples(self, X):
+        return -self.mahalanobis(X)
+
+    def decision_function(self, X):
+        return self.score_samples(X) - self.offset_
+
+    def predict(self, X):
+        return np.where(self.decision_function(X) < 0., -1, 1)
+
+    def fit_predict(self, X, y=None):
+        self.fit(X, y)
+        return np.where(-self.dist_ < self.offset_, -1, 1)
+
+    def score(self, X, y, sample_weight=None):
+        labels = self.predict(X)
+        if labels.shape != np.shape(y):
+            raise ValueError("Expected one outlier label per row")
+        return float(np.average(labels == y, weights=sample_weight))
+
+
 class _Graphical(_Covariance):
     _params = ("mode", "tol", "enet_tol", "max_iter", "assume_centered")
 

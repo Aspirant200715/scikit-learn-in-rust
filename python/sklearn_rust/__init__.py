@@ -6,7 +6,8 @@ from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .cluster import DBSCAN, KMeans
 from .covariance import (
-    EmpiricalCovariance, GraphicalLasso, GraphicalLassoCV, LedoitWolf, OAS, ShrunkCovariance,
+    EllipticEnvelope, EmpiricalCovariance, GraphicalLasso, GraphicalLassoCV, LedoitWolf,
+    MinCovDet, OAS, ShrunkCovariance,
 )
 from .decomposition import IncrementalPCA, PCA, TruncatedSVD
 from .ensemble import (
@@ -42,6 +43,7 @@ __all__ = [
     "NeighborhoodComponentsAnalysis",
     "EmpiricalCovariance", "LedoitWolf", "OAS", "ShrunkCovariance",
     "GraphicalLasso", "GraphicalLassoCV",
+    "MinCovDet", "EllipticEnvelope",
 ]
 
 

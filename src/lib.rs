@@ -30,6 +30,7 @@ pub mod linear_model;
 mod logit;
 pub mod manifold;
 pub mod metrics;
+mod mt19937;
 pub mod naive_bayes;
 pub mod neighbors;
 pub mod preprocessing;

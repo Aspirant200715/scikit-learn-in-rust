@@ -112,3 +112,41 @@ def test_cross_validation_likelihood_path(graph_rows, grid):
     for key, expected in ref.cv_results_.items():
         assert_allclose(model.cv_results_[key], expected, atol=1e-8)
     assert_allclose(model.precision_, ref.precision_, atol=1e-8)
+
+
+@pytest.mark.parametrize("n,p,fraction,centered", [
+    (90, 1, None, False), (165, 3, None, False), (140, 4, .72, True),
+    (51, 3, 1., False), (640, 2, .61, False), (1531, 2, None, False),
+])
+def test_robust_support_and_reweighting(n, p, fraction, centered):
+    rng = np.random.default_rng(811)
+    x = rng.normal(size=(n, p))
+    x[::10] += 12
+    params = dict(support_fraction=fraction, random_state=42, assume_centered=centered,
+                  store_precision=False)
+    ref = covariance.MinCovDet(**params).fit(x)
+    model = rust.MinCovDet(**params).fit(x)
+    assert model.precision_ is None
+    for key in ("raw_location_", "raw_covariance_", "raw_support_", "location_", "covariance_",
+                "support_", "dist_"):
+        assert_allclose(getattr(model, key), getattr(ref, key), atol=1e-10, err_msg=key)
+    assert_allclose(model.get_precision(), ref.get_precision(), atol=1e-11)
+
+
+def test_elliptic_envelope_and_outlier_threshold(graph_rows):
+    x = graph_rows.copy()
+    x[::12] *= 9.
+    params = dict(random_state=59, contamination=.13)
+    ref = covariance.EllipticEnvelope(**params)
+    model = rust.EllipticEnvelope(**params)
+    assert_allclose(model.fit_predict(x), ref.fit_predict(x))
+    assert_allclose(model.offset_, ref.offset_, atol=1e-10)
+    q = graph_rows[::3] * 1.5
+    assert_allclose(model.score_samples(q), ref.score_samples(q), atol=1e-10)
+    assert_allclose(model.decision_function(q), ref.decision_function(q), atol=1e-10)
+    assert_allclose(model.predict(q), ref.predict(q))
+    labels = np.where(q[:, 1] > 0, 1, -1)
+    weights = np.arange(len(q)) + 1
+    assert_allclose(model.score(q, labels, weights), ref.score(q, labels, weights))
+    with pytest.raises(ValueError):
+        model.set_params(contamination=.6).fit(x)

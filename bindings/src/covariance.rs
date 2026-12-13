@@ -2,8 +2,8 @@ use super::{X, invalid};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::covariance::{
-    AlphaGrid, CovarianceStats, ErrorNorm, FittedCovariance, GraphicalFit, GraphicalLasso,
-    GraphicalLassoCV, Shrinkage,
+    AlphaGrid, CovarianceStats, EllipticEnvelope, ErrorNorm, FittedCovariance, GraphicalFit,
+    GraphicalLasso, GraphicalLassoCV, MinCovDet, Shrinkage,
 };
 
 #[pyclass(frozen)]
@@ -56,6 +56,16 @@ impl Moments {
 #[pyclass(frozen)]
 pub struct Covariance(FittedCovariance);
 
+type RobustResult<'py> = (
+    Covariance,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray2<f64>>,
+    Bound<'py, PyArray1<bool>>,
+    Bound<'py, PyArray1<bool>>,
+    Bound<'py, PyArray1<f64>>,
+    Option<f64>,
+);
+
 type GraphResult = (Covariance, Vec<(f64, f64)>, usize, bool);
 type GraphOptions = (f64, f64, usize, bool);
 type Selection<'py> = (
@@ -81,6 +91,43 @@ fn diagnostics(fit: GraphicalFit) -> GraphResult {
 
 #[pymethods]
 impl Covariance {
+    #[staticmethod]
+    fn robust<'py>(
+        py: Python<'py>,
+        x: X<'_>,
+        settings: (bool, bool, u32),
+        support_fraction: Option<f64>,
+        contamination: Option<f64>,
+    ) -> PyResult<RobustResult<'py>> {
+        let x = x.as_array().to_owned();
+        let (assume_centered, store_precision, random_state) = settings;
+        let estimator = MinCovDet {
+            support_fraction,
+            assume_centered,
+            store_precision,
+            random_state,
+        };
+        let (fit, offset) = py
+            .detach(|| match contamination {
+                Some(contamination) => EllipticEnvelope {
+                    contamination,
+                    estimator,
+                }
+                .fit(&x)
+                .map(|m| (m.fit, Some(m.offset))),
+                None => estimator.fit(&x).map(|m| (m, None)),
+            })
+            .map_err(invalid)?;
+        Ok((
+            Self(fit.model),
+            fit.raw_location.into_pyarray(py),
+            fit.raw_covariance.into_pyarray(py),
+            fit.raw_support.into_pyarray(py),
+            fit.support.into_pyarray(py),
+            fit.dist.into_pyarray(py),
+            offset,
+        ))
+    }
     #[staticmethod]
     fn graphical(
         py: Python<'_>,
