@@ -87,4 +87,21 @@ theorem lab_vertical (a u v : Int) (h : 3*a*a ≤ 8) :
   unfold energy
   grind
 
+-- For a residual z shifted by d, put r=‖z‖², s=‖d‖² and t=z·d.
+-- Summing over centered residuals eliminates terms linear in z or t.
+-- The remaining terms are exactly the contractions used by CovarianceStats.
+theorem fourth_moment_shift (r s t : Int) :
+    (r + 2*t + s)^2 = r^2 + 4*r*t + 2*s*r + 4*t^2 + s^2 + 4*s*t := by
+  grind
+
+theorem third_moment_shift (r s t z d : Int) :
+    (r + 2*t + s)*(z+d) = r*z + 2*t*z + (r+s)*d + s*z + 2*t*d := by
+  grind
+
+-- Shrinking a covariance toward trace/p times I preserves the total
+-- variance. a/b is the shrinkage fraction; clear b*p on both sides.
+theorem shrinkage_trace (a b p trace : Int) :
+    (b-a)*trace*p + p*a*trace = b*p*trace := by
+  grind
+
 end Streaming
