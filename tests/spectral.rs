@@ -1,6 +1,9 @@
 use sklearn_rust::{
     Matrix, Result, array,
-    cluster::{AssignLabels, SpectralClustering},
+    cluster::{
+        AssignLabels, BiclusterNormalization, BiclusterOptions, SpectralBiclustering,
+        SpectralClustering, SpectralCoclustering,
+    },
     csr::Features,
     manifold::{AffinityMatrix, SpectralAffinity, SpectralEmbedding, SpectralLayout},
     metrics::pairwise::Kernel,
@@ -152,6 +155,61 @@ fn rbf_kernel_and_precomputed_weights_yield_same_partition() -> Result<()> {
     for (i, &a) in labels.iter().enumerate() {
         for (j, &b) in labels.iter().enumerate() {
             assert_eq!(a == b, i / 3 == j / 3);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn checkerboard_groups_rows_and_columns_separately() -> Result<()> {
+    let blocks = [[10., 2., 1.], [1., 11., 3.], [4., 1., 8.], [8., 9., 2.]];
+    let x = Matrix::from_shape_fn((32, 21), |(i, j)| {
+        blocks[i % 4][j % 3] + 0.02 * ((i * 37 + j * 13) % 11) as f64
+    });
+    let sparse = Features::from(&x).to_csr()?;
+    let cfg = SpectralBiclustering(4, 3);
+    for method in [
+        BiclusterNormalization::Scale,
+        BiclusterNormalization::Bistochastic,
+        BiclusterNormalization::Log,
+    ] {
+        let options = BiclusterOptions {
+            method,
+            n_components: 5,
+            n_best: 2,
+            n_init: 4,
+            ..Default::default()
+        };
+        let mut fits = vec![cfg.fit_with_options(&x, &options)?];
+        if method != BiclusterNormalization::Log {
+            fits.push(cfg.fit_with_options(&sparse, &options)?);
+        }
+        for fit in fits {
+            for (labels, k) in [(fit.row_labels, 4), (fit.column_labels, 3)] {
+                for (i, &a) in labels.iter().enumerate() {
+                    for j in 0..k {
+                        assert_eq!(a == labels[j], i % k == j);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_coclustering_aligns_the_two_label_spaces() -> Result<()> {
+    let x = Matrix::from_shape_fn((45, 30), |(i, j)| {
+        if i % 3 == j % 3 {
+            20.
+        } else {
+            ((i * 31 + j) % 7) as f64 * 0.05
+        }
+    });
+    let fit = SpectralCoclustering(3).fit(&Features::from(&x).to_csr()?)?;
+    for (i, &row) in fit.row_labels.iter().enumerate() {
+        for (j, &col) in fit.column_labels.iter().enumerate() {
+            assert_eq!(row == col, i % 3 == j % 3);
         }
     }
     Ok(())

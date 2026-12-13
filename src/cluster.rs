@@ -29,7 +29,10 @@ pub use mini_batch::{MiniBatchClusters, MiniBatchKMeans};
 mod optics;
 pub use optics::{OPTICS, OpticsClusters, OpticsGraph, OpticsMethod, XiClusters};
 mod spectral;
-pub use spectral::{Biclusters, SpectralBiclustering, SpectralCoclustering};
+pub use spectral::{
+    BiclusterNormalization, BiclusterOptions, Biclusters, SpectralBiclustering,
+    SpectralCoclustering,
+};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_cluster as backend;

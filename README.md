@@ -499,6 +499,12 @@ fn main() -> sklearn_rust::Result<()> {
 }
 ```
 
+For rectangular tables, `SpectralCoclustering` pairs rows and columns in
+one shared label space. `SpectralBiclustering` learns a checkerboard with
+separate row and column labels. Use `BiclusterOptions` to choose scaling,
+bistochastic balancing or dense log interactions. The CSR path works
+with a truncated sparse SVD and projects only the selected directions.
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
