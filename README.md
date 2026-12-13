@@ -597,6 +597,33 @@ In the [3D distortion lab](https://dmoliveira.github.io/scikit-learn-in-rust/#mo
 watch pairs of equally distant rows stretch or compress as the output
 width changes. [Rust surface generator →](examples/projection_surface.rs)
 
+### Learn from two measurements of the same samples
+
+Use `cross_decomposition` when each row of `X` has a matching row in `Y`.
+For example, predict two measurements of a liquid from a sensor array:
+
+```rust
+use sklearn_rust::{array, cross_decomposition::PLSRegression};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![[0.,0.], [1.,0.], [0.,1.], [1.,1.]];
+    let y = array![[1.,2.], [3.,3.], [2.,5.], [4.,6.]];
+    let model = PLSRegression::new(2).fit(&x, &y)?;
+    println!("{}", model.predict(&array![[0.5,0.5]])?); // 2.5, 4
+    Ok(())
+}
+```
+
+`PLSRegression` removes the part of both blocks explained by each predictor
+score. `PLSCanonical` uses a separate score for each block. `CCA` looks for
+correlated scores, while `PLSSVD` takes a single SVD of the cross-product.
+All four center the training columns and scale by sample deviation by default.
+
+When both blocks are wider than the sample count, the SVD solver reduces
+the problem to a sample-sized matrix with two thin QR factorizations.
+Prediction works through the scores; call `coefficients()` only when you
+need the full targets-by-features matrix. [Wide-input checks](tests/cross_decomposition.rs)
+
 ## 🧩 Fill missing values
 
 `SimpleImputer` learns means or medians from training rows. `KNNImputer`
@@ -694,9 +721,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 124 | All 14 clustering and 6 manifold paths, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| Rust core in this repository | 128 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 79 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 75 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

@@ -1,0 +1,167 @@
+use sklearn_rust::{
+    Matrix, Result, array,
+    cross_decomposition::{CCA, PLSCanonical, PLSRegression, PLSSVD, PlsAlgorithm, PlsOptions},
+};
+
+fn close(a: &Matrix, b: &Matrix, tol: f64) {
+    assert_eq!(a.dim(), b.dim());
+    let err = (a - b).mapv(f64::abs).sum();
+    assert!(err < tol, "absolute error {err} >= {tol}");
+}
+
+fn paired(n: usize) -> (Matrix, Matrix) {
+    let x = Matrix::from_shape_fn((n, 3), |(i, j)| {
+        let t = i as f64;
+        [
+            (0.13 * t).sin() + 3.,
+            (0.37 * t).cos() * 7.,
+            (0.86 * t).sin() - 1.,
+        ][j]
+    });
+    let y = x.dot(&array![[2., -0.1], [0.3, 1.], [-4., 2.]]) + array![5., -2.];
+    (x, y)
+}
+
+#[test]
+fn regression_recovers_two_responses_and_scores_held_out_rows() -> Result<()> {
+    let (x, y) = paired(65);
+    let q = array![[2., -3., -1.], [4., 5., 0.], [3., 0., -1.5]];
+    let truth = array![[12.1, -7.2], [14.5, 2.6], [17., -5.3]];
+    let model = PLSRegression::new(3).fit(&x, &y)?;
+    close(&model.predict(&q)?, &truth, 1e-10);
+    close(
+        &model.coefficients(),
+        &array![[2., 0.3, -4.], [-0.1, 1., 2.]],
+        1e-10,
+    );
+    close(&model.inverse_transform(&model.transform(&q)?)?, &q, 1e-10);
+    assert!((model.score(&q, &truth)? - 1.).abs() < 1e-13);
+    let single = PLSRegression::new(3).fit_vector(&x, &y.column(0).to_owned())?;
+    assert_eq!(single.iterations, [1, 1, 1]);
+    close(
+        &single.predict(&q)?,
+        &truth.select(sklearn_rust::Axis(1), &[0]),
+        1e-10,
+    );
+    Ok(())
+}
+
+#[test]
+fn canonical_solvers_agree_and_deflation_removes_the_fitted_scores() -> Result<()> {
+    let (x, y) = paired(80);
+    let mut cfg = PLSCanonical::new(2);
+    cfg.options.tol = 1e-20;
+    let iter = cfg.fit(&x, &y)?;
+    cfg.algorithm = PlsAlgorithm::Svd;
+    let direct = cfg.fit(&x, &y)?;
+    assert!(direct.iterations.is_empty());
+    assert_eq!(iter.iterations.len(), 2);
+    close(&iter.x.weights, &direct.x.weights, 1e-8);
+    close(&iter.y.weights, &direct.y.weights, 1e-8);
+    for (a, block) in [(&x, &direct.x), (&y, &direct.y)] {
+        let z = block.transform(a)?;
+        close(&z, &block.scores, 1e-10);
+        assert!(z.column(0).dot(&z.column(1)).abs() < 1e-11);
+        let remaining = a - &block.inverse_transform(&z)?;
+        close(
+            &z.t().dot(&remaining),
+            &Matrix::zeros((2, a.ncols())),
+            1e-10,
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn correlation_finds_a_shared_signal_with_redundant_predictors() -> Result<()> {
+    let x = Matrix::from_shape_fn((70, 3), |(i, j)| {
+        let t = i as f64;
+        [t.sin(), 2. * t.sin(), (0.3 * t).cos()][j]
+    });
+    let y = Matrix::from_shape_fn((70, 2), |(i, j)| {
+        let t = i as f64;
+        if j == 0 {
+            8. * t.sin() - 3. * (0.3 * t).cos() + 0.1 * t.cos()
+        } else {
+            t.cos()
+        }
+    });
+    let mut cfg = CCA::new(1);
+    cfg.options.tol = 1e-22;
+    let fit = cfg.fit(&x, &y)?;
+    let t = fit.x.scores.column(0);
+    let u = fit.y.scores.column(0);
+    let r = t.dot(&u) / (t.dot(&t) * u.dot(&u)).sqrt();
+    assert!((r - 1.).abs() < 1e-12);
+    assert!((fit.x.weights[[0, 0]] - fit.x.weights[[1, 0]]).abs() < 1e-12);
+    Ok(())
+}
+
+#[test]
+fn paired_svd_diagonalizes_the_cross_product() -> Result<()> {
+    let (x, y) = paired(63);
+    let fit = PLSSVD {
+        n_components: 2,
+        scale: false,
+    }
+    .fit(&x, &y)?;
+    let a = fit.transform(&x)?;
+    let b = fit.transform_targets(&y)?;
+    let cross = a.t().dot(&b);
+    assert!(cross[[0, 0]] > cross[[1, 1]] && cross[[1, 1]] > 0.);
+    assert!(cross[[0, 1]].abs() + cross[[1, 0]].abs() < 1e-10);
+    let expected = (&x - &fit.x.mean).t().dot(&(&y - &fit.y.mean));
+    close(
+        &fit.x_weights.dot(&cross).dot(&fit.y_weights.t()),
+        &expected,
+        1e-10,
+    );
+    Ok(())
+}
+
+#[test]
+fn wide_blocks_use_a_sample_sized_core_and_factored_predictions() -> Result<()> {
+    // Forming the 20,000 × 15,000 cross product would need 2.4 GB.
+    let x = Matrix::from_shape_fn((6, 20_000), |(i, j)| {
+        (i as f64 - 2.) * (1. + (j % 5) as f64)
+    });
+    let y = Matrix::from_shape_fn((6, 15_000), |(i, j)| {
+        (8. - i as f64) * (1. + (j % 3) as f64)
+    });
+    let svd = PLSSVD::new(1).fit(&x, &y)?;
+    let a = svd.transform(&x)?;
+    let b = svd.transform_targets(&y)?;
+    close(
+        &(&a / (20_000_f64).sqrt()),
+        &(&b / (15_000_f64).sqrt()),
+        1e-10,
+    );
+    let model = PLSRegression::new(1).fit(&x, &y)?;
+    close(&model.predict(&x)?, &y, 1e-6);
+    Ok(())
+}
+
+#[test]
+fn constant_columns_and_invalid_settings() -> Result<()> {
+    let (x, y) = paired(70);
+    let target = Matrix::from_elem((70, 1), 0.1);
+    let fit = PLSRegression::new(2).fit(&x, &target)?;
+    assert!(fit.iterations.is_empty());
+    assert_eq!(fit.predict(&x)?, target);
+    assert!(fit.predict(&y).is_err());
+    assert!(fit.score(&x, &y).is_err());
+    assert!(PLSSVD::new(3).fit(&x, &y).is_err());
+    assert!(CCA::new(0).fit(&x, &y).is_err());
+    assert!(
+        PLSRegression::new(2)
+            .fit(&x, &Matrix::zeros((2, 1)))
+            .is_err()
+    );
+    assert!(PLSCanonical::new(1).fit(&x, &(&y * f64::NAN)).is_err());
+    let bad = PlsOptions {
+        tol: -1.,
+        ..Default::default()
+    };
+    assert!(CCA { options: bad }.fit(&x, &y).is_err());
+    Ok(())
+}

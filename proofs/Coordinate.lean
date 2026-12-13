@@ -101,4 +101,28 @@ theorem tweedie_square (r m : Int) :
     -4*r*m + 2*r*r + 2*m*m = 2*(r-m)^2 := by
   grind
 
+-- One PLS deflation step for an arbitrary column. Each pair contains
+-- (score, observation). Clear the denominator ‖score‖² of the least-squares
+-- loading: the residual is orthogonal to the score used to deflate it.
+theorem deflated_score (rows : List (Int × Int)) (energy cross : Int)
+    (e : (rows.map (fun r => r.1*r.1)).sum = energy)
+    (c : (rows.map (fun r => r.1*r.2)).sum = cross) :
+    (rows.map (fun r => r.1*(energy*r.2 - cross*r.1))).sum = 0 := by
+  suffices (rows.map (fun r => r.1*(energy*r.2 - cross*r.1))).sum =
+      energy*(rows.map (fun r => r.1*r.2)).sum -
+      cross*(rows.map (fun r => r.1*r.1)).sum by grind
+  clear e c
+  induction rows with
+  | nil => simp
+  | cons head tail ih =>
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
+-- The residual sum of squares at any alternate loading differs from
+-- that at the least-squares loading by a squared displacement.
+theorem deflation_gap (energy cross loading total : Int) :
+    energy * ((total - 2*cross*loading + energy*loading^2) - total) + cross^2 =
+      (energy*loading-cross)^2 := by
+  grind
+
 end Coordinate

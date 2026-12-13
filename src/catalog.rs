@@ -18,9 +18,6 @@ pub mod compose {
     pub use ferrolearn_model_sel::TransformedTargetRegressor;
     pub use ferrolearn_preprocess::{ColumnSelector, ColumnTransformer, Remainder};
 }
-pub mod cross_decomposition {
-    pub use ferrolearn_decomp::{CCA, PLSCanonical, PLSRegression, PLSSVD};
-}
 pub mod mixture {
     pub use ferrolearn_cluster::{
         BayesianCovType, BayesianGaussianMixture, CovarianceType, GaussianMixture,

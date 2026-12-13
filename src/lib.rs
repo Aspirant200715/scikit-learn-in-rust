@@ -16,6 +16,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub mod cluster;
 pub mod covariance;
+pub mod cross_decomposition;
 pub mod csr;
 pub mod decomposition;
 pub mod discriminant_analysis;
