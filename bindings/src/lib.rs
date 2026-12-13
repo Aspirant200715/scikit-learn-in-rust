@@ -10,6 +10,7 @@ use sklearn_rust::{
 };
 
 mod baselines;
+mod bayesian;
 mod boosting;
 mod covariance;
 mod decomposition;
@@ -287,6 +288,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
+    m.add_class::<bayesian::Posterior>()?;
     m.add_class::<logistic::Logit>()?;
     m.add_class::<Bayes>()?;
     m.add_class::<naive_bayes::Discrete>()?;

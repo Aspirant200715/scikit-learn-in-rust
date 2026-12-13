@@ -59,6 +59,9 @@ pub struct BayesianFit {
     /// One precision for Bayesian ridge; one per original feature for ARD.
     pub lambda: Vector,
     pub n_iter: usize,
+    /// Optional scikit-learn evidence trace. Bayesian ridge includes a final
+    /// evaluation after the last precision update, using the previous
+    /// coefficient penalty and the refitted residual (1.10 convention).
     pub scores: Vec<f64>,
     offset: Vector,
     active: Vec<usize>,
@@ -256,13 +259,18 @@ impl BayesianRidge {
             if cfg.compute_score {
                 // The p-r null-space factors cancel in p*log(lambda)+log|Sigma|.
                 let complexity = denom.iter().map(|v| lambda.ln() - v.ln()).sum::<f64>();
+                let penalty = if stop || n_iter == cfg.max_iter {
+                    previous.norm_squared()
+                } else {
+                    norm
+                };
                 scores.push(
                     cfg.lambda_1 * lambda.ln() - cfg.lambda_2 * lambda + cfg.alpha_1 * alpha.ln()
                         - cfg.alpha_2 * alpha
                         + 0.5
                             * (complexity + mass * (alpha.ln() - std::f64::consts::TAU.ln())
                                 - alpha * sse
-                                - lambda * norm),
+                                - lambda * penalty),
                 );
             }
             if stop || n_iter == cfg.max_iter {

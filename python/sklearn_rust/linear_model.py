@@ -55,6 +55,73 @@ class Ridge(LinearRegression):
         return self._linear(self._stats.solve(self.alpha), x)
 
 
+class _Bayesian(_Regressor, _Estimator):
+    _params = ("max_iter", "tol", "alpha_1", "alpha_2", "lambda_1", "lambda_2",
+               "compute_score", "fit_intercept")
+
+    def __init__(self, max_iter, tol, alpha_1, alpha_2, lambda_1, lambda_2,
+                 compute_score, fit_intercept):
+        self.max_iter, self.tol = max_iter, tol
+        self.alpha_1, self.alpha_2 = alpha_1, alpha_2
+        self.lambda_1, self.lambda_2 = lambda_1, lambda_2
+        self.compute_score, self.fit_intercept = compute_score, fit_intercept
+
+    def _fit(self, X, y, init, weights=None):
+        x = _array(X)
+        settings = (_integer(self.max_iter, "max_iter", 1), self.tol, self.fit_intercept, self.compute_score)
+        priors = (self.alpha_1, self.alpha_2, self.lambda_1, self.lambda_2)
+        w = None if weights is None else _array(weights)
+        model = _native.Posterior(x, _array(y), settings, priors, init, w)
+        coef, self.intercept_, offset = model.parameters()
+        self.coef_, self.X_offset_ = np.asarray(coef), np.asarray(offset)
+        self.X_scale_ = np.ones(x.shape[1])
+        self.alpha_, penalty, self.n_iter_, scores = model.diagnostics()
+        self.lambda_ = penalty[0] if init[2] is None else np.asarray(penalty)
+        self.scores_ = np.asarray(scores)
+        return self._store(model, x)
+
+    @property
+    def sigma_(self):
+        """Materialize the active covariance only when requested."""
+        if not hasattr(self, "_model"):
+            raise AttributeError("Call fit before reading sigma_")
+        return self._model.covariance()
+
+    def predict(self, X, return_std=False):
+        mean, std = self._fitted().predict(_array(X), return_std)
+        return (mean, std) if return_std else mean
+
+
+class BayesianRidge(_Bayesian):
+    """Learn one regularizer and estimate observation and coefficient uncertainty."""
+    _params = _Bayesian._params + ("alpha_init", "lambda_init")
+
+    def __init__(self, *, max_iter=300, tol=1e-3, alpha_1=1e-6, alpha_2=1e-6,
+                 lambda_1=1e-6, lambda_2=1e-6, alpha_init=None, lambda_init=None,
+                 compute_score=False, fit_intercept=True):
+        super().__init__(max_iter, tol, alpha_1, alpha_2, lambda_1, lambda_2, compute_score, fit_intercept)
+        self.alpha_init, self.lambda_init = alpha_init, lambda_init
+
+    def fit(self, X, y, sample_weight=None):
+        return self._fit(X, y, (self.alpha_init, self.lambda_init, None), sample_weight)
+
+
+class ARDRegression(_Bayesian):
+    """Learn and prune per-feature precisions by automatic relevance determination."""
+    _params = _Bayesian._params + ("threshold_lambda",)
+
+    def __init__(self, *, max_iter=300, tol=1e-3, alpha_1=1e-6, alpha_2=1e-6,
+                 lambda_1=1e-6, lambda_2=1e-6, threshold_lambda=1e4,
+                 compute_score=False, fit_intercept=True):
+        super().__init__(max_iter, tol, alpha_1, alpha_2, lambda_1, lambda_2, compute_score, fit_intercept)
+        self.threshold_lambda = threshold_lambda
+
+    def fit(self, X, y):
+        if self.threshold_lambda is None:
+            raise ValueError("threshold_lambda must be nonnegative")
+        return self._fit(X, y, (None, None, self.threshold_lambda))
+
+
 class ElasticNet(_Linear):
     """Cyclic coordinate descent for positive alpha and a mix of L1 and L2 penalties."""
     _params = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol", "positive")
