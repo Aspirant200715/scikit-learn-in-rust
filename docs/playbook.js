@@ -245,6 +245,38 @@ for depth in (1, 2, 3):
     print(fit.predict([[.8, .3]]))  # 0.76, 0.92, 1.00`
   },
   {
+    title: "How does a forest smooth a prediction?",
+    text: "Train on the same 8 × 8 grid used by the 3D forest. Each tree sees a different sample drawn with replacement. The forest averages their predictions. Fixing the seed lets you compare the first tree with the full ensemble.",
+    try: "Compare 1, 16 and 32 trees at (0.8, 0.3). The lab rounds individual tree predictions to four decimals. A smoother surface does not guarantee a lower error on unseen points.",
+    imports: "Axis, Matrix, ensemble::{MaxFeatures, RandomForestRegressor}",
+    rust: `let x = Matrix::from_shape_fn((64, 2), |(i,j)| {
+    let k = if j == 0 { i % 8 } else { i / 8 };
+    (k as f64 + 0.5) / 8.
+});
+let y = x.map_axis(Axis(1), |p| {
+    let (u,v) = (p[0],p[1]);
+    0.5 + 0.23*(6.*u).sin() + 0.19*(5.*v).sin()
+        + 0.06*(7.*(u-v)).cos()
+});
+let fit = RandomForestRegressor::new()
+    .with_n_estimators(16).with_max_depth(Some(5))
+    .with_max_features(MaxFeatures::Count(1))
+    .with_random_state(19).fit(&x, &y)?;
+println!("{:.3}", fit.predict(&array![[0.8,0.3]])?[0]);`,
+    python: `import numpy as np
+from sklearn_rust import RandomForestRegressor
+
+x = np.array([[(i % 8 + .5)/8, (i // 8 + .5)/8]
+              for i in range(64)])
+u, v = x.T
+y = (.5 + .23*np.sin(6*u) + .19*np.sin(5*v)
+     + .06*np.cos(7*(u-v)))
+fit = RandomForestRegressor(
+    16, max_depth=5, max_features=1, random_state=19
+).fit(x, y)
+print(fit.predict([[.8, .3]]).round(3))`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",

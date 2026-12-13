@@ -1,3 +1,5 @@
+import {trees} from "./forest-data.js";
+
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
 const fmt = n => n.toFixed(2);
@@ -112,6 +114,18 @@ function tree(depth) {
   return {height,pins,pitch:.52,readout:`${2**depth} leaves · prediction at (0.8, 0.3): ${fmt(height(.8,.3))}`};
 }
 
+function forest(count) {
+  const values = new Float64Array(256);
+  for (const tree of trees.slice(0,count)) {
+    tree.forEach((v,i) => { values[i] += v/(count*10000); });
+  }
+  // Training coordinates are odd sixteenths. Exact thresholds go left.
+  const cell = v => Math.max(0, Math.min(15,Math.ceil(16*v)-1));
+  const height = (x,z) => values[cell(x)+16*cell(z)];
+  const pins = [[.18,.72],[.8,.3]].map(([x,z]) => [x,z,`FIT ${fmt(height(x,z))}`]);
+  return {height,pins,pitch:.51,readout:`Mean prediction at (0.8, 0.3): ${height(.8,.3).toFixed(3)}`};
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -160,5 +174,11 @@ export const models = [
     title:"Why do trees predict in steps?",
     text:"Each plateau is the mean of the training targets in a leaf. On the eight rows in the code lesson, the first cut is at x = 0.5. The next splits use z, then x again. Rotate overhead to see the rectangles.",
     label:"Maximum depth", range:[1,3,1,3]
+  },
+  {
+    id:"forest", name:"Random forest regression", build:forest,
+    title:"What changes when trees disagree?",
+    text:"Rust trained 32 trees on bootstrap samples of the same 64 points. Each split considers one random feature. Start with a single tree and add more: the height is the mean prediction of the first N trees.",
+    label:"Trees N", range:[1,trees.length,1,16]
   }
 ];

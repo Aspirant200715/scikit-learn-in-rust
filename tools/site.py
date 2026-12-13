@@ -1,6 +1,7 @@
 """Stage the playbook and Rust API together, checking all public estimator links."""
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -13,6 +14,10 @@ if not three.is_dir():
 for name in ["three.module.min.js", "three.core.min.js"]:
     shutil.copy2(three / "build" / name, out / "three")
 shutil.copy2(three / "LICENSE", out / "three")
+surface = subprocess.run(
+    ["cargo", "run", "--locked", "--quiet", "--example", "forest_surface"],
+    cwd=root, check=True, timeout=300, stdout=subprocess.PIPE)
+(out / "forest-data.js").write_bytes(surface.stdout)
 shutil.copytree(root / "target" / "doc", out / "api", dirs_exist_ok=True)
 for row in json.loads((out / "estimators.json").read_text()):
     kind = "enum" if row["name"] == "GenericUnivariateSelect" else "struct"

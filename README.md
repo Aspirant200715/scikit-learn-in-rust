@@ -32,8 +32,9 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge),
 [K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kmeans),
 [k-NN](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn),
-[Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso) and
-[decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree).
+[Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso),
+[decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree) and
+[random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest).
 
 ## 🚀 Quick start
 
@@ -104,6 +105,13 @@ entropy; the regressor uses squared error. `ExtraTreeClassifier` and
 `ExtraTreeRegressor` draw randomized thresholds. Matching random seeds across
 libraries can yield different splits. See the [reference tests](tests/test_tree.py).
 
+`RandomForestClassifier`, `RandomForestRegressor`, `ExtraTreesClassifier`
+and `ExtraTreesRegressor` train trees in parallel, then combine predictions
+in a fixed order. With `bootstrap=True, oob_score=True`, each training row
+gets a prediction using only trees that skipped it. Check `oob_counts_` for
+rows without votes. The [forest lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest)
+uses [32 trees trained in Rust](examples/forest_surface.rs) when the site is built.
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -162,9 +170,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 60 | Decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, nearest neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 64 | Random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, nearest neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 143 | Forests, boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 139 | Boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

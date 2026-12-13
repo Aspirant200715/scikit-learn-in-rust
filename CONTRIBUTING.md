@@ -41,7 +41,8 @@ Visit `http://127.0.0.1:8000/`. After staging the site, `python tools/lessons.py
 uses Playwright and Chrome to check both layouts and execute the displayed
 examples in both languages. `docs/models.js` defines the example surfaces and
 `docs/viewer.js` renders them with Three.js. Staging copies the two browser
-modules and their MIT license from the pinned npm dependency. After staging,
+modules and their MIT license from the pinned npm dependency and runs
+`examples/forest_surface.rs` to prepare per-tree predictions. After staging,
 `python tools/figures.py` uses Playwright, Chrome and Pillow to export the
 default PNGs to `target/figures` and update the WebGL-free previews in
 `docs/figures`. Stage again to preview them. `tools/terrain.py` generates
