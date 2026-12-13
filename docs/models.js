@@ -1,5 +1,5 @@
 import {trees,corrections,mean,rate,mse} from "./forest-data.js";
-import {anchors,ridgeWeights,rings,axes} from "./kernel-data.js";
+import {anchors,ridgeWeights,rings,axes,moons,diffusion} from "./kernel-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -235,6 +235,24 @@ function kernelPCA(gamma) {
   };
 }
 
+function labelSpreading(gamma) {
+  const [iterations,p] = diffusion[gamma/5-1];
+  function height(x,z) {
+    let mass = 0, vote = 0;
+    for (let i=0; i<moons.length; i++) {
+      const w = Math.exp(-gamma*sq(x,z,moons[i]));
+      mass += w;
+      vote += w*p[i];
+    }
+    return vote/mass;
+  }
+  return {
+    height, dots:moons, pitch:.88,
+    pins:[[...moons[0],"SEED 0"],[...moons[13],"SEED 1"]],
+    readout:`P(class 1) at (0.61, 0.42): ${height(.61,.42).toFixed(3)} · ${iterations} iterations`
+  };
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -325,5 +343,11 @@ export const models = [
     title:"Can one coordinate distinguish two rings?",
     text:"Height shows the first kernel principal component, with zero halfway up. The dots form two rings. At γ = 5 the leading direction runs from left to right. Increase γ until a different direction takes over: inner versus outer. Training uses no ring labels.",
     label:"RBF γ", range:[1,axes.length,1,18]
+  },
+  {
+    id:"label-spreading", name:"Label spreading", build:labelSpreading,
+    title:"Can two labels trace two crescents?",
+    text:"Only the two circled points have labels. Rust diffuses their scores through the other 24 points. Height shows the predicted probability of class 1. Increase γ to weaken shortcuts between the crescents, then rotate overhead to trace the boundary.",
+    label:"RBF γ", range:[5,5*diffusion.length,5,200]
   }
 ];

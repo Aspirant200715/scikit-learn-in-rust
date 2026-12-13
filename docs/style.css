@@ -65,7 +65,7 @@ code,pre,svg text{font-family:var(--mono)}
 pre{overflow:auto;margin:0;color:#e0e7e8;font-size:14px;line-height:1.8;tab-size:4;scrollbar-width:thin}
 .setup pre{padding:15px 18px;border-radius:6px;background:var(--bg)}
 .lesson-layout{display:grid;grid-template-columns:minmax(265px,30%) minmax(0,1fr);gap:6%;align-items:start;margin-top:56px}
-.lessons{display:grid;gap:5px}
+.lessons{display:grid;gap:5px;max-height:min(72vh,740px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#475459 transparent}
 .lessons button{display:flex;text-align:left;align-items:center;gap:20px;font-size:17px;padding:15px;line-height:1.45;border-radius:7px}
 .lessons small{font:13px var(--mono);color:#859399}
 .lessons button[aria-pressed=true]{background:#ff875a13;color:var(--orange)}
@@ -142,6 +142,7 @@ footer p a{color:var(--text)}
   .lab,.speed,.lesson-layout{grid-template-columns:minmax(0,1fr);gap:32px}
   .lesson-layout{margin-top:32px}
   .lessons,.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lessons{max-height:40vh}
   .stats{padding-block:24px;gap:22px}
   .results{grid-template-columns:minmax(0,1fr)}
   .filters{flex-wrap:wrap}

@@ -174,6 +174,19 @@ pub fn lessons() -> Result<()> {
         "incorrect catalog filter: {matches}"
     );
     let mut snippets = vec![];
+    let error = browser.eval(
+        "
+        const {models} = await import('./models.js');
+        const {diffusion} = await import('./kernel-data.js');
+        const spread = models.find(m=>m.id==='label-spreading');
+        return Math.max(...diffusion.map(([, , reference],i) =>
+            Math.abs(spread.build(5*(i+1)).height(.61,.42)-reference)));
+    ",
+    )?;
+    ensure!(
+        error.as_f64().is_some_and(|e| e < 1e-11),
+        "label spreading disagrees with Rust at the held-out point: {error}"
+    );
     for width in [1280, 390] {
         check_viewer(&mut browser, width)?;
         let probes=browser.eval("const a=el('offset'), read=()=>el('projectionResult').value;
@@ -248,7 +261,13 @@ pub fn live() -> Result<()> {
         deployed == local,
         "published inventory differs from local checkout"
     );
-    for filename in ["index.html", "models.js", "playbook.js"] {
+    for filename in [
+        "index.html",
+        "models.js",
+        "playbook.js",
+        "viewer.js",
+        "style.css",
+    ] {
         let deployed = browser.eval(&format!(
             "return (await fetch('{filename}',{{cache:'no-store'}})).text()"
         ))?;

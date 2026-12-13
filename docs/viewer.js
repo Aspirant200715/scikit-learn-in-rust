@@ -208,7 +208,7 @@ function start(context) {
   function update() {
     const m = models[index], value = Number(slider.value);
     const field = m.build(value);
-    el("modelSetting").value = m.range[2] === 1 ? value : value.toFixed(2);
+    el("modelSetting").value = Number.isInteger(m.range[2]) ? value : value.toFixed(2);
     el("modelResult").value = field.readout;
     const description = `${m.name}. ${m.text} ${field.readout}`;
     if (!plot) {

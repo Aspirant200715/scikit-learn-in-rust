@@ -1,9 +1,10 @@
 //! Export small Rust fits, not a discretized mesh. The browser can evaluate
 //! each learned RBF expansion at any point, including the annotated probes.
 use sklearn_rust::{
-    Matrix, Result, array,
+    Labels, Matrix, Result, array,
     decomposition::KernelPCA,
     kernel_ridge::{Kernel, KernelRidge},
+    semi_supervised::{Affinity, LabelSpreading, UNLABELED},
 };
 
 fn points(name: &str, x: &Matrix) {
@@ -49,6 +50,33 @@ fn main() -> Result<()> {
             "[{}, {:?}],",
             sign * offset[0],
             (&coef.column(0) * sign).to_vec()
+        );
+    }
+    println!("];");
+    let moons = Matrix::from_shape_fn((26, 2), |(i, j)| {
+        let t = (i % 13) as f64 * std::f64::consts::PI / 12.;
+        let v = [0.35 - 0.3 * t.cos(), 0.4 + 0.4 * t.sin()][j];
+        if i < 13 { v } else { 1. - v }
+    });
+    let mut labels = Labels::from_elem(26, UNLABELED);
+    labels[0] = 0;
+    labels[13] = 1;
+    points("moons", &moons);
+    println!("export const diffusion = [");
+    for gamma in (5..=200).step_by(5) {
+        let fit = LabelSpreading {
+            kernel: Affinity::Rbf(gamma as f64),
+            alpha: 0.8,
+            tol: 1e-9,
+            max_iter: 500,
+        }
+        .fit(&moons, &labels)?;
+        assert!(fit.converged);
+        let probe = fit.predict_proba(&array![[0.61, 0.42]])?[[0, 1]];
+        println!(
+            "[{}, {:?}, {probe}],",
+            fit.n_iter,
+            fit.label_distributions().column(1).to_vec()
         );
     }
     println!("];");

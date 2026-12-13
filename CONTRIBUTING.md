@@ -50,7 +50,8 @@ builder checks the SHA-512 pin in `package-lock.json` before extracting just
 two browser modules and their MIT license. It runs
 `examples/forest_surface.rs` to export tree splits and leaf values for the forest
 and gradient boosting labs. `examples/kernel_surfaces.rs` exports RBF coefficients
-for kernel ridge and kernel PCA at each slider setting.
+for kernel ridge and kernel PCA, plus the graph distributions and an
+independent prediction for the label spreading lab at each slider setting.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered

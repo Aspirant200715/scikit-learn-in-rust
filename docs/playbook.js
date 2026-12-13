@@ -432,6 +432,38 @@ print(round(abs(z[:8].mean() - z[8:].mean()), 3))
 print(fit.transform([[.5,.5]]).round(3))`
   },
   {
+    title: "How do unlabeled points change a prediction?",
+    text: "Give one point on each crescent a class. Every round, mix 80% of the graph’s normalized neighbor scores with 20% of the original labels. Transduction assigns classes to the training rows. For a new point, predict from a weighted average of their learned distributions.",
+    try: "Compare γ = 5, 120 and 200. At which setting does the prediction at (0.61, 0.42) switch classes? Keep just the two seeds and fit again. The nearest seed didn’t move, but the paths through the data disappeared.",
+    imports: "Matrix, Labels, semi_supervised::{Affinity, LabelSpreading, UNLABELED}",
+    rust: `let x = Matrix::from_shape_fn((26,2), |(i,j)| {
+    let t = (i%13) as f64 * std::f64::consts::PI / 12.;
+    let v = [0.35-0.3*t.cos(), 0.4+0.4*t.sin()][j];
+    if i < 13 { v } else { 1.-v }
+});
+let mut y = Labels::from_elem(26, UNLABELED);
+y[0] = 0;
+y[13] = 1;
+let fit = LabelSpreading {
+    kernel: Affinity::Rbf(200.), alpha: 0.8,
+    tol: 1e-9, max_iter: 500
+}.fit(&x, &y)?;
+println!("{}", fit.transduction());
+let p = fit.predict_proba(&array![[0.61,0.42]])?;
+println!("{:.3}", p[[0,1]]); // 0.266`,
+    python: `import numpy as np
+from sklearn_rust import LabelSpreading
+
+t = np.arange(13)*np.pi/12
+arc = np.column_stack([.35-.3*np.cos(t), .4+.4*np.sin(t)])
+x = np.vstack([arc, 1-arc])
+y = np.full(26, -1)
+y[[0,13]] = [0,1]
+fit = LabelSpreading(gamma=200, alpha=.8, tol=1e-9, max_iter=500).fit(x,y)
+print(fit.transduction_)
+print(round(fit.predict_proba([[.61,.42]])[0,1], 3))  # 0.266`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",
@@ -466,6 +498,11 @@ function showLesson() {
   $("lessonModel").hidden = !steps[current].dataset.model || $("modelsLink").hidden;
   $("next").textContent = current === lessons.length - 1 ? "Open projection lab ↓" : "Next lesson →";
   steps.forEach((button,i) => button.setAttribute("aria-pressed", i === current));
+  const button = steps[current], list = button.parentElement;
+  const top = button.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  if (top < 0) list.scrollTop += top;
+  else if (top + button.offsetHeight > list.clientHeight)
+    list.scrollTop += top + button.offsetHeight - list.clientHeight;
   for (const lang of ["rust","python"]) $(lang).setAttribute("aria-pressed", lang === language);
   const code = $("sample");
   code.textContent = sample;
