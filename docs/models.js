@@ -1,6 +1,7 @@
 import {trees,corrections,mean,rate,mse} from "./forest-data.js";
 import {anchors,ridgeWeights,rings,axes,moons,diffusion} from "./kernel-data.js";
 import {sensors,probes} from "./imputation-data.js";
+import {checks,locations,posteriors} from "./uncertainty-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -278,6 +279,21 @@ function imputation(k) {
   };
 }
 
+function bayesianRidge(pairs) {
+  const [[noise,a,b,c]] = posteriors[pairs];
+  // Predictive variance = observation noise + qᵀΣq. Each pair preserves
+  // the training center (0.5, 0.5). Keep the vertical scale fixed.
+  function height(x,z) {
+    x -= .5; z -= .5;
+    return Math.sqrt(noise + a*x*x + 2*b*x*z + c*z*z);
+  }
+  return {
+    height, dots:locations.slice(0,8+2*pairs), pitch:.57,
+    pins:checks.slice(0,2).map(([x,z])=>[x,z,`σ ${height(x,z).toFixed(3)}`]),
+    readout:`Predictive σ: along ${height(...checks[0]).toFixed(3)} · across ${height(...checks[1]).toFixed(3)}`
+  };
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -380,5 +396,11 @@ export const models = [
     title:"Why does one row carve a valley?",
     text:"Height estimates a missing third measurement from the k nearest rows, weighted by inverse distance. Six donors have both coordinates. The seventh knows only x = 0.35. Anywhere on that line it matches exactly and contributes its value of 0.10. Try k = 1, then add neighbors.",
     label:"Neighbors k", range:[1,sensors.length,1,4]
+  },
+  {
+    id:"bayesian-ridge", name:"Bayesian ridge uncertainty", build:bayesianRidge,
+    title:"Where is a prediction less certain?",
+    text:"Height is the predicted standard deviation of a new observation. Eight dots lie on one diagonal. The two rings are equally far from the center, but only one lies along that diagonal. Add training pairs across it. Which uncertainty falls faster?",
+    label:"Extra pairs", range:[0,posteriors.length-1,1,0]
   }
 ];

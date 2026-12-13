@@ -519,6 +519,77 @@ test = [[.72,.69,np.nan], [.35,.83,np.nan]]
 print(fit.transform(test)[:,2].round(3))`
   },
   {
+    title: "How much can you trust a prediction?",
+    text: "Here x and z always move together. You can learn the sum of their slopes, but you have no evidence about the difference. Compare two queries equally far from the center. The second moves x and z in opposite directions. The standard deviation includes both uncertainty in the slopes and noise in a new observation.",
+    try: "Add rows [0.3, 0.7] and [0.7, 0.3] with targets 0.46 and 0.54. Compare the standard deviations again. What happens at [0.5, 0.5], where both centered coordinates vanish?",
+    imports: "linear_model::BayesianRidge",
+    rust: `let x = array![
+    [0.1,0.1], [0.2,0.2], [0.3,0.3], [0.4,0.4],
+    [0.6,0.6], [0.7,0.7], [0.8,0.8], [0.9,0.9]
+];
+let y = array![-0.18,0.10,0.12,0.41,0.60,0.87,0.93,1.17];
+let fit = BayesianRidge::default().fit(&x, &y)?;
+let test = array![[0.25,0.25], [0.75,0.25]];
+let (mean, std) = fit.predict_with_std(&test)?;
+assert!(std[1] > std[0]);
+println!("mean {mean:.3}, std {std:.3}");`,
+    python: `from sklearn_rust import BayesianRidge
+
+x = [[t, t] for t in [.1,.2,.3,.4,.6,.7,.8,.9]]
+y = [-.18,.10,.12,.41,.60,.87,.93,1.17]
+fit = BayesianRidge().fit(x, y)
+test = [[.25,.25], [.75,.25]]
+mean, std = fit.predict(test, return_std=True)
+assert std[1] > std[0]
+print(mean.round(3), std.round(3))`
+  },
+  {
+    title: "Can you remove a distracting feature?",
+    text: "Automatic relevance determination (ARD) learns a precision for each coefficient. High precision squeezes the coefficient toward zero. A feature drops out when its precision reaches the pruning threshold. Here the first feature predicts the target and the second alternates signs.",
+    try: "Set the pruning threshold to 0.01. Inspect the active features and predict a new row. What value remains if every slope is zero?",
+    imports: "linear_model::ARDRegression",
+    rust: `let x = array![[-3.,1.],[-2.,-1.],[-1.,1.],
+               [1.,1.],[2.,-1.],[3.,1.]];
+let y = array![-6.1,-3.9,-2.,2.,3.9,6.1];
+let fit = ARDRegression {
+    threshold_lambda: 100., ..Default::default()
+}.fit(&x, &y)?;
+println!("precisions: {}", fit.lambda);
+println!("active: {:?}", fit.active_features());
+println!("{}", fit.predict(&array![[4., -1.]])?);`,
+    python: `import numpy as np
+from sklearn_rust import ARDRegression
+
+x = [[-3,1],[-2,-1],[-1,1],[1,1],[2,-1],[3,1]]
+y = [-6.1,-3.9,-2.,2.,3.9,6.1]
+fit = ARDRegression(threshold_lambda=100).fit(x, y)
+print("precisions:", fit.lambda_)
+print("active:", np.flatnonzero(fit.lambda_ < fit.threshold_lambda))
+print(fit.predict([[4, -1]]))`
+  },
+  {
+    title: "Can a column predict a missing neighbor?",
+    text: "The second reading is about twice the first plus one. Fill the gaps with training means, then fit one Bayesian regression per column using only known targets. Repeat until the fills stabilize. On new rows, replay those fitted models in the same order.",
+    try: "Set skip_complete to true. No first readings were missing during training. Which test row now gets the training mean instead of a regression estimate?",
+    imports: "impute::IterativeImputer",
+    rust: `let na = f64::NAN;
+let x = array![[0.,1.],[1.,3.],[2.,5.],[3.,na],[4.,9.]];
+let fit = IterativeImputer {
+    skip_complete: false, ..Default::default()
+}.fit(&x)?;
+let test = array![[na,13.], [5.,na]];
+println!("rounds: {}", fit.n_iter);
+println!("{:.2}", fit.transform(&test)?);`,
+    python: `import numpy as np
+from sklearn_rust import IterativeImputer
+
+x = [[0,1],[1,3],[2,5],[3,np.nan],[4,9]]
+fit = IterativeImputer(skip_complete=False).fit(x)
+test = [[np.nan,13], [5,np.nan]]
+print("rounds:", fit.n_iter_)
+print(fit.transform(test).round(2))`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",

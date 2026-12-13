@@ -201,6 +201,20 @@ pub fn lessons() -> Result<()> {
         error.as_f64().is_some_and(|e| e < 1e-12),
         "imputation disagrees with Rust: {error}"
     );
+    let error = browser.eval(
+        "
+        const {models} = await import('./models.js');
+        const {checks,posteriors} = await import('./uncertainty-data.js');
+        const model = models.find(m=>m.id==='bayesian-ridge');
+        return Math.max(...posteriors.flatMap(([,reference],i) => {
+            const {height}=model.build(i);
+            return checks.map((p,j)=>Math.abs(height(...p)-reference[j]));
+        }));",
+    )?;
+    ensure!(
+        error.as_f64().is_some_and(|e| e < 1e-12),
+        "Bayesian predictive uncertainty disagrees with Rust: {error}"
+    );
     for width in [1280, 390] {
         check_viewer(&mut browser, width)?;
         let probes=browser.eval("const a=el('offset'), read=()=>el('projectionResult').value;

@@ -56,6 +56,8 @@ for kernel ridge and kernel PCA, plus the graph distributions and an
 independent prediction for the label spreading lab at each slider setting.
 `examples/imputation_surface.rs` supplies the partial observations and five
 reference queries per setting of the KNN imputation lab.
+`examples/uncertainty_surface.rs` exports the Bayesian ridge posterior and
+five independent standard deviation checks per set of training pairs.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered
