@@ -209,18 +209,22 @@ impl Search<'_> {
     }
 }
 
-pub(super) fn build(
+pub(super) fn validate(
     x: &Matrix,
     y: Target<'_>,
     weights: &Vector,
     options: TreeOptions,
-    random: bool,
-) -> Result<Tree> {
+) -> Result<()> {
     let (n, p) = x.dim();
     check_features(x, p)?;
     let count = match y {
         Target::Classes(codes, _, _) => codes.len(),
-        Target::Numbers(values) => values.len(),
+        Target::Numbers(values) => {
+            if values.iter().any(|v| !v.is_finite()) {
+                return Err("tree targets must be finite");
+            }
+            values.len()
+        }
     };
     if count != n || weights.len() != n || weights.iter().any(|v| !v.is_finite() || *v < 0.) {
         return Err("expected one target and one finite nonnegative weight per row");
@@ -238,6 +242,30 @@ pub(super) fn build(
     {
         return Err("invalid tree depth, sample limits, feature count or impurity decrease");
     }
+    Ok(())
+}
+
+pub(super) fn build(
+    x: &Matrix,
+    y: Target<'_>,
+    weights: &Vector,
+    options: TreeOptions,
+    random: bool,
+) -> Result<Tree> {
+    validate(x, y, weights, options)?;
+    grow(x, y, weights, options, random)
+}
+
+// Ensembles validate the shared matrix once before spawning workers.
+pub(super) fn grow(
+    x: &Matrix,
+    y: Target<'_>,
+    weights: &Vector,
+    options: TreeOptions,
+    random: bool,
+) -> Result<Tree> {
+    let (n, p) = x.dim();
+    let mass = weights.sum();
     let mut search = Search {
         x,
         y,

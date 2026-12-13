@@ -1,7 +1,6 @@
 //! Split before standardization. Estimate accuracy only on unseen Iris flowers.
 use sklearn_rust::{
-    Axis, Fit, Predict, datasets::load_iris, ensemble::RandomForestClassifier,
-    preprocessing::StandardScaler,
+    Axis, datasets::load_iris, ensemble::RandomForestClassifier, preprocessing::StandardScaler,
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

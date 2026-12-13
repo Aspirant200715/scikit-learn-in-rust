@@ -5,6 +5,7 @@ use ndarray::ArrayView1;
 use rayon::prelude::*;
 use std::ops::Deref;
 
+pub(crate) mod forest;
 mod split;
 use split::Target;
 
@@ -238,6 +239,14 @@ impl FittedDecisionTreeRegressor {
     }
 }
 
+fn encode(y: &Labels) -> (Vec<usize>, Labels) {
+    let mut classes = y.to_vec();
+    classes.sort_unstable();
+    classes.dedup();
+    let codes = y.mapv(|v| classes.binary_search(&v).unwrap());
+    (classes, codes)
+}
+
 macro_rules! options {
     ($name:ident,$target:ty,$model:ty) => {
         impl $name {
@@ -289,10 +298,7 @@ macro_rules! classifier {
                 y: &Labels,
                 w: &Vector,
             ) -> Result<FittedDecisionTreeClassifier> {
-                let mut classes = y.to_vec();
-                classes.sort_unstable();
-                classes.dedup();
-                let codes = y.mapv(|v| classes.binary_search(&v).unwrap());
+                let (classes, codes) = encode(y);
                 let target = Target::Classes(&codes, classes.len(), self.criterion);
                 let tree = split::build(x, target, w, self.options, $random)?;
                 Ok(FittedDecisionTreeClassifier { tree, classes })
@@ -311,9 +317,6 @@ macro_rules! regressor {
                 y: &Vector,
                 w: &Vector,
             ) -> Result<FittedDecisionTreeRegressor> {
-                if y.iter().any(|v| !v.is_finite()) {
-                    return Err("tree targets must be finite");
-                }
                 split::build(x, Target::Numbers(y), w, self.options, $random)
                     .map(FittedDecisionTreeRegressor)
             }

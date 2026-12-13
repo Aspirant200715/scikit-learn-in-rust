@@ -1,5 +1,14 @@
-//! Stack heterogeneous estimators using out-of-fold predictions.
+//! Parallel tree ensembles and stacking with out-of-fold predictions.
+pub use crate::tree::{
+    ClassificationCriterion, MaxFeatures,
+    forest::{
+        ExtraTreesClassifier, ExtraTreesRegressor, FittedForestClassifier, FittedForestRegressor,
+        Forest, ForestOptions, OutOfBag, RandomForestClassifier, RandomForestRegressor,
+    },
+};
 use crate::{Array1, Axis, Labels, Matrix, Result, Vector, check, classes, folds, supervised};
+#[cfg(feature = "full")]
+pub use ferrolearn_tree as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_tree::*;
 
