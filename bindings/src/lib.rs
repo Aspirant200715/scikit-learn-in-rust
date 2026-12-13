@@ -9,6 +9,7 @@ use sklearn_rust::{
     preprocessing::StandardScaler,
 };
 
+mod active;
 mod baselines;
 mod bayesian;
 mod boosting;
@@ -265,6 +266,10 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
+    m.add_function(wrap_pyfunction!(active::pursuit, m)?)?;
+    m.add_function(wrap_pyfunction!(active::pursuit_cv, m)?)?;
+    m.add_class::<active::Angle>()?;
+    m.add_function(wrap_pyfunction!(active::angle_ic, m)?)?;
     m.add_class::<coordinate::Joint>()?;
     m.add_function(wrap_pyfunction!(coordinate::coordinate_path, m)?)?;
     m.add_class::<bayesian::Posterior>()?;

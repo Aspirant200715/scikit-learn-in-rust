@@ -259,13 +259,8 @@ struct Direction {
 }
 
 impl LarsOptions {
-    pub(super) fn path(
-        self,
-        x: Features<'_>,
-        y: &Vector,
-        lasso: bool,
-        alpha: f64,
-    ) -> Result<LarsPath> {
+    /// Trace a LAR (`lasso = false`) or Lasso path down to `alpha`.
+    pub fn path(self, x: Features<'_>, y: &Vector, lasso: bool, alpha: f64) -> Result<LarsPath> {
         let data = Design::new(x, y, self.fit_intercept, 0..0)?;
         let (mut alphas, mut knots) = (vec![], vec![]);
         self.walk(&data, lasso, alpha, |a, active, weights, r| {

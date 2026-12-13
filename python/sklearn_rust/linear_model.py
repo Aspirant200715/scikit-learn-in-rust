@@ -317,6 +317,201 @@ class MultiTaskLassoCV(MultiTaskElasticNetCV):
                          max_iter=max_iter, tol=tol, cv=cv, n_jobs=n_jobs)
 
 
+def _targets(y, *, single=False):
+    y = _array(y)
+    if y.ndim == 1:
+        return [y]
+    if y.ndim != 2 or not y.shape[1] or (single and y.shape[1] != 1):
+        raise ValueError("Expected a target vector" if single else "Expected a target vector or matrix")
+    return list(y.T)
+
+
+def _one(values):
+    return values[0] if len(values) == 1 else list(values)
+
+
+def _folds(cv):
+    return 5 if cv is None else _integer(cv, "cv", 2)
+
+
+class _Independent(_Regressor, _Estimator):
+    """Fit one support per target; each fit borrows the same native feature matrix."""
+    def _finish(self, x, models):
+        weights, offsets = zip(*(m.parameters() for m in models))
+        self.coef_ = np.asarray(_one(weights))
+        self.intercept_ = offsets[0] if len(models) == 1 else np.asarray(offsets)
+        return self._store(models, x)
+
+    def predict(self, X):
+        x = _features(X)
+        results = [m.predict(x) for m in self._fitted()]
+        return results[0] if len(results) == 1 else np.column_stack(results)
+
+
+def _budget(value):
+    return None if value is None else _integer(value, "n_nonzero_coefs", 1)
+
+
+class OrthogonalMatchingPursuit(_Independent):
+    """Greedy least squares with either a feature budget or a residual energy limit."""
+    _params = ("n_nonzero_coefs", "tol", "fit_intercept")
+
+    def __init__(self, *, n_nonzero_coefs=None, tol=None, fit_intercept=True):
+        self.n_nonzero_coefs, self.tol, self.fit_intercept = n_nonzero_coefs, tol, fit_intercept
+
+    def fit(self, X, y):
+        x = _features(X)
+        count = _budget(self.n_nonzero_coefs)
+        settings = (count, self.tol, self.fit_intercept)
+        fits = [_native.pursuit(x, col, settings, False) for col in _targets(y)]
+        self.n_nonzero_coefs_ = None if self.tol is not None else (count or max(1, x.shape[1] // 10))
+        self.n_iter_ = _one([f[1] for f in fits])
+        return self._finish(x, [f[0] for f in fits])
+
+
+def orthogonal_mp(X, y, *, n_nonzero_coefs=None, tol=None, return_path=False, return_n_iter=False):
+    """Solve without an intercept. Multi-target paths end at the last shared step."""
+    x = _features(X)
+    settings = (_budget(n_nonzero_coefs), tol, False)
+    fits = [_native.pursuit(x, col, settings, return_path) for col in _targets(y)]
+    steps = [f[1] for f in fits]
+    if return_path:
+        length = min(steps)
+        weights = np.stack([f[2][:, :length] for f in fits], axis=1)
+    else:
+        weights = np.asarray([f[0].parameters()[0] for f in fits]).T
+    weights = weights.squeeze()
+    return (weights, _one(steps)) if return_n_iter else weights
+
+
+class OrthogonalMatchingPursuitCV(_Linear):
+    """Choose the number of active features by contiguous K-fold validation."""
+    _params = ("fit_intercept", "max_iter", "cv")
+
+    def __init__(self, *, fit_intercept=True, max_iter=None, cv=None):
+        self.fit_intercept, self.max_iter, self.cv = fit_intercept, max_iter, cv
+
+    def fit(self, X, y):
+        x = _features(X)
+        limit = None if self.max_iter is None else _integer(self.max_iter, "max_iter", 0) or None
+        result = _native.pursuit_cv(x, _targets(y, single=True)[0], _folds(self.cv),
+                                    self.fit_intercept, limit)
+        model, self.n_iter_, self.n_nonzero_coefs_, self.mse_path_ = result
+        return self._linear(model, x)
+
+
+def lars_path(X, y, *, max_iter=500, alpha_min=0., method="lar", return_path=True,
+              return_n_iter=False, positive=False):
+    """Least-angle or Lasso knots for an uncentered design, including the zero solution."""
+    if method not in ("lar", "lasso"):
+        raise ValueError("method must be 'lar' or 'lasso'")
+    options = (False, _integer(max_iter, "max_iter", 1), positive)
+    model = _native.Angle(_features(X), _targets(y, single=True)[0], options,
+                          method == "lasso", alpha_min)
+    alphas, active = model.knots()
+    result = ((alphas, active, model.coefficients()) if return_path
+              else (alphas[-1:], active, model.parameters()[0]))
+    return result + (len(alphas) - 1,) if return_n_iter else result
+
+
+class _Angle(_Independent):
+    _lasso = False
+    positive = False
+    fit_path = True
+
+    def _knots(self, x, models):
+        alphas, active = zip(*(m.knots() for m in models))
+        self.n_iter_ = _one([len(a) - 1 for a in alphas])
+        if self.fit_path:
+            self.alphas_, self.active_ = _one(alphas), _one(active)
+        else:
+            self.alphas_ = _one([a[-1:] for a in alphas])
+            self.__dict__.pop("active_", None)
+        return self._finish(x, models)
+
+    @property
+    def coef_path_(self):
+        """Expand the sparse knots only on request."""
+        if not hasattr(self, "active_"):
+            raise AttributeError("Fit with fit_path=True to access coef_path_")
+        return _one([m.coefficients() for m in self._model])
+
+    def fit(self, X, y):
+        x = _features(X)
+        if self._lasso:
+            steps, alpha = _integer(self.max_iter, "max_iter", 1), self.alpha
+        else:
+            steps, alpha = _integer(self.n_nonzero_coefs, "n_nonzero_coefs", 1), 0.
+        settings = (self.fit_intercept, steps, self.positive)
+        models = [_native.Angle(x, col, settings, self._lasso, alpha) for col in _targets(y)]
+        return self._knots(x, models)
+
+
+class Lars(_Angle):
+    """Least-angle regression, with one path per target."""
+    _params = ("fit_intercept", "n_nonzero_coefs", "fit_path")
+
+    def __init__(self, *, fit_intercept=True, n_nonzero_coefs=500, fit_path=True):
+        self.fit_intercept, self.n_nonzero_coefs, self.fit_path = fit_intercept, n_nonzero_coefs, fit_path
+
+
+class LassoLars(_Angle):
+    """Trace the least-angle Lasso path to the requested penalty."""
+    _params = ("alpha", "fit_intercept", "max_iter", "fit_path", "positive")
+    _lasso = True
+
+    def __init__(self, alpha=1., *, fit_intercept=True, max_iter=500, fit_path=True, positive=False):
+        self.alpha, self.fit_intercept, self.max_iter = alpha, fit_intercept, max_iter
+        self.fit_path, self.positive = fit_path, positive
+
+
+class LarsCV(_Angle):
+    """Compare least-angle paths at the union of the validation knots."""
+    _params = ("fit_intercept", "max_iter", "max_n_alphas", "cv")
+
+    def __init__(self, *, fit_intercept=True, max_iter=500, max_n_alphas=1000, cv=None):
+        self.fit_intercept, self.max_iter = fit_intercept, max_iter
+        self.max_n_alphas, self.cv = max_n_alphas, cv
+
+    def fit(self, X, y):
+        x = _features(X)
+        settings = (self.fit_intercept, _integer(self.max_iter, "max_iter", 1), self.positive)
+        result = _native.Angle.select(x, _targets(y, single=True)[0], settings, self._lasso,
+                                      _folds(self.cv), _integer(self.max_n_alphas, "max_n_alphas", 1))
+        model, self.alpha_, self.cv_alphas_, self.mse_path_ = result
+        return self._knots(x, [model])
+
+
+class LassoLarsCV(LarsCV):
+    """Choose an L1 penalty using the fold-wise least-angle paths."""
+    _params = LarsCV._params + ("positive",)
+    _lasso = True
+
+    def __init__(self, *, fit_intercept=True, max_iter=500, max_n_alphas=1000, cv=None, positive=False):
+        super().__init__(fit_intercept=fit_intercept, max_iter=max_iter, max_n_alphas=max_n_alphas, cv=cv)
+        self.positive = positive
+
+
+class LassoLarsIC(_Linear):
+    """Select a Lasso knot by the Akaike or Bayesian information criterion."""
+    _params = ("criterion", "fit_intercept", "max_iter", "positive", "noise_variance")
+
+    def __init__(self, criterion="aic", *, fit_intercept=True, max_iter=500,
+                 positive=False, noise_variance=None):
+        self.criterion, self.fit_intercept, self.max_iter = criterion, fit_intercept, max_iter
+        self.positive, self.noise_variance = positive, noise_variance
+
+    def fit(self, X, y):
+        if self.criterion not in ("aic", "bic"):
+            raise ValueError("criterion must be 'aic' or 'bic'")
+        x = _features(X)
+        settings = (self.fit_intercept, _integer(self.max_iter, "max_iter", 1), self.positive)
+        result = _native.angle_ic(x, _targets(y, single=True)[0], settings,
+                                  self.criterion == "bic", self.noise_variance)
+        model, self.alpha_, self.alphas_, self.criterion_, self.noise_variance_, self.n_iter_ = result
+        return self._linear(model, x)
+
+
 class LogisticRegression(_Classifier, _Estimator):
     """Binary logistic or multinomial softmax regression with an L2 penalty.
 

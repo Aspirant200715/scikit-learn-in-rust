@@ -30,9 +30,10 @@ from .kernel_approximation import (
 )
 from .kernel_ridge import KernelRidge
 from .linear_model import (
-    ARDRegression, BayesianRidge, ElasticNet, ElasticNetCV, GammaRegressor, Lasso, LassoCV,
-    LinearRegression, LogisticRegression, MultiTaskElasticNet, MultiTaskElasticNetCV,
-    MultiTaskLasso, MultiTaskLassoCV, PoissonRegressor, Ridge, TweedieRegressor,
+    ARDRegression, BayesianRidge, ElasticNet, ElasticNetCV, GammaRegressor, Lars, LarsCV,
+    Lasso, LassoCV, LassoLars, LassoLarsCV, LassoLarsIC, LinearRegression, LogisticRegression,
+    MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskLasso, MultiTaskLassoCV,
+    OrthogonalMatchingPursuit, OrthogonalMatchingPursuitCV, PoissonRegressor, Ridge, TweedieRegressor,
 )
 from .manifold import ClassicalMDS, Isomap, LocallyLinearEmbedding, MDS, SpectralEmbedding, TSNE
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
@@ -65,6 +66,8 @@ __all__ = [
     "ARDRegression", "BayesianRidge", "ElasticNet", "Lasso", "LogisticRegression",
     "ElasticNetCV", "LassoCV", "MultiTaskElasticNet", "MultiTaskElasticNetCV",
     "MultiTaskLasso", "MultiTaskLassoCV",
+    "Lars", "LarsCV", "LassoLars", "LassoLarsCV", "LassoLarsIC",
+    "OrthogonalMatchingPursuit", "OrthogonalMatchingPursuitCV",
     "GammaRegressor", "PoissonRegressor", "TweedieRegressor",
     "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
     "RandomForestClassifier", "RandomForestRegressor", "ExtraTreesClassifier", "ExtraTreesRegressor",
