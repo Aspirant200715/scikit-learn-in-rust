@@ -278,6 +278,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<baselines::Constant>()?;
     m.add_class::<transforms::Scaler>()?;
     m.add_class::<transforms::Impute>()?;
+    m.add_class::<transforms::Chain>()?;
     m.add_class::<transforms::NeighborFill>()?;
     m.add_class::<transforms::Indicator>()?;
     m.add_function(wrap_pyfunction!(metrics::nan_distances, m)?)?;

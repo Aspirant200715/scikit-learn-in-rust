@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import impute
+from sklearn.experimental import enable_iterative_imputer  # noqa: F401
 from sklearn.metrics.pairwise import nan_euclidean_distances
 
 import sklearn_rust as rust
@@ -57,3 +58,38 @@ def test_indicator_schema(features, strict):
             ours.transform(q)
     else:
         assert_array_equal(ours.transform(q), ref.transform(q), strict=True)
+
+
+@pytest.mark.parametrize("order", ["ascending", "descending", "roman", "arabic", "random"])
+@pytest.mark.parametrize("subset", [None, 3])
+def test_iterative_training_predictor_sequence_and_held_out_rows(order, subset):
+    train, query = masked_rows()
+    train, query = train[:, 1:], query[:, 1:]
+    opts = dict(max_iter=4, imputation_order=order, n_nearest_features=subset,
+                random_state=68, initial_strategy="median", min_value=-.65, max_value=.75)
+    ours = rust.IterativeImputer(**opts)
+    ref = impute.IterativeImputer(**opts)
+    filled = ours.fit_transform(train)
+    expected = ref.fit_transform(train)
+    assert ours.n_iter_ == ref.n_iter_
+    for step, target in zip(ours.imputation_sequence_, ref.imputation_sequence_, strict=True):
+        assert step.feat_idx == target.feat_idx
+        assert_array_equal(step.neighbor_feat_idx, target.neighbor_feat_idx)
+        assert_allclose(step.estimator.coef_, target.estimator.coef_, atol=2e-8)
+    assert_allclose(filled, expected, atol=1e-8)
+    assert_allclose(ours.transform(train), filled, atol=1e-10)
+    assert_allclose(ours.transform(query), ref.transform(query), atol=1e-8)
+
+
+@pytest.mark.parametrize("skip", [False, True])
+@pytest.mark.parametrize("keep", [False, True])
+@pytest.mark.parametrize("rounds", [0, 8])
+def test_iterative_newly_missing_features_and_fixed_indicators(skip, keep, rounds):
+    x = np.array([[1., 3., np.nan], [2., 5., np.nan], [3., np.nan, np.nan], [4., 9., np.nan]])
+    q = [[np.nan, 17., 40.], [5., np.nan, np.nan]]
+    opts = dict(keep_empty_features=keep, skip_complete=skip, add_indicator=True, max_iter=rounds)
+    ours = rust.IterativeImputer(**opts).fit(x)
+    ref = impute.IterativeImputer(**opts).fit(x)
+    assert ours.n_iter_ == ref.n_iter_
+    assert_array_equal(ours.indicator_.features_, ref.indicator_.features_)
+    assert_allclose(ours.transform(q), ref.transform(q), atol=1e-8)

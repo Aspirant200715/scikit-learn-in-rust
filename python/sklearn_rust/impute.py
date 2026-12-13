@@ -1,8 +1,11 @@
 """Rust imputers for dense numeric inputs where NaN denotes a missing value."""
+from collections import namedtuple
+
 import numpy as np
 
 from . import _native
 from ._base import _array, _integer, _Transformer
+from .linear_model import LinearRegression
 
 
 class MissingIndicator(_Transformer):
@@ -54,3 +57,55 @@ class KNNImputer(_Transformer):
         model = _native.NeighborFill(x, k, self.weights, self.keep_empty_features, self.add_indicator)
         self.indicator_ = MissingIndicator(error_on_new=False).fit(x) if self.add_indicator else None
         return self._store(model, x)
+
+
+_Step = namedtuple("_Step", "feat_idx neighbor_feat_idx estimator")
+
+
+class IterativeImputer(_Transformer):
+    """Chained Bayesian ridge means with a reproducible order and predictor sampling."""
+    _params = ("max_iter", "tol", "n_nearest_features", "initial_strategy", "imputation_order",
+               "skip_complete", "min_value", "max_value", "random_state", "add_indicator",
+               "keep_empty_features")
+
+    def __init__(self, *, max_iter=10, tol=1e-3, n_nearest_features=None, initial_strategy="mean",
+                 imputation_order="ascending", skip_complete=False, min_value=-np.inf,
+                 max_value=np.inf, random_state=0, add_indicator=False, keep_empty_features=False):
+        self.max_iter, self.tol = max_iter, tol
+        self.n_nearest_features, self.initial_strategy = n_nearest_features, initial_strategy
+        self.imputation_order, self.skip_complete = imputation_order, skip_complete
+        self.min_value, self.max_value = min_value, max_value
+        self.random_state = random_state
+        self.add_indicator, self.keep_empty_features = add_indicator, keep_empty_features
+
+    def fit_transform(self, X, y=None):
+        x = _array(X)
+        k = self.n_nearest_features
+        if k is not None:
+            k = _integer(k, "n_nearest_features", 1)
+        seed = _integer(self.random_state, "random_state", 0)
+        settings = (_integer(self.max_iter, "max_iter", 0), self.tol, k, seed)
+        flags = (self.skip_complete, self.keep_empty_features, self.add_indicator)
+        model, z = _native.Chain.fit(x, self.initial_strategy, self.imputation_order,
+                                     settings, (self.min_value, self.max_value), flags)
+        self.n_iter_, self.converged_, count, stats = model.diagnostics()
+        self.n_features_with_missing_ = count // max(self.n_iter_, 1)
+        self.initial_statistics_ = np.asarray(stats)
+        self.indicator_ = MissingIndicator(error_on_new=False).fit(x) if self.add_indicator else None
+        self._store(model, x)
+        return z
+
+    def fit(self, X, y=None):
+        self.fit_transform(X)
+        return self
+
+    @property
+    def imputation_sequence_(self):
+        """Expose the linear mean predictors without retaining intermediate covariances."""
+        if not hasattr(self, "_model"):
+            raise AttributeError("Call fit before inspecting the sequence")
+        steps = []
+        for target, ids, model in self._model.steps():
+            predictor = LinearRegression()._linear(model, np.empty((0, len(ids))))
+            steps.append(_Step(target, np.asarray(ids, dtype=np.intp), predictor))
+        return steps

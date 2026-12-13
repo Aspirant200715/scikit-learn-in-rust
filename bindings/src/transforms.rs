@@ -4,21 +4,26 @@ use pyo3::prelude::*;
 use sklearn_rust::{
     feature_selection::{VarianceMask, VarianceThreshold},
     impute::{
-        Imputation, KNNImputer, MissingIndicator, NeighborImputation, SimpleImputer, Strategy,
+        ChainedImputation, Imputation, ImputationOrder, IterativeImputer, KNNImputer,
+        MissingIndicator, NeighborImputation, SimpleImputer, Strategy,
     },
 };
+
+fn strategy(name: &str) -> PyResult<Strategy> {
+    match name {
+        "mean" => Ok(Strategy::Mean),
+        "median" => Ok(Strategy::Median),
+        _ => Err(invalid("expected 'mean' or 'median'")),
+    }
+}
 
 #[pyclass]
 pub struct Impute(Imputation);
 #[pymethods]
 impl Impute {
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, strategy: &str, keep_empty_features: bool) -> PyResult<Self> {
-        let strategy = match strategy {
-            "mean" => Strategy::Mean,
-            "median" => Strategy::Median,
-            _ => return Err(invalid("expected 'mean' or 'median'")),
-        };
+    fn new(py: Python<'_>, x: X<'_>, name: &str, keep_empty_features: bool) -> PyResult<Self> {
+        let strategy = strategy(name)?;
         let x = x.as_array().to_owned();
         py.detach(|| {
             SimpleImputer {
@@ -32,6 +37,79 @@ impl Impute {
     }
     fn statistics(&self) -> Vec<f64> {
         self.0.statistics().to_vec()
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.transform(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
+#[pyclass]
+pub struct Chain(ChainedImputation);
+
+#[pymethods]
+impl Chain {
+    #[staticmethod]
+    fn fit<'py>(
+        py: Python<'py>,
+        x: X<'_>,
+        initial: &str,
+        order: &str,
+        settings: (usize, f64, Option<usize>, u32),
+        bounds: (f64, f64),
+        flags: (bool, bool, bool),
+    ) -> PyResult<(Self, Bound<'py, PyArray2<f64>>)> {
+        let (max_iter, tol, n_nearest_features, seed) = settings;
+        let (min_value, max_value) = bounds;
+        let (skip_complete, keep_empty_features, add_indicator) = flags;
+        let order = match order {
+            "ascending" => ImputationOrder::Ascending,
+            "descending" => ImputationOrder::Descending,
+            "roman" => ImputationOrder::LeftToRight,
+            "arabic" => ImputationOrder::RightToLeft,
+            "random" => ImputationOrder::Random,
+            _ => return Err(invalid("unknown imputation order")),
+        };
+        let cfg = IterativeImputer {
+            initial_strategy: strategy(initial)?,
+            max_iter,
+            tol,
+            n_nearest_features,
+            seed,
+            min_value,
+            max_value,
+            skip_complete,
+            keep_empty_features,
+            add_indicator,
+            order,
+        };
+        let x = x.as_array().to_owned();
+        let (model, filled) = py.detach(|| cfg.fit_transform(&x)).map_err(invalid)?;
+        Ok((Self(model), filled.into_pyarray(py)))
+    }
+    fn diagnostics(&self) -> (usize, bool, usize, Vec<f64>) {
+        (
+            self.0.n_iter,
+            self.0.converged,
+            self.0.sequence().len(),
+            self.0.initial_statistics().to_vec(),
+        )
+    }
+    fn steps(&self) -> Vec<(usize, Vec<usize>, super::Linear)> {
+        self.0
+            .sequence()
+            .iter()
+            .map(|s| {
+                (
+                    s.feature,
+                    s.predictors.clone(),
+                    super::Linear(s.model.clone()),
+                )
+            })
+            .collect()
     }
     fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let x = x.as_array().to_owned();

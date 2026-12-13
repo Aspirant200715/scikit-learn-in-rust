@@ -19,7 +19,7 @@ from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectoriz
 from .feature_selection import (
     GenericUnivariateSelect, SelectFdr, SelectFpr, SelectFwe, SelectKBest, SelectPercentile,
 )
-from .impute import KNNImputer, MissingIndicator, SimpleImputer
+from .impute import IterativeImputer, KNNImputer, MissingIndicator, SimpleImputer
 from .kernel_approximation import (
     AdditiveChi2Sampler, KernelCenterer, Nystroem, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
 )
@@ -39,7 +39,7 @@ __all__ = [
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
     "Binarizer", "Normalizer",
-    "KNNImputer", "MissingIndicator", "SimpleImputer", "VarianceThreshold",
+    "IterativeImputer", "KNNImputer", "MissingIndicator", "SimpleImputer", "VarianceThreshold",
     "GenericUnivariateSelect", "SelectFdr", "SelectFpr", "SelectFwe", "SelectKBest", "SelectPercentile",
     "DummyClassifier", "DummyRegressor",
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
