@@ -747,6 +747,165 @@ x = [[0,1], [1,1], [2,1], [10,0], [10,1], [10,2]]
 fit = AffinityPropagation(preference=-9, random_state=3).fit(x)
 print("Rows:", fit.cluster_centers_indices_)
 print("Steps:", fit.n_iter_)`
+  },
+  {
+    title: "Can you change the number of groups without fitting again?",
+    text: "Ward joins the pair that adds the least squared error. Here the first two merge heights are 2 and 3. A cut at exactly 3 admits only the first merge: 7 and 10 remain separate. A count cut at two groups admits both.",
+    try: "Set the distance to 3.01. Inspect the last merge height. Half its square is the extra error from replacing two means with one.",
+    imports: "cluster::{AgglomerativeClustering, TreeCut}",
+    rust: `let x = array![[0.], [2.], [7.], [10.]];
+let fit = AgglomerativeClustering::new(2).fit(&x)?;
+let cut = fit.tree.cut(TreeCut::Distance(3.))?;
+println!("Heights: {}", fit.tree.distances());
+println!("Two groups: {}", fit.labels);
+println!("Below 3: {cut}");`,
+    python: `from sklearn_rust import AgglomerativeClustering
+
+fit = AgglomerativeClustering(2, compute_distances=True)
+fit.fit([[0], [2], [7], [10]])
+print("Heights:", fit.distances_)
+print("Two groups:", fit.labels_)
+print("Below 3:", fit.cut(distance_threshold=3))`
+  },
+  {
+    title: "Which sensors can share a column?",
+    text: "Treat each sensor’s history as one observation. Sensors 1 and 3 move together, as do 2 and 4. The fitted groups reduce four readings to two means. The inverse repeats each mean in its original positions, giving 3, 12, 3, 12.",
+    try: "Change the first new reading from 0 to 6. Which two reconstructed columns change? Compare the result with fitting three groups.",
+    imports: "cluster::FeatureAgglomeration",
+    rust: `let x = array![[0.,20.,1.,21.], [1.,22.,0.,23.],
+               [0.,18.,1.,19.]];
+let fit = FeatureAgglomeration::new(2).fit(&x)?;
+let z = fit.transform(&array![[0.,11.,6.,13.]])?;
+println!("Means: {z}");
+println!("Restored: {}", fit.inverse_transform(&z)?);`,
+    python: `from sklearn_rust import FeatureAgglomeration
+
+x = [[0,20,1,21], [1,22,0,23], [0,18,1,19]]
+fit = FeatureAgglomeration(2).fit(x)
+z = fit.transform([[0,11,6,13]])
+print("Means:", z)
+print("Restored:", fit.inverse_transform(z))`
+  },
+  {
+    title: "How many readings must you keep?",
+    text: "BIRCH stores a count, a mean and a measure of spread for each small group. With radius limit 1, the pairs (0, 2), (8, 10) and (20, 22) fit exactly. The final Ward step sees just three centers. It groups 1 with 9 and leaves 21 separate.",
+    try: "Lower the limit to 0.99. Look at the sizes before running Ward. Does the final partition change when the number of summaries doubles?",
+    imports: "cluster::Birch",
+    rust: `let cfg = Birch { n_clusters: None, ..Birch::new(1.) };
+let mut fit = cfg.partial_fit(&array![[0.],[8.],[20.]])?;
+fit.partial_fit(&array![[2.],[10.],[22.]])?;
+println!("Sizes: {}", fit.subcluster_sizes());
+fit.finalize(Some(2))?;
+println!("Groups: {}", fit.subcluster_labels());`,
+    python: `from sklearn_rust import Birch
+
+fit = Birch(threshold=1, n_clusters=None)
+fit.partial_fit([[0], [8], [20]])
+fit.partial_fit([[2], [10], [22]])
+print("Sizes:", fit.subcluster_sizes_)
+fit.set_params(n_clusters=2).partial_fit()
+print("Groups:", fit.subcluster_labels_)`
+  },
+  {
+    title: "How can one ordering reveal two neighborhoods?",
+    text: "The rows alternate between two streets. OPTICS visits 0, 1 and 2 before jumping to 10. An infinite reachability value starts each disconnected stretch. Xi reports inclusive spans in visit order; a fixed-radius cut returns labels in input order. The isolated 50 gets −1.",
+    try: "Try cutting at 0.99 and then at 1. A point counts itself toward the two neighbors needed for a core point.",
+    imports: "cluster::OPTICS",
+    rust: `let x = array![[0.],[10.],[1.],[11.],[2.],[12.],[50.]];
+let graph = OPTICS { max_eps: 2.,
+    ..OPTICS::new(2) }.graph(&x)?;
+println!("Visit IDs: {}", graph.ordering());
+println!("Spans: {:?}", graph.xi(0.05, None, true)?.hierarchy);
+println!("Groups: {}", graph.dbscan(1.)?);`,
+    python: `from sklearn_rust import OPTICS
+
+x = [[0], [10], [1], [11], [2], [12], [50]]
+fit = OPTICS(min_samples=2, max_eps=2).fit(x)
+print("Visit IDs:", fit.ordering_)
+print("Spans:", fit.cluster_hierarchy_)
+print("Groups:", fit.dbscan_clustering(1))`
+  },
+  {
+    title: "Does every member belong equally?",
+    text: "HDBSCAN follows groups as the density requirement rises. In the first group, 0 and 1 stay together down to distance 1. The point at 3 leaves at distance 2, so its relative strength is ½. The distant 47 leaves before either group forms.",
+    try: "Compare tree cuts at 2 and 2.1. This version of DBSCAN uses a strict distance cut and leaves out border points.",
+    imports: "cluster::HDBSCAN",
+    rust: `let x = array![[0.],[1.],[3.],[13.],[15.],[16.],[47.]];
+let fit = HDBSCAN::new(2).fit(&x)?;
+println!("Groups: {}", fit.labels);
+println!("Strengths: {}", fit.probabilities);
+println!("Cut: {}", fit.dbscan_clustering(2., 2)?);`,
+    python: `from sklearn_rust import HDBSCAN
+
+x = [[0], [1], [3], [13], [15], [16], [47]]
+fit = HDBSCAN(min_cluster_size=2).fit(x)
+print("Groups:", fit.labels_)
+print("Strengths:", fit.probabilities_)
+print("Cut:", fit.dbscan_clustering(2, min_cluster_size=2))`
+  },
+  {
+    title: "Can links tell you where a point belongs?",
+    text: "Four stops form a path. A 1 marks a direct link and a 0 means no link. The first graph coordinate is constant, so spectral embedding drops it. The next coordinate orders the stops along the path, possibly in reverse. Its Laplacian eigenvalue is 0.5.",
+    try: "Connect the two ends by setting the top-right and bottom-left entries to 1. Why is a circle harder to represent in a single coordinate?",
+    imports: "manifold::{SpectralEmbedding, SpectralAffinity}, metrics::pairwise::Kernel",
+    rust: `let links = array![[0.,1.,0.,0.], [1.,0.,1.,0.],
+                   [0.,1.,0.,1.], [0.,0.,1.,0.]];
+let cfg = SpectralEmbedding {
+    affinity: SpectralAffinity::Kernel(Kernel::Precomputed),
+    ..SpectralEmbedding::new(1)
+};
+let fit = cfg.fit(&links)?;
+println!("Map: {}", fit.embedding);
+println!("Eigenvalue: {}", fit.eigenvalues);`,
+    python: `from sklearn_rust import SpectralEmbedding
+
+links = [[0,1,0,0], [1,0,1,0], [0,1,0,1], [0,0,1,0]]
+fit = SpectralEmbedding(1, affinity="precomputed").fit(links)
+print("Map:", fit.embedding_)
+print("Eigenvalue:", fit.eigenvalues_)`
+  },
+  {
+    title: "What if two groups have the same center?",
+    text: "Build two concentric rings, each with 20 points. The five nearest rows, including the point itself, stay on the same ring. The graph has two connected components. A pivoted QR factorization finds representative directions and separates the rings.",
+    try: "Increase the neighbor count to 15. Compare the number of inner and outer points that keep the first point’s label.",
+    imports: "Matrix, cluster::{AssignLabels, SpectralAffinity, SpectralClustering}",
+    rust: `let x = Matrix::from_shape_fn((40, 2), |(i,j)| {
+    let t = std::f64::consts::TAU * (i%20) as f64 / 20.;
+    let r = if i < 20 { 0.3 } else { 1. };
+    r * if j == 0 { t.cos() } else { t.sin() }
+});
+let cfg = SpectralClustering {
+    affinity: SpectralAffinity::NearestNeighbors(5),
+    assign_labels: AssignLabels::ClusterQr,
+    ..SpectralClustering::new(2)
+};
+println!("Rings: {}", cfg.fit_predict(&x)?);`,
+    python: `import numpy as np
+from sklearn_rust import SpectralClustering
+
+t = np.arange(20) * (2*np.pi/20)
+circle = np.column_stack([np.cos(t), np.sin(t)])
+x = np.vstack([.3*circle, circle])
+cfg = SpectralClustering(2, affinity="nearest_neighbors",
+                          n_neighbors=5, assign_labels="cluster_qr")
+print("Rings:", cfg.fit_predict(x))`
+  },
+  {
+    title: "Which readers and topics go together?",
+    text: "Each row is a reader. Each column counts visits to a topic. The first two readers favor topics 1 and 3. Co-clustering gives those readers and those topics the same label by grouping both sides of one graph.",
+    try: "Swap columns 1 and 2. Check which assignments move. For separate numbers of reader and topic groups, try SpectralBiclustering.",
+    imports: "cluster::SpectralCoclustering",
+    rust: `let visits = array![[9.,1.,8.,1.], [8.,1.,9.,1.],
+                    [1.,8.,1.,9.], [1.,9.,1.,8.]];
+let fit = SpectralCoclustering(2).fit(&visits)?;
+println!("Readers: {}", fit.row_labels);
+println!("Topics: {}", fit.column_labels);`,
+    python: `from sklearn_rust import SpectralCoclustering
+
+visits = [[9,1,8,1], [8,1,9,1], [1,8,1,9], [1,9,1,8]]
+fit = SpectralCoclustering(2).fit(visits)
+print("Readers:", fit.row_labels_)
+print("Topics:", fit.column_labels_)`
   }
 ];
 

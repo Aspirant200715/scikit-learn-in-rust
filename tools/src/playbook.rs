@@ -237,9 +237,11 @@ pub fn lessons() -> Result<()> {
     );
     let error=browser.eval("
         const {models}=await import('./models.js');
-        const {clusterChecks,lloyd,stream,divisions,modes,exemplars}=await import('./cluster-data.js');
+        const {clusterChecks,lloyd,stream,divisions,modes,exemplars,wardCuts,birchTrees,
+               prefixes,strengths,partitions}=await import('./cluster-data.js');
         const specs=[['kmeans',lloyd],['mini-batch',stream],['bisecting',divisions],
-                     ['mean-shift',modes],['affinity',exemplars]];
+                     ['mean-shift',modes],['affinity',exemplars],['ward',wardCuts],
+                     ['birch',birchTrees],['optics',prefixes],['hdbscan',strengths],['spectral',partitions]];
         let max=0;
         for(const [id,fits] of specs) {
             const model=models.find(m=>m.id===id);

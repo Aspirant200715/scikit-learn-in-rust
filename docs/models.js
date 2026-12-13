@@ -4,7 +4,8 @@ import {sensors,probes} from "./imputation-data.js";
 import {checks,locations,posteriors} from "./uncertainty-data.js";
 import {rateChecks,rates} from "./rate-data.js";
 import {sketches} from "./projection-data.js";
-import {sites,lloyd,stream,divisions,modes,exemplars} from "./cluster-data.js";
+import {sites,lloyd,stream,divisions,modes,exemplars,wardCuts,birchTrees,visitOrder,
+        coreRadius,prefixes,arcSamples,strengths,orbit,partitions} from "./cluster-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -115,6 +116,63 @@ function affinity(preference) {
     height:(x,z)=>Math.max(0,1+sq(x,z,centers[probe(x,z)])/preference),
     probe, dots:centers, pitch:.53, pins:ends(centers,i=>`ROW ${ids[i]+1}`),
     readout:`${centers.length} exemplars out of ${sites.length} rows · ${steps} message updates`
+  };
+}
+
+function ward(k) {
+  const [groups,loss]=wardCuts[k-1];
+  const probe=(x,z)=>Math.min(...groups.map(g=>sq(x,z,g)*g[2]/(g[2]+1)));
+  const centers=groups.map(([x,z])=>[x,z]);
+  return {
+    height:(x,z)=>1/(1+30*probe(x,z)), probe, dots:sites, pitch:.54,
+    pins:ends(centers,i=>`${groups[i][2]} IN GROUP`),
+    readout:`${sites.length-k} merges · within-group squared error ${loss.toFixed(3)}`
+  };
+}
+
+function birch(radius) {
+  const [centers,sizes,radii]=birchTrees[Math.round(radius*50)-1];
+  const n=sizes.reduce((a,b)=>a+b,0);
+  const probe=(x,z)=>centers.reduce((sum,c,i)=>{
+    const variance=.004+radii[i]**2/2;
+    return sum+sizes[i]*Math.exp(-sq(x,z,c)/(2*variance))/variance;
+  },0)/(2*Math.PI*n);
+  return {
+    height:(x,z)=>probe(x,z)/5, probe, dots:centers, pitch:.46,
+    pins:ends(centers,i=>`${sizes[i]} ROWS`),
+    readout:`${n} readings → ${centers.length} summaries · largest radius ${Math.max(...radii).toFixed(3)}`
+  };
+}
+
+function optics(count) {
+  const active=visitOrder.slice(0,count);
+  const probe=(x,z)=>Math.min(...active.map(i=>Math.max(coreRadius[i],Math.sqrt(sq(x,z,sites[i])))));
+  const last=active.at(-1);
+  return {
+    height:(x,z)=>1/(1+21*probe(x,z)**2), probe, dots:active.map(i=>sites[i]), pitch:.55,
+    pins:[[...sites[last],`STEP ${count}`]],
+    readout:`${count} of ${prefixes.length} rows visited · newest core radius ${coreRadius[last].toFixed(3)}`
+  };
+}
+
+function hdbscan(k) {
+  const [centers,noise,weights]=strengths[k-2];
+  const probe=(x,z)=>arcSamples.reduce((h,p,i)=>Math.max(h,weights[i]*Math.exp(-sq(x,z,p)/.009)),0);
+  return {
+    height:probe, probe, dots:arcSamples.filter((_,i)=>weights[i]>0), pitch:.7,
+    pins:centers.length?ends(centers,i=>`MEDOID ${i+1}`):[],
+    readout:`${centers.length} stable groups · ${noise} of ${arcSamples.length} observations marked as noise`
+  };
+}
+
+function spectral(k) {
+  const [ids,gap]=partitions[(k-5)/2];
+  const probe=(x,z)=>ids.reduce((s,i)=>s+Math.exp(-sq(x,z,orbit[i])/.006),0);
+  const outer=ids.filter(i=>i<60).length;
+  return {
+    height:(x,z)=>1-Math.exp(-.5*probe(x,z)), probe, dots:orbit, pitch:.67,
+    pins:[[...orbit[0],"ANCHOR"],[...orbit[74],"INNER RING"]],
+    readout:`Anchor group: ${outer}/60 outer · ${ids.length-outer}/28 inner · second eigenvalue ${gap.toFixed(3)}`
   };
 }
 
@@ -517,5 +575,35 @@ export const models = [
     title:"Which rows get to represent the rest?",
     text:"Each mint dot is a training row elected as an exemplar. Height shows the local gain from using the nearest exemplar over representing yourself: 1 − d² / |preference|, clipped at zero. Raise the preference toward zero to make self-representation cheaper.",
     label:"Preference", range:[-.8,-.02,.02,-.06]
+  },
+  {
+    id:"ward", name:"Ward linkage", build:ward,
+    title:"Which merge costs the least?",
+    text:"Rust builds one tree for 15 observations. Cut it at different group counts. Each peak marks a group mean. The surface is high where adding a point would cost little squared error: the smallest increase is n d² / (n + 1), for group size n and distance d to its mean.",
+    label:"Groups", range:[1,wardCuts.length,1,3]
+  },
+  {
+    id:"birch", name:"BIRCH", build:birch,
+    title:"How much of a stream fits in a tree?",
+    text:"Each dot summarizes sensor readings. The tree absorbs a row only if the resulting RMS radius fits the limit. To show where the readings were concentrated, each summary contributes a Gaussian hill weighted by its row count and widened by its radius. Raise the limit and look for lost detail.",
+    label:"Radius limit", range:[.02,.3,.02,.08]
+  },
+  {
+    id:"optics", name:"OPTICS", build:optics,
+    title:"How does a dense neighborhood spread?",
+    text:"Step through the reachability order. Each visited row offers a route to a location at the larger of its core radius and the distance there. A high surface means a cheap route from any visited row. Flat tops appear because the fourth neighbor sets a minimum cost.",
+    label:"Rows visited", range:[1,prefixes.length,1,11]
+  },
+  {
+    id:"hdbscan", name:"HDBSCAN", build:hdbscan,
+    title:"Which points belong most strongly?",
+    text:"Two crescents sit among stray observations. Raise the neighbor count used to measure density. Each assigned point contributes a small hill as tall as its membership strength. The tallest local hill sets the height. Noise contributes nothing. Callouts mark representative observations.",
+    label:"Core neighbors", range:[2,strengths.length+1,1,4]
+  },
+  {
+    id:"spectral", name:"Spectral clustering", build:spectral,
+    title:"Can a cluster wrap around another?",
+    text:"The two rings have the same center. Rust links each row to its nearest neighbors, embeds the graph and uses pivoted QR to divide it. Height shows the smoothed concentration of rows grouped with the anchor. Add neighbors until connections cross the gap between rings.",
+    label:"Neighbors", range:[5,35,2,9]
   }
 ];

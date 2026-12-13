@@ -1,6 +1,8 @@
 //! Train the clustering gallery in Rust and emit small, inspectable models.
 //! Each slider position also carries predictions for five independent probes.
 use serde_json::json;
+#[path = "cluster_surfaces/hierarchy.rs"]
+mod hierarchy;
 use sklearn_rust::{
     Matrix, Result, array,
     cluster::{
@@ -167,5 +169,5 @@ fn main() -> Result<()> {
         );
     }
     println!("];");
-    Ok(())
+    hierarchy::render(&x, &points(&probes))
 }
