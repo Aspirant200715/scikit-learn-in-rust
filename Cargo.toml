@@ -1,0 +1,18 @@
+[package]
+name = "scikit-learn-in-rust"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Scikit-learn algorithms in Rust: parallel training, streaming statistics and machine learning for tabular data"
+repository = "https://github.com/dmoliveira/scikit-learn-in-rust"
+homepage = "https://dmoliveira.github.io/scikit-learn-in-rust/"
+keywords = ["scikit-learn", "machine-learning", "data-science", "regression", "clustering"]
+categories = ["science", "algorithms"]
+
+[lib]
+name = "sklearn_rust"
+
+[dependencies]
+ndarray = { version = "0.17", features = ["rayon"] }
+nalgebra = { version = "0.35", default-features = false, features = ["std"] }
+rayon = "1.11"

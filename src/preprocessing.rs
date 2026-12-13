@@ -1,0 +1,96 @@
+//! Population standardization with parallel batch reduction.
+use crate::{Axis, Matrix, Result, Vector, check};
+use rayon::prelude::*;
+
+#[derive(Clone, Debug)]
+pub struct StandardScaler {
+    count: usize,
+    mean: Vector,
+    m2: Vector,
+}
+
+impl StandardScaler {
+    pub fn fit(x: &Matrix) -> Result<Self> {
+        check(x, x.ncols())?;
+        let rows = (65536 / x.ncols()).max(1);
+        let parts: Vec<_> = x
+            .axis_chunks_iter(Axis(0), rows)
+            .into_par_iter()
+            .map(|chunk| {
+                let mean = chunk.mean_axis(Axis(0)).unwrap();
+                let mut m2 = Vector::zeros(chunk.ncols());
+                for row in chunk.rows() {
+                    ndarray::Zip::from(&mut m2)
+                        .and(row)
+                        .and(&mean)
+                        .for_each(|sum, &v, &m| *sum += (v - m).powi(2));
+                }
+                Self {
+                    count: chunk.nrows(),
+                    mean,
+                    m2,
+                }
+            })
+            .collect();
+        let mut parts = parts.into_iter();
+        let mut stats = parts.next().unwrap();
+        for part in parts {
+            stats.merge(&part)?;
+        }
+        Ok(stats)
+    }
+
+    pub fn merge(&mut self, other: &Self) -> Result<()> {
+        if self.mean.len() != other.mean.len() {
+            return Err("cannot merge different feature counts");
+        }
+        let n = self
+            .count
+            .checked_add(other.count)
+            .ok_or("sample count overflow")?;
+        let fraction = other.count as f64 / n as f64;
+        let delta = &other.mean - &self.mean;
+        self.m2 += &other.m2;
+        self.m2
+            .scaled_add(self.count as f64 * fraction, &(&delta * &delta));
+        self.mean.scaled_add(fraction, &delta);
+        self.count = n;
+        Ok(())
+    }
+
+    pub fn partial_fit(&mut self, x: &Matrix) -> Result<()> {
+        self.merge(&Self::fit(x)?)
+    }
+
+    pub fn mean(&self) -> &Vector {
+        &self.mean
+    }
+
+    pub fn scale(&self) -> Vector {
+        self.m2.mapv(|v| {
+            if v == 0.0 {
+                1.0
+            } else {
+                (v / self.count as f64).sqrt()
+            }
+        })
+    }
+
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        let mut out = x.clone();
+        self.transform_inplace(&mut out)?;
+        Ok(out)
+    }
+
+    pub fn transform_inplace(&self, x: &mut Matrix) -> Result<()> {
+        check(x, self.mean.len())?;
+        let scale = self.scale();
+        x.axis_chunks_iter_mut(Axis(0), 1024)
+            .into_par_iter()
+            .for_each(|mut chunk| {
+                chunk -= &self.mean;
+                chunk /= &scale;
+            });
+        Ok(())
+    }
+}

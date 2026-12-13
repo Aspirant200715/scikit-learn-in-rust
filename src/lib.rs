@@ -1,0 +1,36 @@
+//! Classical machine learning with typed fitted models and bounded-memory updates.
+//! ```
+//! use sklearn_rust::{array, linear_model::Ridge};
+//! let x = array![[0.], [1.], [2.]];
+//! let fit = Ridge::new(0.5).fit(&x, &array![1., 3., 5.])?;
+//! assert!((fit.predict(&array![[3.]])?[0] - 6.2).abs() < 1e-10);
+//! # Ok::<_, sklearn_rust::Error>(())
+//! ```
+
+pub use ndarray::{Array1, Array2, Axis, array};
+pub type Matrix = Array2<f64>;
+pub type Vector = Array1<f64>;
+pub type Labels = Array1<usize>;
+pub type Error = &'static str;
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub mod linear_model;
+pub mod preprocessing;
+
+fn check(x: &Matrix, width: usize) -> Result<()> {
+    if x.is_empty() || x.ncols() != width {
+        return Err("expected non-empty X with matching feature count");
+    }
+    if x.iter().any(|v| !v.is_finite()) {
+        return Err("X must be finite");
+    }
+    Ok(())
+}
+
+fn supervised(x: &Matrix, y: &Vector) -> Result<()> {
+    check(x, x.ncols())?;
+    if x.nrows() != y.len() || y.iter().any(|v| !v.is_finite()) {
+        return Err("expected one finite target per sample");
+    }
+    Ok(())
+}
