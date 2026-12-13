@@ -14,6 +14,7 @@ import {planes,deletedFits,marginFits,logitFits,durationFits} from "./validation
 import {windFits,frontFits,normalSites,supportFits,audioFits,factorFits} from "./online-data.js";
 import {noteFits,pickupFits,topicFits} from "./nonnegative-data.js";
 import {brushMarks,brushFits,thermalFits} from "./sparse-data.js";
+import {parcelFits,rainScale} from "./marginal-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -525,6 +526,38 @@ function thermal(alpha) {
     probe,height:(x,z)=>probe(x,z)/peak,pitch:.64,
     pins:[[.25,.625,"WEST VENT"],[.72,.28,"EAST VENT"]],
     readout:`${entries.length} of 1,089 sensors retained · reconstruction RMSE ${rmse.toFixed(3)} °C`
+  };
+}
+
+function parcelRanks(k) {
+  const [mass,distance,[a,b]]=parcelFits[k-2];
+  // Each feature has distinct landmarks in this training set.
+  const rank=(q,x)=>{
+    let i=1;
+    while (i<k-1 && q[i]<x) i++;
+    return (i-1+(x-q[i-1])/(q[i]-q[i-1]))/(k-1);
+  };
+  const probe=(x,z)=>Math.exp(-14*((rank(mass,10*x)-.5)**2+(rank(distance,60*z)-.5)**2));
+  return {
+    probe,height:probe,pitch:.7,
+    pins:[[a/10,b/60,"MEDIANS"],[.6,.2,"TEST"]],
+    readout:`6 kg, 12 km · weight rank ${Math.round(100*rank(mass,6))}% · distance rank ${Math.round(100*rank(distance,12))}%`
+  };
+}
+
+function rainfall(percent) {
+  const [lambda,peak,top]=rainScale, w=percent/100;
+  const probe=(x,z)=>{
+    const storm=3.6*Math.exp(-54*sq(x,z,[.31,.67]));
+    const front=1.72*Math.exp(-43*(x-.72-.09*Math.sin(8*z))**2-6*(z-.35)**2);
+    const log=storm+front+.1*(1+Math.cos(8*x+5*z));
+    const transformed=lambda===0?log:Math.expm1(lambda*log)/lambda;
+    return (1-w)*Math.expm1(log)/(peak-1)+w*transformed/top;
+  };
+  return {
+    probe,height:probe,pitch:.67,
+    pins:[[.31,.67,"STORM"],[.78,.29,"FRONT"]],
+    readout:`Fitted λ ${lambda.toFixed(3)} · front height ${(100*probe(.78,.29)).toFixed(1)}% of peak`
   };
 }
 
@@ -1092,5 +1125,17 @@ export const models = [
     title:"Which thermometers track the heat cycle?",
     text:"A grid of rooftop sensors records 16 temperatures per location. Sparse PCA learns one shared pattern. Height shows each sensor’s absolute loading relative to the largest. Raise the penalty to exclude weak sensors, then compare the number retained with the reconstruction error.",
     label:"Penalty α",range:[0,3.2,.2,1.2]
+  },
+  {
+    id:"quantile-map",name:"Quantile transformer",build:parcelRanks,
+    title:"Which delivery sits in the middle?",
+    text:"The axes show package weight from 0 to 10 kg and distance from 0 to 60 km. Height peaks where both percentile ranks are 50%. Two landmarks use only the extremes. Add more to learn from 121 deliveries and see how the test package ranks.",
+    label:"Landmarks",range:[2,20,1,7]
+  },
+  {
+    id:"power-map",name:"Power transformer",build:rainfall,
+    title:"What does a downpour hide?",
+    text:"Height starts as rainfall above a 1 mm baseline. One intense storm makes a weaker front hard to see. Rust fits a Box–Cox exponent to 4,225 positive readings. Blend toward the transformed map, keeping the peak at the same height in both views.",
+    label:"Box–Cox %",range:[0,100,5,45]
   }
 ];

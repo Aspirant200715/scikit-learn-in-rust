@@ -247,6 +247,7 @@ pub fn lessons() -> Result<()> {
         const {onlineChecks,windFits,frontFits,supportFits,audioFits,factorFits}=await import('./online-data.js');
         const {nmfChecks,noteFits,pickupFits,topicChecks,topicFits}=await import('./nonnegative-data.js');
         const {sparseChecks,brushFits,thermalFits}=await import('./sparse-data.js');
+        const {marginalChecks,parcelFits,rainFits}=await import('./marginal-data.js');
         const specs=[['kmeans',lloyd],['mini-batch',stream],['bisecting',divisions],
                      ['mean-shift',modes],['affinity',exemplars],['ward',wardCuts],
                      ['birch',birchTrees],['optics',prefixes],['hdbscan',strengths],['spectral',partitions],
@@ -263,7 +264,8 @@ pub fn lessons() -> Result<()> {
                      ['fastica',audioFits,onlineChecks],['factor-analysis',factorFits,onlineChecks],
                      ['nmf',noteFits,nmfChecks],['mini-batch-nmf',pickupFits,nmfChecks],
                      ['topic-mixtures',topicFits,topicChecks],['dictionary',brushFits,sparseChecks],
-                     ['sparse-pca',thermalFits,sparseChecks]];
+                     ['sparse-pca',thermalFits,sparseChecks],['quantile-map',parcelFits,marginalChecks],
+                     ['power-map',rainFits,marginalChecks]];
         let max=0;
         for(const [id,fits,checks=clusterChecks] of specs) {
             const model=models.find(m=>m.id===id);

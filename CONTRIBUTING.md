@@ -72,6 +72,9 @@ the browser checks entropy against both posterior columns in Rust.
 `examples/sparse_surfaces.rs` learns five image patterns and fits sparse
 principal axes to 1,089 temperature sensors. The browser combines the
 atoms and expands the nonzero loadings, checking each slider setting.
+`examples/marginal_surfaces.rs` fits delivery quantiles and a rainfall
+power map. The viewer recomputes the ranks and transformed heights from
+the landmarks and exponent, then checks them against Rust predictions.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered

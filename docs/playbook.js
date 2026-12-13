@@ -1527,6 +1527,44 @@ fit = SparsePCA(1, alpha=.5, random_state=0).fit(x)
 z = fit.transform(x)
 print("Loadings:", fit.components_)
 print("Warm reading:", fit.inverse_transform(z)[2])`
+  },
+  {
+    title: "What happens to a package heavier than every training example?",
+    text: "Fit weight and distance ranks separately on five deliveries. The third test package weighs 20 kg, twice the largest training weight. Its rank stops at one. Inverting that rank can only recover the training maximum.",
+    try: "Reduce the landmark count to two. Does the middle delivery still have rank 0.5 on both axes?",
+    imports: "preprocessing::QuantileTransformer",
+    rust: `let trips = array![[0.,0.],[1.,8.],[2.,22.],[5.,40.],[10.,60.]];
+let fit = QuantileTransformer::new(5).fit(&trips)?;
+let test = array![[6.,12.],[2.,22.],[20.,12.]];
+let z = fit.transform(&test)?;
+println!("Ranks: {z}");
+println!("Recovered: {}", fit.inverse_transform(&z)?);`,
+    python: `from sklearn_rust import QuantileTransformer
+
+trips = [[0,0],[1,8],[2,22],[5,40],[10,60]]
+fit = QuantileTransformer(n_quantiles=5).fit(trips)
+z = fit.transform([[6,12],[2,22],[20,12]])
+print("Ranks:", z)
+print("Recovered:", fit.inverse_transform(z))`
+  },
+  {
+    title: "How can a power transform make light rain easier to see?",
+    text: "Box–Cox learns an exponent from positive rainfall readings. Near zero, the exponent gives a logarithm. Turn off standardization to see the power transform itself. Compare the gaps between the two lightest readings and the two heaviest.",
+    try: "Add a dry observation of 0 mm. Switch to Yeo–Johnson, which accepts zero. How does the fitted exponent change?",
+    imports: "preprocessing::{PowerMethod, PowerTransformer}",
+    rust: `let rain = array![[1.],[2.],[3.],[4.],[8.],[40.]];
+let cfg = PowerTransformer {
+    method: PowerMethod::BoxCox, standardize: false
+};
+let fit = cfg.fit(&rain)?;
+println!("Exponent: {}", fit.lambdas()[0]);
+println!("Transformed: {}", fit.transform(&rain)?);`,
+    python: `from sklearn_rust import PowerTransformer
+
+rain = [[1],[2],[3],[4],[8],[40]]
+fit = PowerTransformer("box-cox", standardize=False).fit(rain)
+print("Exponent:", fit.lambdas_[0])
+print("Transformed:", fit.transform(rain))`
   }
 ];
 
