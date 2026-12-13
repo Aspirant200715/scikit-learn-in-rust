@@ -31,6 +31,10 @@ Rotate a surface, tune a parameter, then save your view as a PNG or open
 the matching Rust and Python lesson. The Three.js lab also covers
 [ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge),
 [K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kmeans),
+[mini-batch updates](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mini-batch),
+[bisecting K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/bisecting),
+[mean shift](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mean-shift),
+[affinity propagation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/affinity),
 [k-NN](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn),
 [Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso),
 [decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree),

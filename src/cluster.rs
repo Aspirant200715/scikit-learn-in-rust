@@ -2,7 +2,7 @@
 mod affinity;
 pub use affinity::{AffinityClusters, AffinityPropagation, Preference};
 mod bisect;
-pub use bisect::{BisectingClusters, BisectingKMeans, BisectingStrategy};
+pub use bisect::{BisectingClusters, BisectingKMeans, BisectingNode, BisectingStrategy};
 mod centroid;
 pub use centroid::{CentroidInit, Clusters, KMeans};
 mod density;

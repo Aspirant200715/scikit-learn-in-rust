@@ -661,6 +661,92 @@ test = [[10, 3]]
 for model in [PCA(1), TruncatedSVD(1)]:
     z = model.fit(x).transform(test)
     print(model.inverse_transform(z))`
+  },
+  {
+    title: "Why does a moving center lag behind?",
+    text: "The first batch puts two rows in each cluster. The next one adds a single row per group. Each new row gets one third of the updated mean. The centers move from 3 and 13 to 4 and 14, even though the new observations were 6 and 16.",
+    try: "Give the new rows weight 2 each. Predict how far the centers move. What happens if you repeat the same update ten times?",
+    imports: "cluster::MiniBatchKMeans",
+    rust: `let x = array![[2.], [4.], [12.], [14.]];
+let mut fit = MiniBatchKMeans::new(2).partial_fit(&x)?;
+let next = array![[6.], [16.]];
+fit.partial_fit_with_sample_weight(&next, &array![1., 1.])?;
+println!("Centers: {}", fit.centers());
+println!("Weights: {}", fit.counts());`,
+    python: `from sklearn_rust import MiniBatchKMeans
+
+x = [[2], [4], [12], [14]]
+fit = MiniBatchKMeans(2, random_state=0).partial_fit(x)
+fit.partial_fit([[6], [16]], sample_weight=[1, 1])
+print("Centers:", fit.cluster_centers_)
+print("Weights:", fit._counts)`
+  },
+  {
+    title: "Can a tree skip the closest center?",
+    text: "The first split compares centers 2 and 20, with a boundary at 11. Later the left group splits into 0 and 4. The query 11.5 follows the right branch to 20, although the nearest final center is 4. The two predictions use different rules.",
+    try: "Change the query to 10.5, then to 12.5. Between which two values do the tree and the flat search disagree?",
+    imports: "cluster::BisectingKMeans",
+    rust: `let x = array![[0.], [0.], [4.], [4.], [20.], [20.]];
+let cfg = BisectingKMeans { n_init: 4,
+    ..BisectingKMeans::new(3) };
+let fit = cfg.fit(&x)?;
+let q = array![[11.5]];
+let tree = fit.predict(&q)?[0];
+let flat = fit.leaves.predict(&q)?[0];
+println!("{} vs {}", fit.centers[[tree, 0]],
+    fit.centers[[flat, 0]]);`,
+    python: `from sklearn_rust import BisectingKMeans
+
+x = [[0], [0], [4], [4], [20], [20]]
+fit = BisectingKMeans(3, n_init=4, random_state=0).fit(x)
+q = [[11.5]]
+tree = fit.predict(q)[0]
+flat = fit.transform(q)[0].argmin()
+print(fit.cluster_centers_[[tree, flat], 0])`
+  },
+  {
+    title: "What if a seed starts outside the crowd?",
+    text: "The seed at 0 sees 0 and 1. After moving to their mean, 0.5, it also sees 2, so it moves to 1. A second seed settles at 8.5. With cluster_all disabled, the training point 30 stays unassigned. Asking for a prediction still returns the nearest mode.",
+    try: "Add a seed at 30. Does an isolated observation need any neighbors other than itself to become a mode?",
+    imports: "cluster::MeanShift",
+    rust: `let x = array![[0.], [1.], [2.], [8.], [9.], [30.]];
+let cfg = MeanShift {
+    seeds: Some(array![[0.], [9.]]),
+    cluster_all: false, ..MeanShift::new(1.5)
+};
+let fit = cfg.fit(&x)?;
+println!("Modes: {}", fit.centers());
+println!("Training: {}", fit.labels);
+println!("New: {}", fit.predict(&array![[30.]])?);`,
+    python: `from sklearn_rust import MeanShift
+
+x = [[0], [1], [2], [8], [9], [30]]
+fit = MeanShift(bandwidth=1.5, seeds=[[0], [9]],
+                cluster_all=False).fit(x)
+print("Modes:", fit.cluster_centers_)
+print("Training:", fit.labels_)
+print("New:", fit.predict([[30]]))`
+  },
+  {
+    title: "Could an actual row stand in for a group?",
+    text: "Each row sends evidence for possible representatives, called exemplars. Similarity is negative squared distance. The diagonal holds a preference for representing yourself. With preference −9 the chosen rows are (1, 1) and (10, 1).",
+    try: "Raise preference to −0.1. Compare the number of representatives and the number of message updates. How many similarities must be stored for 10,000 rows?",
+    imports: "cluster::{AffinityPropagation, Preference}",
+    rust: `let x = array![[0.,1.], [1.,1.], [2.,1.],
+               [10.,0.], [10.,1.], [10.,2.]];
+let cfg = AffinityPropagation {
+    preference: Preference::Shared(-9.),
+    seed: 3, ..Default::default()
+};
+let fit = cfg.fit(&x)?;
+println!("Rows: {:?}", fit.center_indices);
+println!("Steps: {}", fit.iterations);`,
+    python: `from sklearn_rust import AffinityPropagation
+
+x = [[0,1], [1,1], [2,1], [10,0], [10,1], [10,2]]
+fit = AffinityPropagation(preference=-9, random_state=3).fit(x)
+print("Rows:", fit.cluster_centers_indices_)
+print("Steps:", fit.n_iter_)`
   }
 ];
 

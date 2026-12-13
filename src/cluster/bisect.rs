@@ -45,6 +45,16 @@ enum Node {
     Leaf(usize),
 }
 
+/// One decision in a fitted hierarchy. Row 0 of `centers` routes to node
+/// `left`, row 1 to `left + 1`. Descendants retain their original split centers.
+pub enum BisectingNode<'a> {
+    Split {
+        left: usize,
+        centers: ndarray::ArrayView2<'a, f64>,
+    },
+    Leaf(usize),
+}
+
 /// `predict` descends the tree. `leaves.predict` instead considers every
 /// final center at once. Transform and score use the flat list of centers.
 #[derive(Debug)]
@@ -192,6 +202,17 @@ impl BisectingKMeans {
 }
 
 impl BisectingClusters {
+    /// Walk the hierarchy in creation order, with the root at index zero.
+    pub fn hierarchy(&self) -> impl ExactSizeIterator<Item = BisectingNode<'_>> {
+        self.nodes.iter().map(|node| match *node {
+            Node::Leaf(id) => BisectingNode::Leaf(id),
+            Node::Split(left) => BisectingNode::Split {
+                left,
+                centers: self.children.slice(ndarray::s![left - 1..=left, ..]),
+            },
+        })
+    }
+
     /// Choose the nearer child at each split. Ties go to the left.
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
         let x = x.into();

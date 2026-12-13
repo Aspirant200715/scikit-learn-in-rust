@@ -4,6 +4,7 @@ import {sensors,probes} from "./imputation-data.js";
 import {checks,locations,posteriors} from "./uncertainty-data.js";
 import {rateChecks,rates} from "./rate-data.js";
 import {sketches} from "./projection-data.js";
+import {sites,lloyd,stream,divisions,modes,exemplars} from "./cluster-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -42,31 +43,78 @@ function ridge(alpha) {
   };
 }
 
-const sites = [
-  [.24,.67],[.29,.56],[.13,.58],[.13,.71],[.24,.81],
-  [.61,.29],[.49,.24],[.64,.17],[.7,.32],[.57,.4],
-  [.71,.68],[.81,.59],[.84,.75],[.72,.8],[.65,.62]
-];
+function nearest(centers,x,z) {
+  let label=0, d=Infinity;
+  for(let i=0;i<centers.length;i++) {
+    const next=sq(x,z,centers[i]);
+    if(next<d) { label=i; d=next; }
+  }
+  return label;
+}
+
+// Annotate the outermost centers in the default camera's horizontal direction.
+function ends(centers,label) {
+  const order=centers.map(([x,z],i)=>[x-z,i]).sort(([a],[b])=>a-b);
+  return [...new Set([order[0][1],order.at(-1)[1]])].map(i=>[...centers[i],label(i)]);
+}
 
 function kmeans(k) {
-  // Deterministic Lloyd steps on the same fifteen observations for each k.
-  const centers = [0,5,10,1,6].slice(0,k).map(i => sites[i]);
-  const distances = (x,z) => centers.map(c => sq(x,z,c));
-  for (let step=0; step<20; step++) {
-    const groups = centers.map(() => []);
-    for (const p of sites) {
-      const d = distances(...p);
-      groups[d.indexOf(Math.min(...d))].push(p);
-    }
-    groups.forEach((group,i) => {
-      if (group.length) centers[i] = [0,1].map(j => group.reduce((s,p) => s+p[j],0) / group.length);
-    });
-  }
-  const loss = (x,z) => Math.min(...distances(x,z));
+  const [centers,inertia] = lloyd[k-1];
+  const probe=(x,z)=>nearest(centers,x,z);
   return {
-    height:(x,z) => Math.sqrt(loss(x,z)), dots:centers, pitch:.7,
+    height:(x,z) => Math.sqrt(sq(x,z,centers[probe(x,z)])), dots:centers, pitch:.7, probe,
     pins:[[...centers[0],"CENTER 01"], ...(k>1 ? [[...centers[1],"CENTER 02"]] : [])],
-    readout:`Training inertia: ${sites.reduce((s,p) => s+loss(...p),0).toFixed(3)}`
+    readout:`Training inertia: ${inertia.toFixed(3)}`
+  };
+}
+
+function miniBatch(step) {
+  const [centers,latest,inertia]=stream[step-1];
+  const probe=(x,z)=>Math.sqrt(Math.min(sq(x,z,centers[0]),sq(x,z,centers[1])));
+  return {
+    height:(x,z)=>1/(1+35*probe(x,z)**2), probe, dots:latest, pitch:.54,
+    pins:ends(centers,i=>`CENTER ${i+1}`),
+    readout:`${step*latest.length} rows seen · latest batch RMS distance ${Math.sqrt(inertia/latest.length).toFixed(3)}`
+  };
+}
+
+function bisect(k) {
+  const [centers,tree,disagreements]=divisions[k-2];
+  // Each split stores its two original centers, independent of later splits.
+  function probe(x,z) {
+    let node=tree[0];
+    while(Array.isArray(node)) {
+      const [left,a,b]=node;
+      node=tree[left+Number(sq(x,z,b)<sq(x,z,a))];
+    }
+    return node;
+  }
+  return {
+    height:(x,z)=>Math.sqrt(sq(x,z,centers[probe(x,z)])), probe, dots:centers, pitch:.69,
+    pins:ends(centers,i=>`LEAF ${i}`),
+    readout:`${disagreements} of 1,681 grid points route to a different leaf than the nearest center`
+  };
+}
+
+function meanShift(h) {
+  const [centers,steps]=modes[Math.round(50*h)-6];
+  const probe=(x,z)=>sites.reduce((s,p)=>s+Math.max(0,1-sq(x,z,p)/(h*h)),0);
+  const scale=Math.max(...centers.map(p=>probe(...p)));
+  return {
+    height:(x,z)=>probe(x,z)/scale, probe, dots:centers, pitch:.47,
+    pins:ends(centers,i=>`MODE ${i+1}`),
+    readout:`${centers.length} retained ${centers.length===1?"mode":"modes"} · longest climb ${steps} steps`
+  };
+}
+
+function affinity(preference) {
+  const [ids,steps]=exemplars[Math.round(-50*preference)-1];
+  const centers=ids.map(i=>sites[i]);
+  const probe=(x,z)=>nearest(centers,x,z);
+  return {
+    height:(x,z)=>Math.max(0,1+sq(x,z,centers[probe(x,z)])/preference),
+    probe, dots:centers, pitch:.53, pins:ends(centers,i=>`ROW ${ids[i]+1}`),
+    readout:`${centers.length} exemplars out of ${sites.length} rows · ${steps} message updates`
   };
 }
 
@@ -445,5 +493,29 @@ export const models = [
     title:"Which distances survive compression?",
     text:"Each axis rotates one vector through a full circle. The two circles occupy separate planes in 256 dimensions, so every pair starts the same distance apart. Halfway up means the squared distance is unchanged. Peaks stretch pairs and valleys compress them. Increase k and look for a flatter surface.",
     label:"Dimensions k", range:[8,8*sketches.length,8,8]
+  },
+  {
+    id:"mini-batch", name:"Mini-batch K-means", build:miniBatch,
+    title:"How far behind do the centers fall?",
+    text:"Two groups move by 0.025 along each axis per batch. Mint dots show the eight newest rows. Each peak marks a running center, with height 1 / (1 + 35d²) for distance d to the nearer center. Advance the stream and compare the peaks to the dots.",
+    label:"Batch number", range:[1,stream.length,1,8]
+  },
+  {
+    id:"bisecting", name:"Bisecting K-means", build:bisect,
+    title:"Why does distance jump at a split?",
+    text:"Start with two groups. Each extra leaf splits the group with the most squared error. Height is distance to the center reached by following the tree. A closer center can lie across an earlier split. Compare the cliffs here with the ridges in K-means.",
+    label:"Leaves", range:[2,divisions.length+1,1,3]
+  },
+  {
+    id:"mean-shift", name:"Mean shift", build:meanShift,
+    title:"Where does a neighborhood stop moving?",
+    text:"Each observation adds a rounded hill of height 1 − d²/h² inside radius h and zero outside. Moving to the local mean climbs the combined surface. Rust starts at each observation and removes nearby duplicates. Mint dots mark the retained modes; heights are relative to the tallest marked mode.",
+    label:"Bandwidth h", range:[.12,.6,.02,.22]
+  },
+  {
+    id:"affinity", name:"Affinity propagation", build:affinity,
+    title:"Which rows get to represent the rest?",
+    text:"Each mint dot is a training row elected as an exemplar. Height shows the local gain from using the nearest exemplar over representing yourself: 1 − d² / |preference|, clipped at zero. Raise the preference toward zero to make self-representation cheaper.",
+    label:"Preference", range:[-.8,-.02,.02,-.06]
   }
 ];

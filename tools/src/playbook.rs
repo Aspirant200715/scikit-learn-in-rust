@@ -235,6 +235,30 @@ pub fn lessons() -> Result<()> {
         error.as_f64().is_some_and(|e| e < 1e-12),
         "rate or distance surface disagrees with Rust: {error}"
     );
+    let error=browser.eval("
+        const {models}=await import('./models.js');
+        const {clusterChecks,lloyd,stream,divisions,modes,exemplars}=await import('./cluster-data.js');
+        const specs=[['kmeans',lloyd],['mini-batch',stream],['bisecting',divisions],
+                     ['mean-shift',modes],['affinity',exemplars]];
+        let max=0;
+        for(const [id,fits] of specs) {
+            const model=models.find(m=>m.id===id);
+            const [lo,hi,step]=model.range;
+            if(Math.round((hi-lo)/step)+1!==fits.length) throw Error('slider size: '+id);
+            for(let i=0;i<fits.length;i++) {
+                const field=model.build(id==='affinity'?hi-step*i:lo+step*i);
+                const expected=fits[i].at(-1);
+                clusterChecks.forEach((p,j)=>{
+                    if(!Number.isFinite(field.height(...p)))throw Error('invalid height: '+id);
+                    max=Math.max(max,Math.abs(field.probe(...p)-expected[j]));
+                });
+            }
+        }
+        return max;")?;
+    ensure!(
+        error.as_f64().is_some_and(|e| e < 1e-12),
+        "clustering probes disagree with Rust: {error}"
+    );
     for width in [1280, 390] {
         check_viewer(&mut browser, width)?;
         let probes=browser.eval("const a=el('offset'), read=()=>el('projectionResult').value;
