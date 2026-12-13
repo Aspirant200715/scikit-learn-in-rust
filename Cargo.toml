@@ -17,6 +17,10 @@ members = ["bindings"]
 default-members = ["."]
 resolver = "3"
 
+[[example]]
+name = "workflow"
+required-features = ["full"]
+
 [features]
 full = [
     "dep:ferrolearn-bayes", "dep:ferrolearn-cluster", "dep:ferrolearn-core",
