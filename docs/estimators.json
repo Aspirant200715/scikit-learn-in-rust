@@ -1,6 +1,6 @@
 [
   {"module": "calibration", "name": "CalibratedClassifierCV", "source": "ferrolearn"},
-  {"module": "cluster", "name": "AffinityPropagation", "source": "core"},
+  {"module": "cluster", "name": "AffinityPropagation", "source": "core", "python": true},
   {"module": "cluster", "name": "AgglomerativeClustering", "source": "ferrolearn"},
   {"module": "cluster", "name": "Birch", "source": "ferrolearn"},
   {"module": "cluster", "name": "BisectingKMeans", "source": "core", "python": true},
@@ -8,7 +8,7 @@
   {"module": "cluster", "name": "FeatureAgglomeration", "source": "ferrolearn"},
   {"module": "cluster", "name": "HDBSCAN", "source": "ferrolearn"},
   {"module": "cluster", "name": "KMeans", "source": "core", "python": true},
-  {"module": "cluster", "name": "MeanShift", "source": "core"},
+  {"module": "cluster", "name": "MeanShift", "source": "core", "python": true},
   {"module": "cluster", "name": "MiniBatchKMeans", "source": "core", "python": true},
   {"module": "cluster", "name": "OPTICS", "source": "ferrolearn"},
   {"module": "cluster", "name": "SpectralBiclustering", "source": "core"},

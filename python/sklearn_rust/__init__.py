@@ -4,7 +4,7 @@ import numpy as np
 
 from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
-from .cluster import BisectingKMeans, DBSCAN, KMeans, MiniBatchKMeans
+from .cluster import AffinityPropagation, BisectingKMeans, DBSCAN, KMeans, MeanShift, MiniBatchKMeans
 from .covariance import (
     EllipticEnvelope, EmpiricalCovariance, GraphicalLasso, GraphicalLassoCV, LedoitWolf,
     MinCovDet, OAS, ShrunkCovariance,
@@ -39,7 +39,7 @@ from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClass
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 
 __all__ = [
-    "GaussianNB", "BisectingKMeans", "DBSCAN", "KMeans", "MiniBatchKMeans",
+    "GaussianNB", "AffinityPropagation", "BisectingKMeans", "DBSCAN", "KMeans", "MeanShift", "MiniBatchKMeans",
     "KNeighborsClassifier", "KNeighborsRegressor",
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",

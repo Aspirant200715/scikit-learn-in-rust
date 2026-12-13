@@ -10,6 +10,7 @@ from sklearn.datasets import make_moons
 from sklearn.metrics import adjusted_rand_score
 
 import sklearn_rust as rust
+from sklearn_rust import cluster as native
 
 
 @pytest.mark.parametrize("weighted", [True, False])
@@ -149,3 +150,76 @@ def test_bisection_tree_routes_and_flat_distances(strategy, init, compressed):
     assert np.any(ours.predict(query) != ours.transform(query).argmin(axis=1))
     assert_allclose(ours.score(query, sample_weight=w[400:]),
                     ref.score(query, sample_weight=w[400:]), rtol=1e-12)
+
+
+@pytest.mark.parametrize("settings", [
+    {}, {"bandwidth": .43, "bin_seeding": True, "min_bin_freq": 4, "cluster_all": False},
+    {"bandwidth": .5, "seeds": [[-1., 0.], [1., 0.], [0., 2.], [20., -30.]], "max_iter": 2},
+    {"bandwidth": .6, "max_iter": 0},
+])
+def test_mean_shift_density_order_and_orphans(settings):
+    rng = np.random.default_rng(291)
+    centers = np.array([[-1., 0.], [1., 0.], [0., 2.]])
+    x = centers[rng.integers(3, size=217)] + rng.normal(size=(217, 2)) * .29
+    x[-1] = [8, 6]
+    ref = cluster.MeanShift(**settings).fit(x)
+    fit = rust.MeanShift(**settings)
+    assert_array_equal(fit.fit_predict(x), ref.labels_)
+    assert_allclose(fit.cluster_centers_, ref.cluster_centers_, atol=1e-12)
+    assert ref.n_iter_ == fit.n_iter_
+    assert_array_equal(fit.predict(centers), ref.predict(centers))
+    assert_array_equal(fit.predict(x[-1:]), ref.predict(x[-1:]))
+    assert clone(fit).get_params() == fit.get_params()
+
+
+def test_bandwidth_subsampling_grid_and_empty_neighborhood():
+    x, _ = cloud()
+    for size in [None, 125, 12]:
+        opts = dict(n_samples=size, quantile=.21, random_state=36)
+        assert_allclose(native.estimate_bandwidth(x, **opts), cluster.estimate_bandwidth(x, **opts))
+    assert_allclose(native.get_bin_seeds(x[:, :2], .5, 4), cluster.get_bin_seeds(x[:, :2], .5, 4))
+    with pytest.raises(ValueError):
+        rust.MeanShift(bandwidth=1., seeds=[[100, 100]]).fit(x[:, :2])
+
+
+@pytest.mark.parametrize("kind", ["dense", "csr", "precomputed"])
+@pytest.mark.parametrize("preference", ["median", "scalar", "vector"])
+def test_affinity_messages_exemplars_and_convergence(kind, preference):
+    x = np.random.default_rng(15).normal(size=(73, 4))
+    train, query = x[:64], x[64:]
+    opts = dict(random_state=79, damping=.72, convergence_iter=11, max_iter=300,
+                preference={"median": None, "scalar": -4., "vector": np.linspace(-7, -1, 64)}[preference])
+    if kind == "csr":
+        train, query = sparse.csr_matrix(train), sparse.csr_matrix(query)
+    if kind == "precomputed":
+        opts["affinity"] = "precomputed"
+        train = -(np.abs(train[:, None] - train[None, :])).sum(axis=2)
+        train[:, 2] *= .7  # asymmetric similarities are valid
+    ref = cluster.AffinityPropagation(**opts).fit(train)
+    fit = rust.AffinityPropagation(**opts)
+    assert_array_equal(fit.fit_predict(train), ref.labels_)
+    assert fit.converged_ and fit.n_iter_ == ref.n_iter_
+    assert_allclose(fit.affinity_matrix_, ref.affinity_matrix_, atol=1e-12)
+    assert_array_equal(fit.cluster_centers_indices_, ref.cluster_centers_indices_)
+    if kind == "precomputed":
+        assert not hasattr(fit, "cluster_centers_")
+        with pytest.raises(ValueError):
+            fit.predict(train)
+    else:
+        if kind == "csr":
+            assert sparse.issparse(fit.cluster_centers_)
+            assert_array_equal(fit.cluster_centers_.toarray(), ref.cluster_centers_.toarray())
+        else:
+            assert_array_equal(fit.cluster_centers_, ref.cluster_centers_)
+        assert_array_equal(fit.predict(query), ref.predict(query))
+
+
+def test_precomputed_refit_clears_centers_and_failed_convergence_is_visible():
+    x = np.array([[0.], [2.], [5.]])
+    m = rust.AffinityPropagation(max_iter=1, preference=-1e5, random_state=0).fit(x)
+    assert not m.converged_
+    assert m.cluster_centers_.shape == (0, 1)
+    assert_array_equal(m.predict(x), [-1, -1, -1])
+    m.set_params(affinity="precomputed", preference=1.).fit(np.zeros((3, 3)))
+    assert not hasattr(m, "cluster_centers_")
+    assert_array_equal(m.labels_, [0, 1, 2])

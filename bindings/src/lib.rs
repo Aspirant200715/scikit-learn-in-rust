@@ -22,6 +22,7 @@ mod glm;
 mod kernels;
 mod logistic;
 mod metrics;
+mod modes;
 mod naive_bayes;
 mod neighbors;
 mod random_projection;
@@ -257,6 +258,10 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<naive_bayes::Discrete>()?;
     m.add_class::<naive_bayes::Categories>()?;
     m.add_class::<centroid::Centroids>()?;
+    m.add_class::<modes::Modes>()?;
+    m.add_class::<modes::Exemplars>()?;
+    m.add_function(wrap_pyfunction!(modes::estimate_bandwidth, m)?)?;
+    m.add_function(wrap_pyfunction!(modes::bin_seeds, m)?)?;
     m.add_class::<tree::Branches>()?;
     m.add_class::<forest::Grove>()?;
     m.add_class::<boosting::Boost>()?;
