@@ -10,6 +10,8 @@ mod power;
 pub use power::{PowerMap, PowerMethod, PowerTransformer};
 mod bins;
 pub use bins::{BinMap, BinStrategy, KBinsDiscretizer, QuantileMethod};
+mod splines;
+pub use splines::{SplineExtrapolation, SplineKnots, SplineMap, SplineTransformer};
 mod labels;
 pub use labels::{LabelBinarizer, LabelEncoder, MultiLabelBinarizer};
 mod categorical;
@@ -22,7 +24,7 @@ pub use function::{FittedFunction, FunctionTransformer};
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_preprocess::{SplineTransformer, TargetEncoder};
+pub use ferrolearn_preprocess::TargetEncoder;
 
 #[derive(Clone, Copy)]
 pub enum Norm {

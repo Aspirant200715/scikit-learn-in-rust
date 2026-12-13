@@ -187,7 +187,7 @@
   {"module": "preprocessing", "name": "PowerTransformer", "source": "core", "python": true},
   {"module": "preprocessing", "name": "QuantileTransformer", "source": "core", "python": true},
   {"module": "preprocessing", "name": "RobustScaler", "source": "core", "python": true},
-  {"module": "preprocessing", "name": "SplineTransformer", "source": "ferrolearn"},
+  {"module": "preprocessing", "name": "SplineTransformer", "source": "core"},
   {"module": "preprocessing", "name": "StandardScaler", "source": "core", "python": true},
   {"module": "preprocessing", "name": "TargetEncoder", "source": "ferrolearn"},
   {"module": "random_projection", "name": "GaussianRandomProjection", "source": "core", "python": true},

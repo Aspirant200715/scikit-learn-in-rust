@@ -62,6 +62,17 @@ theorem bin_midpoint (a b x : Int) (sorted : a ≤ b) (right : a+b ≤ 2*x) :
 theorem bin_disjoint (base width i j : Nat) (hi : i < width) :
     base + i < base + width + j := by omega
 
+-- One Cox–de Boor update distributes each lower-degree weight across
+-- adjacent basis functions without changing its mass (clear b-a).
+theorem spline_split (a b x w : Int) :
+    (b-x)*w + (x-a)*w = (b-a)*w := by grind
+
+-- Evaluating the final split at x + d*dx adds the two opposite boundary
+-- derivative terms for linear extrapolation, with denominator b-a cleared.
+theorem spline_tangent (a b x w d dx : Int) :
+    (b-(x+d*dx))*w = (b-x)*w - dx*(d*w) ∧
+    (x+d*dx-a)*w = (x-a)*w + dx*(d*w) := by grind
+
 -- The correction to a diagonal (variance) cannot be negative.
 theorem variance_correction (a b x y : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) :
     0 ≤ a*b*(y-x)*(y-x) := by

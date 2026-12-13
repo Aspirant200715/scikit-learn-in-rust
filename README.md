@@ -913,6 +913,11 @@ one-dimensional k-means regions. Use `transform` for ordinal codes and
 stored entry, even with 100,000 bins. Inverse transforms return interval
 midpoints. [Weighted and wide-output checks →](tests/discretization.rs)
 
+`SplineTransformer` creates smooth features for a linear model. Use periodic
+splines for a clock or calendar. Each reading activates at most `degree + 1`
+basis functions. `transform_sparse` evaluates just those functions, without
+a square coefficient table. [Periodic and sparse checks →](tests/splines.rs)
+
 ## 🧩 Encode categories
 
 `LabelEncoder` learns a sorted target vocabulary. `LabelBinarizer` uses
@@ -1002,8 +1007,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 161 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 46 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 162 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 45 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
