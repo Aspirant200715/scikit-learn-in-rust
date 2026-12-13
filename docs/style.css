@@ -43,7 +43,8 @@ p{color:var(--muted);margin:18px 0;max-width:65ch}
 .button:hover{background:#ffac88;color:#121212}
 .button span{font-size:21px;line-height:1}
 .textlink:hover,.setup a:hover{color:#ffc3a8;text-decoration:underline;text-underline-offset:5px}
-figure{margin:0 0 0 -4%;position:relative;isolation:isolate}
+figure{margin:0;position:relative;isolation:isolate}
+#modelHome{margin-left:-4%;min-width:0}
 figure:before{content:"";position:absolute;inset:5% 4% 9%;background:radial-gradient(ellipse,#e57b4a16,transparent 66%);z-index:-1}
 figure img{display:block;width:100%;height:auto}
 figcaption{text-align:center;font-size:11px;letter-spacing:1.35px;color:#98a7ad}
@@ -137,7 +138,7 @@ footer p a{color:var(--text)}
   .hero{grid-template-columns:1fr;padding-block:56px 36px;gap:26px}
   .intro p{max-width:480px}
   h1{font-size:clamp(52px,14.5vw,95px)}
-  figure{width:min(104%,520px);justify-self:center;margin:0}
+  #modelHome{width:min(100%,520px);justify-self:center;margin:0}
   .lab,.speed,.lesson-layout{grid-template-columns:minmax(0,1fr);gap:32px}
   .lesson-layout{margin-top:32px}
   .lessons,.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}

@@ -15,10 +15,24 @@ The [million-row ridge example](examples/stream.rs) used **3.94 MiB peak RSS**
 on an Apple M5 Pro. [Measurements and limitations →](BENCHMARKS.md)
 
 **[📘 Open the playbook](https://dmoliveira.github.io/scikit-learn-in-rust/)** ·
+[3D model lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models) ·
 [Interactive ridge lab](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) ·
 [PCA vs. SVD lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection) ·
 [Estimator finder](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog) ·
 [Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/)
+
+## 🔭 Explore models in 3D
+
+| [Kernel density](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kde) | [Logistic regression](https://dmoliveira.github.io/scikit-learn-in-rust/#models/logistic) | [DBSCAN](https://dmoliveira.github.io/scikit-learn-in-rust/#models/dbscan) |
+|:---:|:---:|:---:|
+| [![Two density peaks](docs/figures/kde.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kde) | [![Sigmoid probability surface](docs/figures/logistic.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/logistic) | [![Counts within a radius](docs/figures/dbscan.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/dbscan) |
+
+Rotate a surface, tune a parameter, then save your view as a PNG or open
+the matching Rust and Python lesson. The Three.js lab also covers
+[ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge),
+[K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kmeans),
+[k-NN](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn) and
+[Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso).
 
 ## 🚀 Quick start
 

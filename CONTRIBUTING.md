@@ -31,6 +31,7 @@ before claiming equivalence. For clusters, compare partitions rather than IDs.
 ## Preview the playbook
 
 ```sh
+npm ci --ignore-scripts
 cargo doc --locked --features full --no-deps
 python tools/site.py
 python -m http.server 8000 --directory target/site --bind 127.0.0.1
@@ -38,7 +39,13 @@ python -m http.server 8000 --directory target/site --bind 127.0.0.1
 
 Visit `http://127.0.0.1:8000/`. After staging the site, `python tools/lessons.py`
 uses Playwright and Chrome to check both layouts and execute the displayed
-examples in both languages. `tools/terrain.py` generates the density
-illustration. `tools/cover.py` exports the cover using Playwright and Chrome.
+examples in both languages. `docs/models.js` defines the example surfaces and
+`docs/viewer.js` renders them with Three.js. Staging copies the two browser
+modules and their MIT license from the pinned npm dependency. After staging,
+`python tools/figures.py` uses Playwright, Chrome and Pillow to export the
+default PNGs to `target/figures` and update the WebGL-free previews in
+`docs/figures`. Stage again to preview them. `tools/terrain.py` generates
+the initial SVG shown before JavaScript loads.
+`tools/cover.py` exports the cover using Playwright and Chrome.
 The bundled Space Grotesk and IBM Plex Mono fonts are distributed under the
 [Space Grotesk](docs/space-OFL.txt) and [Plex](docs/plex-OFL.txt) OFL licenses.

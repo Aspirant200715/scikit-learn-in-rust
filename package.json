@@ -1,0 +1,8 @@
+{
+  "name": "scikit-learn-in-rust-playbook",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "three": "0.184.0"
+  }
+}

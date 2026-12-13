@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scikit-learn in Rust · A Rust Machine Learning Playbook</title>
-  <meta name="description" content="Learn machine learning in Rust and Python. Fit streaming ridge, explore clustering, tune a live regression model and search 207 scikit-learn estimator paths.">
+  <meta name="description" content="Learn machine learning in Rust and Python with interactive 3D models. Explore clustering, regression and density, and search 207 scikit-learn estimator paths.">
   <link rel="canonical" href="https://dmoliveira.github.io/scikit-learn-in-rust/">
   <meta name="theme-color" content="#101417">
   <meta property="og:title" content="Scikit-learn in Rust · Machine Learning Playbook">
@@ -16,7 +16,9 @@
   <link rel="icon" href="mark.svg">
   <link rel="preload" href="space.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="viewer.css">
   <script src="playbook.js" defer></script>
+  <script type="module" src="viewer.js"></script>
   <script type="application/ld+json">
     {"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Scikit-learn in Rust",
      "codeRepository":"https://github.com/dmoliveira/scikit-learn-in-rust",
@@ -31,7 +33,7 @@
   <nav class="wrap" aria-label="Main">
     <a class="brand" href="#home"><img src="mark.svg" alt="" width="33" height="33">Scikit-learn in Rust</a>
     <div class="links">
-      <a href="#playbook">Playbook</a><a href="#lab">Labs</a><a href="#catalog">Estimators</a><a href="#speed">Benchmarks</a>
+      <a href="#playbook">Playbook</a><a href="#models" id="modelsLink" hidden>3D models</a><a href="#lab">Labs</a><a href="#catalog">Estimators</a><a href="#speed">Benchmarks</a>
     </div>
     <a class="repo" href="https://github.com/dmoliveira/scikit-learn-in-rust">GitHub <span aria-hidden="true">↗</span></a>
   </nav>
@@ -47,11 +49,50 @@
         <a class="textlink" href="api/sklearn_rust/">Rust API ↗</a>
       </div>
     </div>
-    <figure>
-      <img src="terrain.svg" alt="Wireframe density estimate with a tall narrow peak and a lower neighboring peak" width="720" height="488">
-      <figcaption>Fig. 01 <b>/</b> Kernel density estimation</figcaption>
-    </figure>
+    <div id="modelHome">
+      <figure id="modelFigure">
+        <div class="surface">
+          <img id="poster" src="terrain.svg" alt="Wireframe density estimate with a tall narrow peak and a lower neighboring peak" width="720" height="488">
+          <canvas id="mesh" hidden tabindex="0" role="img" aria-describedby="rotateHelp"></canvas>
+          <canvas id="markers" aria-hidden="true" hidden></canvas>
+        </div>
+        <figcaption>
+          <button id="previousModel" hidden aria-label="Previous model">←</button>
+          <span aria-live="polite">Fig. <span id="figureNumber">01</span> <b>/</b> <span id="figureName">Kernel density estimation</span></span>
+          <button id="nextModel" hidden aria-label="Next model">→</button>
+        </figcaption>
+        <div class="model-tools" hidden>
+          <span id="rotateHelp">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7a10 5 0 1 1-2 7M5 2v5H0"/><circle cx="12" cy="12" r="2"/></svg>
+            Drag to rotate<span class="sr-only"> or use the arrow keys. Press Home to reset.</span>
+          </span>
+          <button id="resetView">Reset view</button>
+          <button id="saveFigure">Save PNG ↓</button>
+          <a id="staticFigure" hidden download>Save image ↓</a>
+          <button id="exploreModels" aria-haspopup="dialog">Open 3D lab ↗</button>
+        </div>
+      </figure>
+    </div>
   </div>
+  <dialog id="modelLab" aria-labelledby="labTitle">
+    <div class="lab-top">
+      <h2 class="eyebrow" id="labTitle">3D model lab</h2>
+      <button id="closeModels" aria-label="Close model lab" autofocus>×</button>
+    </div>
+    <div class="model-layout">
+      <div id="largeView"></div>
+      <div class="model-info">
+        <select id="modelSelect" aria-label="Choose a model"></select>
+        <h3 id="modelQuestion"></h3>
+        <p id="modelText"></p>
+        <label for="modelValue"><span id="modelParam"></span><output id="modelSetting" for="modelValue"></output></label>
+        <input id="modelValue" type="range">
+        <output id="modelResult" for="modelValue" aria-live="polite"></output>
+        <p class="hint" id="staticHint" hidden>Static preview. Rotation and parameter controls require WebGL 2.</p>
+        <button class="textlink" id="modelLesson">Open code lesson →</button>
+      </div>
+    </div>
+  </dialog>
   <div class="strip">
     <div class="wrap stats">
       <a href="#catalog"><strong>207</strong> Rust estimator paths</a>
@@ -77,21 +118,22 @@
         <button aria-pressed="true"><small>01</small>Scale without leakage</button>
         <button aria-pressed="false"><small>02</small>Predict a number</button>
         <button aria-pressed="false"><small>03</small>Classify a sample</button>
-        <button aria-pressed="false"><small>04</small>Find clusters</button>
-        <button aria-pressed="false"><small>05</small>Estimate density</button>
-        <button aria-pressed="false"><small>06</small>Train in batches</button>
-        <button aria-pressed="false"><small>07</small>Weight nearby votes</button>
+        <button aria-pressed="false" data-model="kmeans"><small>04</small>Find clusters</button>
+        <button aria-pressed="false" data-model="kde"><small>05</small>Estimate density</button>
+        <button aria-pressed="false" data-model="ridge"><small>06</small>Train in batches</button>
+        <button aria-pressed="false" data-model="knn"><small>07</small>Weight nearby votes</button>
         <button aria-pressed="false"><small>08</small>Fill gaps &amp; select</button>
         <button aria-pressed="false"><small>09</small>Beat a baseline</button>
         <button aria-pressed="false"><small>10</small>Classify short texts</button>
-        <button aria-pressed="false"><small>11</small>Shrink to zero</button>
-        <button aria-pressed="false"><small>12</small>Read a probability</button>
-        <button aria-pressed="false"><small>13</small>Find noise points</button>
+        <button aria-pressed="false" data-model="lasso"><small>11</small>Shrink to zero</button>
+        <button aria-pressed="false" data-model="logistic"><small>12</small>Read a probability</button>
+        <button aria-pressed="false" data-model="dbscan"><small>13</small>Find noise points</button>
         <button aria-pressed="false"><small>14</small>Choose a projection</button>
       </div>
       <article id="lesson">
         <h3 id="question">Why split before scaling?</h3>
         <p id="explanation">A scaler learns the mean and spread. Fit it on training rows only. A value of 5 is three training standard deviations above the mean of 2.</p>
+        <button id="lessonModel" class="textlink" aria-haspopup="dialog" hidden>Explore this model in 3D ↗</button>
         <div class="editor">
           <div class="bar">
             <button aria-pressed="true" id="rust">Rust</button>

@@ -1,0 +1,144 @@
+// Two-feature examples for the model lab. Surface coordinates are in [0,1]².
+const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
+const fmt = n => n.toFixed(2);
+
+function density(h) {
+  const a = [.59,.28], b = [.34,.71];
+  const f = (x,z) => (12*Math.exp(-sq(x,z,a)/(2*h*h)) + 7*Math.exp(-sq(x,z,b)/(2*h*h))) /
+    (19 * 2*Math.PI*h*h);
+  // For two isotropic kernels every mode lies on the line joining their centers.
+  const line = Array.from({length:501}, (_,i) => a.map((v,j) => v + (b[j]-v)*i/500));
+  const values = line.map(p => f(...p));
+  const modes = line.filter((_,i) => values[i] > (values[i-1] ?? 0) && values[i] >= (values[i+1] ?? 0));
+  const peak = Math.max(...values);
+  return {
+    height:(x,z) => f(x,z)/peak,
+    pins:modes.map((p,i) => [...p,`MODE 0${i+1}`]),
+    readout:`${modes.length} ${modes.length === 1 ? "mode" : "modes"} · peak density ${fmt(peak)}`
+  };
+}
+
+function logistic(beta) {
+  const p = (x,z) => 1 / (1 + Math.exp(-beta*(x-.6*z-.2)));
+  return {
+    height:p, pins:[[.62,.7,"P = 0.50"],[.75,.23,`P = ${fmt(p(.75,.23))}`]],
+    readout:`P(class 1 | 0.75, 0.23) = ${p(.75,.23).toFixed(3)}`
+  };
+}
+
+function ridge(alpha) {
+  const slope = .65/(1+alpha), cross = -.35/(1+alpha);
+  const fit = (x,z) => .5 + slope*(x-.5) + cross*(z-.5);
+  return {
+    height:fit, pins:[[.5,.5,"MEAN"],[.9,.1,`FIT ${fmt(fit(.9,.1))}`]],
+    readout:`Weights: (${fmt(slope)}, ${fmt(cross)})`
+  };
+}
+
+const sites = [
+  [.24,.67],[.29,.56],[.13,.58],[.13,.71],[.24,.81],
+  [.61,.29],[.49,.24],[.64,.17],[.7,.32],[.57,.4],
+  [.71,.68],[.81,.59],[.84,.75],[.72,.8],[.65,.62]
+];
+
+function kmeans(k) {
+  // Deterministic Lloyd steps on the same fifteen observations for each k.
+  const centers = [0,5,10,1,6].slice(0,k).map(i => sites[i]);
+  const distances = (x,z) => centers.map(c => sq(x,z,c));
+  for (let step=0; step<20; step++) {
+    const groups = centers.map(() => []);
+    for (const p of sites) {
+      const d = distances(...p);
+      groups[d.indexOf(Math.min(...d))].push(p);
+    }
+    groups.forEach((group,i) => {
+      if (group.length) centers[i] = [0,1].map(j => group.reduce((s,p) => s+p[j],0) / group.length);
+    });
+  }
+  const loss = (x,z) => Math.min(...distances(x,z));
+  return {
+    height:(x,z) => Math.sqrt(loss(x,z)), dots:centers, pitch:.7,
+    pins:[[...centers[0],"CENTER 01"], ...(k>1 ? [[...centers[1],"CENTER 02"]] : [])],
+    readout:`Training inertia: ${sites.reduce((s,p) => s+loss(...p),0).toFixed(3)}`
+  };
+}
+
+function knn(k) {
+  const votes = (x,z) => sites.map((p,i) => [sq(x,z,p),i])
+    .sort(([a],[b]) => a-b).slice(0,k).filter(([,i]) => i>=5 && i<10).length;
+  return {
+    height:(x,z) => votes(x,z)/k,
+    pins:[sites[0],sites[5]].map(p => [...p,`VOTE ${votes(...p)}/${k}`]),
+    readout:`At (0.61, 0.29): ${votes(...sites[5])} of ${k} vote for class 1`
+  };
+}
+
+function lasso(alpha) {
+  const loss = (a,b) => (a-.66)**2 + (b+.32)**2 + 2*alpha*(Math.abs(a)+Math.abs(b));
+  const a = Math.max(0,.66-alpha), b = Math.min(0,alpha-.32);
+  const min = loss(a,b);
+  return {
+    height:(x,z) => (loss(2*x-1,2*z-1)-min)/(loss(-1,1)-min), pitch:.76,
+    pins:[[(a+1)/2,(b+1)/2,"MINIMUM"]],
+    readout:`Optimal weights: (${fmt(a)}, ${fmt(b)})`
+  };
+}
+
+function dbscan(eps) {
+  const rows = [...sites,[.07,.08]];
+  const near = (x,z) => rows.filter(p => sq(x,z,p) <= eps*eps).length;
+  const core = rows.filter(p => near(...p)>=4);
+  const noise = rows.filter(([x,z]) => !core.some(p => sq(x,z,p)<=eps*eps));
+  const peak = Math.max(...rows.map(p => near(...p)));
+  const top = rows.find(p => near(...p) === peak);
+  return {
+    height:(x,z) => near(x,z)/Math.max(peak,8), dots:core, pitch:.58,
+    pins:[[...top,`${peak} NEARBY`], ...(noise.includes(rows.at(-1)) ? [[.07,.08,"NOISE"]] : [])],
+    readout:`${core.length} core · ${rows.length-core.length-noise.length} border · ${noise.length} noise`
+  };
+}
+
+export const models = [
+  {
+    id:"kde", name:"Kernel density estimation", build:density,
+    title:"When do two peaks become one?",
+    text:"Twelve observations share one location and seven share another. Each contributes a Gaussian bump. Widen the bandwidth to see two modes merge. Height is relative to the highest density in each view.",
+    label:"Bandwidth h", range:[.07,.36,.01,.13]
+  },
+  {
+    id:"logistic", name:"Logistic regression", build:logistic,
+    title:"How sharp is the boundary?",
+    text:"Height is the probability of class 1. The score is β(x − 0.6z − 0.2). Increase β to make probabilities more extreme. The 50% boundary stays on the same line.",
+    label:"Slope β", range:[1,22,.5,9]
+  },
+  {
+    id:"ridge", name:"Ridge regression", build:ridge,
+    title:"Can a plane shrink?",
+    text:"The four corners have targets 0.35, 1, 0 and 0.65 in order (0,0), (1,0), (0,1), (1,1). Ridge divides each slope by 1 + α here. The fitted plane rotates toward the mean height of 0.5.",
+    label:"Penalty α", range:[0,5,.05,.2]
+  },
+  {
+    id:"kmeans", name:"K-means", build:kmeans,
+    title:"Where do the valleys meet?",
+    text:"Height is the distance to the nearest fitted center. Each valley bottoms out at a center, and ridges mark ties. Change k to refit the same 15 observations. Inertia sums the squared distances at those observations.",
+    label:"Centers k", range:[1,5,1,3]
+  },
+  {
+    id:"knn", name:"K-nearest neighbors", build:knn,
+    title:"Why the sudden steps?",
+    text:"Five of the 15 observations belong to class 1. Height is the fraction of the k nearest rows voting for it. Moving across a step changes the vote by replacing a neighbor. Try k = 15.",
+    label:"Neighbors k", range:[1,15,1,5]
+  },
+  {
+    id:"lasso", name:"Lasso", build:lasso,
+    title:"Why do weights hit zero?",
+    text:"The axes are two weights from −1 to 1. The surface shows loss above its minimum, rescaled to fit. Add twice α times the sum of absolute weights to squared distance from (0.66, −0.32). Watch the minimum stick to the axes.",
+    label:"Penalty α", range:[0,.85,.01,.18]
+  },
+  {
+    id:"dbscan", name:"DBSCAN", build:dbscan,
+    title:"Which rows become core points?",
+    text:"Height counts observations within the radius, displayed on a relative scale. A training point becomes a core point at four neighbors, counting itself. A border point is within reach of a core point; all other rows are noise.",
+    label:"Radius ε", range:[.08,.42,.01,.2]
+  }
+];

@@ -252,6 +252,7 @@ function showLesson() {
   $("question").textContent = lesson.title;
   $("explanation").textContent = lesson.text;
   $("challenge").textContent = lesson.try;
+  $("lessonModel").hidden = !steps[current].dataset.model || $("modelsLink").hidden;
   $("next").textContent = current === lessons.length - 1 ? "Open projection lab ↓" : "Next lesson →";
   steps.forEach((button,i) => button.setAttribute("aria-pressed", i === current));
   for (const lang of ["rust","python"]) $(lang).setAttribute("aria-pressed", lang === language);
