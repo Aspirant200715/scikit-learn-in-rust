@@ -294,6 +294,13 @@ by AIC or BIC. [Sign changes, interpolation and selection checks →](tests/lars
 
 ### Fit a robust trend
 
+`QuantileRegressor` estimates a conditional percentile. For example,
+`.with_quantile(0.9)` charges nine times as much for underprediction as
+for overprediction. Set `alpha` to penalize the absolute slopes. The solver
+works directly on weighted dense or CSR rows, using a small dense matrix
+for the active coefficients. Compare `objective` with `y.dot(&fit.dual)`
+to check the fit. [Dual certificates and sparse examples →](tests/quantile.rs)
+
 `HuberRegressor` fits slopes and a noise scale together. A residual beyond
 `epsilon * scale` has bounded influence on the gradient. At each trial
 Rust finds the scale by partitioning the residuals around successive
@@ -856,8 +863,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 147 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, cross-validated logistic and ridge models, Huber, RANSAC, least-angle regression, orthogonal matching pursuit, multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 60 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 148 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, cross-validated logistic and ridge models, quantile regression, Huber, RANSAC, least-angle regression, orthogonal matching pursuit, multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 59 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

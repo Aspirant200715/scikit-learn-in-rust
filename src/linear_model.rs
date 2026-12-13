@@ -32,8 +32,8 @@ mod ridge;
 pub use ridge::{RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision, RidgeSelection};
 mod robust;
 pub use robust::{
-    HuberFit, HuberRegressor, RANSACRegressor, RansacFit, RansacLoss, TheilSenFit, TheilSenOptions,
-    TheilSenRegressor,
+    HuberFit, HuberRegressor, QuantileFit, QuantileRegressor, RANSACRegressor, RansacFit,
+    RansacLoss, TheilSenFit, TheilSenOptions, TheilSenRegressor,
 };
 mod selection;
 pub use selection::{LarsCV, LarsCriterion, LarsSelection, LassoLarsCV, LassoLarsIC};
@@ -41,7 +41,7 @@ pub use selection::{LarsCV, LarsCriterion, LarsSelection, LassoLarsCV, LassoLars
 #[cfg(feature = "full")]
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_linear::{QuantileRegressor, SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd};
+pub use ferrolearn_linear::{SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd};
 
 #[derive(Clone, Debug)]
 pub struct LinearModel {

@@ -6,6 +6,8 @@ use rayon::prelude::*;
 
 mod huber;
 pub use huber::{HuberFit, HuberRegressor};
+mod quantile;
+pub use quantile::{QuantileFit, QuantileRegressor};
 mod ransac;
 pub use ransac::{RANSACRegressor, RansacFit, RansacLoss};
 

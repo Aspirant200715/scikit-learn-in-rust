@@ -287,4 +287,24 @@ theorem mean_logit (models : List (Int × Int)) (x : Int) :
     simp only [List.map_cons,List.sum_cons]
     grind
 
+-- A weighted pinball term is the support function of the interval
+-- [w*(q-1), w*q]. Here `lo` and `hi` include weight and scale.
+def pinball (lo hi r : Int) := if r < 0 then lo*r else hi*r
+
+theorem pinball_support (lo hi u r : Int) (left : lo ≤ u) (right : u ≤ hi) :
+    u*r ≤ pinball lo hi r := by
+  unfold pinball
+  split
+  · have := Int.mul_le_mul_of_nonneg_right left (show 0 ≤ -r by omega)
+    grind
+  · exact Int.mul_le_mul_of_nonneg_right right (by omega)
+
+-- Scalar dual lower bound: summing these inequalities over residuals
+-- and slopes cancels the design terms via g = Xᵀu. The intercept has
+-- penalty zero, hence its correlation must vanish.
+theorem quantile_bound (lo hi u r t g b : Int)
+    (left : lo ≤ u) (right : u ≤ hi) (neg : -t ≤ g) (pos : g ≤ t) :
+    u*r + g*b ≤ pinball lo hi r + t*magnitude b :=
+  Int.add_le_add (pinball_support lo hi u r left right) (support_bound t g b neg pos)
+
 end Coordinate
