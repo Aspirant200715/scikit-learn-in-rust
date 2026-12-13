@@ -130,6 +130,27 @@ LDA when the target fits the available class directions; otherwise it
 chooses PCA or the identity. You can also supply a matrix or use `"random"`.
 Pairwise work is quadratic, but training avoids a square distance matrix.
 
+## 🏷️ Learning from partial labels
+
+Use `semi_supervised::UNLABELED` for unknown Rust class IDs. `LabelPropagation`
+keeps the seed labels fixed; `LabelSpreading` blends them with neighbor
+scores. Both work with dense and CSR features. The default RBF graph takes
+quadratic space during fitting. Choose `Affinity::Knn(k)` to keep only
+`k` neighbor IDs per row. `SelfTrainingClassifier` instead refits a classifier
+on confident predictions. [See the Rust examples and checks](tests/semi_supervised.rs).
+
+```rust
+use sklearn_rust::{array, semi_supervised::{LabelPropagation, UNLABELED}};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![[0.], [0.15], [0.4], [0.6], [0.7], [1.]];
+    let y = array![2, UNLABELED, UNLABELED, UNLABELED, UNLABELED, 9];
+    let fit = LabelPropagation::default().fit(&x, &y)?;
+    assert_eq!(fit.transduction(), array![2, 2, 2, 9, 9, 9]);
+    Ok(())
+}
+```
+
 ## 📐 Covariance and sparse precision
 
 `EmpiricalCovariance`, `ShrunkCovariance`, `LedoitWolf` and `OAS` support
@@ -266,9 +287,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 84 | Kernel ridge, kernel PCA, LDA, QDA, covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 87 | Semi-supervised classification, kernel ridge, kernel PCA, LDA, QDA, covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 119 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 116 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
