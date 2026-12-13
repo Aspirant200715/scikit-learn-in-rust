@@ -70,6 +70,34 @@ fn main() -> sklearn_rust::Result<()> {
 
 ## 🛠️ Native commands
 
+### Train from CSV
+
+Run these commands from the checkout with stable Rust. The [CLI](cli/src)
+uses the same streaming estimators as the library. Try predicting trip
+duration from distance and number of stops:
+
+```sh
+cargo ml fit ridge cli/examples/trips.csv target/trips.json --target minutes
+cargo ml score target/trips.json cli/examples/held-out.csv
+cargo ml predict target/trips.json cli/examples/held-out.csv
+cargo ml update target/trips.json cli/examples/more-trips.csv
+cargo ml inspect target/trips.json
+```
+
+Before the update, predictions are **8, 12 and 4 minutes** (held-out
+R² = 0.96). The test file reverses the feature order. Headers determine
+the order, and prediction ignores the optional target. Use unique headers
+and finite numeric features. `fit` creates a new file; `update` replaces it
+after validating the new state. Set `--batch-size` to change the default
+8,192 rows per batch.
+
+For classification, use `cargo ml fit gaussian-nb train.csv target/classes.json
+--target species`. Targets can be strings. `cargo ml predict target/classes.json
+test.csv --proba` writes a CSV with one column per class. `score` reports
+accuracy. Run `cargo ml --help` for the full list.
+
+### Build and check the project
+
 Run `cargo xtask --help` from the checkout. The tools live in a separate
 [Rust workspace member](tools/src/main.rs). Cargo builds the estimator
 library independently of the tooling and Python extension.

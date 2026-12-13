@@ -7,7 +7,8 @@ reference comparison. Keep commits focused on one feature.
 ## Local checks
 
 Use stable Rust and system OpenBLAS for `full`. All project commands are
-Rust binaries. `cargo xtask --help` lists the commands in [tools/src](tools/src).
+Rust binaries. `cargo ml --help` lists the [CSV commands](cli/src) and
+`cargo xtask --help` lists the commands in [tools/src](tools/src).
 Install [elan](https://github.com/leanprover/elan) for the pinned Lean proofs.
 
 ```sh
@@ -15,6 +16,7 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --exclude sklearn-rust-python --all-targets --all-features -- -D warnings
 cargo test --locked
 cargo test --locked --features full,serde
+cargo test --locked -p sklearn-cli
 cargo xtask catalog
 cargo xtask terrain
 lake build

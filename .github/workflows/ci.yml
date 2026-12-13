@@ -31,6 +31,7 @@ jobs:
       - run: cargo clippy --workspace --exclude sklearn-rust-python --all-targets --all-features --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo test --locked --features full,serde
+      - run: cargo test --locked -p sklearn-cli
       - run: cargo run --locked --example workflow --features full
       - run: cargo xtask catalog
       - run: cargo xtask terrain

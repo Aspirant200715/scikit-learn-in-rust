@@ -1,2 +1,3 @@
 [alias]
 xtask = "run --quiet --locked --package xtask --"
+ml = "run --quiet --release --locked --package sklearn-cli --"

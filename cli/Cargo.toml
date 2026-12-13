@@ -1,0 +1,18 @@
+[package]
+name = "sklearn-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "sklearn-rust"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+csv = "1.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sklearn_rust = { package = "scikit-learn-in-rust", path = "..", features = ["serde"] }
+tempfile = "3"
