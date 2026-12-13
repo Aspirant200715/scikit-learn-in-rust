@@ -51,6 +51,17 @@ theorem power_score_shift (a b v c jacobian : Int) :
     (a*a*c + a*b*v) - (a*a*jacobian + a*b)*v = a*a*(c-jacobian*v) := by
   grind
 
+-- A k-means bin split at the midpoint between two sorted centers
+-- assigns the right half to a center at least as close as the left.
+theorem bin_midpoint (a b x : Int) (sorted : a ≤ b) (right : a+b ≤ 2*x) :
+    (x-b)*(x-b) ≤ (x-a)*(x-a) := by
+  have h := Int.mul_nonneg (show 0 ≤ b-a by omega) (show 0 ≤ 2*x-a-b by omega)
+  grind
+
+-- Adjacent one-hot feature blocks cannot encode the same coordinate.
+theorem bin_disjoint (base width i j : Nat) (hi : i < width) :
+    base + i < base + width + j := by omega
+
 -- The correction to a diagonal (variance) cannot be negative.
 theorem variance_correction (a b x y : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) :
     0 ≤ a*b*(y-x)*(y-x) := by

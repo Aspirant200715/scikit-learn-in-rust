@@ -4,6 +4,7 @@ use crate::{
     csr::{CsrMatrix, Features},
     mt19937::Mt19937,
 };
+use ndarray::ArrayView1;
 use rayon::prelude::*;
 use statrs::distribution::{ContinuousCDF, Normal};
 
@@ -63,7 +64,7 @@ fn dense(x: &Matrix, p: usize) -> Result<()> {
 // Type 2 sample quantile: take the first order statistic whose cumulative
 // mass reaches the requested rank. Average neighbors at a jump boundary.
 // `zeros` counts unmaterialized values preceding all the sorted entries.
-fn landmark(values: &[f64], zeros: usize, f: f64) -> f64 {
+pub(super) fn landmark(values: &[f64], zeros: usize, f: f64) -> f64 {
     let n = zeros + values.len();
     if n == 0 {
         return f64::NAN;
@@ -78,7 +79,23 @@ fn landmark(values: &[f64], zeros: usize, f: f64) -> f64 {
     }
 }
 
-fn weighted(values: &[(f64, f64)], f: f64) -> f64 {
+pub(super) fn weighted_cdf(col: ArrayView1<'_, f64>, w: &Vector) -> Vec<(f64, f64)> {
+    let mut pairs: Vec<_> = col
+        .iter()
+        .copied()
+        .zip(w.iter().copied())
+        .filter(|(v, m)| !v.is_nan() && *m > 0.)
+        .collect();
+    pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let mut mass = 0.;
+    for (_, v) in &mut pairs {
+        mass += *v;
+        *v = mass;
+    }
+    pairs
+}
+
+pub(super) fn weighted(values: &[(f64, f64)], f: f64, average: bool) -> f64 {
     let Some(&(_, mass)) = values.last() else {
         return f64::NAN;
     };
@@ -87,18 +104,44 @@ fn weighted(values: &[(f64, f64)], f: f64) -> f64 {
         .partition_point(|&(_, w)| w < t)
         .min(values.len() - 1);
     let (v, w) = values[i];
-    if w - t <= f64::EPSILON && i + 1 < values.len() {
+    if average && w - t <= f64::EPSILON && i + 1 < values.len() {
         v.midpoint(values[i + 1].0)
     } else {
         v
     }
 }
 
+pub(super) fn validate_weights(n: usize, weights: Option<&Vector>) -> Result<()> {
+    if let Some(w) = weights {
+        let total = w.sum();
+        if w.len() != n
+            || w.iter().any(|v| !v.is_finite() || *v < 0.)
+            || !total.is_finite()
+            || total <= 0.
+        {
+            return Err("expected nonnegative weights with positive finite mass");
+        }
+    }
+    Ok(())
+}
+
 // All dense columns see the same resampled rows. Weights are used only
 // once, either for the draws here or for the exact empirical CDF.
-fn draw(n: usize, m: usize, weights: Option<&Vector>, rng: &mut Mt19937) -> Vec<usize> {
+pub(super) fn sample(
+    n: usize,
+    limit: Option<usize>,
+    weights: Option<&Vector>,
+    rng: &mut Mt19937,
+) -> Result<Option<Vec<usize>>> {
+    validate_weights(n, weights)?;
+    let Some(m) = limit.filter(|&m| m < n) else {
+        return Ok(None);
+    };
+    if m == 0 {
+        return Err("subsample size must be positive");
+    }
     let Some(weights) = weights else {
-        return (0..m).map(|_| rng.interval(n - 1)).collect();
+        return Ok(Some((0..m).map(|_| rng.interval(n - 1)).collect()));
     };
     let mut cdf = weights.to_vec();
     let mut mass = 0.;
@@ -106,12 +149,14 @@ fn draw(n: usize, m: usize, weights: Option<&Vector>, rng: &mut Mt19937) -> Vec<
         mass += *v;
         *v = mass;
     }
-    (0..m)
-        .map(|_| {
-            let t = (rng.uniform() * mass).min(mass.next_down());
-            cdf.partition_point(|&v| v <= t)
-        })
-        .collect()
+    Ok(Some(
+        (0..m)
+            .map(|_| {
+                let t = (rng.uniform() * mass).min(mass.next_down());
+                cdf.partition_point(|&v| v <= t)
+            })
+            .collect(),
+    ))
 }
 
 impl QuantileTransformer {
@@ -144,16 +189,6 @@ impl QuantileTransformer {
             Features::Dense(a) => dense(a, p)?,
             Features::Sparse(_) => x.validate(|&v| self.ignore_implicit_zeros || v >= 0.)?,
         }
-        if let Some(w) = weights {
-            let total = w.sum();
-            if w.len() != n
-                || w.iter().any(|v| !v.is_finite() || *v < 0.)
-                || !total.is_finite()
-                || total <= 0.
-            {
-                return Err("expected nonnegative weights with positive finite mass");
-            }
-        }
         let step = 1. / k.saturating_sub(1).max(1) as f64;
         let references = Vector::from_shape_fn(k, |i| {
             if k > 1 && i + 1 == k {
@@ -168,10 +203,7 @@ impl QuantileTransformer {
         let mut rng = Mt19937::new(self.seed);
         match x {
             Features::Dense(a) => {
-                let ids = self
-                    .subsample
-                    .filter(|&m| m < n)
-                    .map(|m| draw(n, m, weights, &mut rng));
+                let ids = sample(n, self.subsample, weights, &mut rng)?;
                 columns
                     .axis_iter_mut(Axis(0))
                     .into_par_iter()
@@ -179,20 +211,9 @@ impl QuantileTransformer {
                     .for_each(|(j, mut dst)| {
                         let col = a.column(j);
                         if let Some(w) = weights.filter(|_| ids.is_none()) {
-                            let mut pairs: Vec<_> = col
-                                .iter()
-                                .copied()
-                                .zip(w.iter().copied())
-                                .filter(|(v, m)| !v.is_nan() && *m > 0.)
-                                .collect();
-                            pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-                            let mut mass = 0.;
-                            for (_, v) in &mut pairs {
-                                mass += *v;
-                                *v = mass;
-                            }
+                            let pairs = weighted_cdf(col, w);
                             for (out, &f) in dst.iter_mut().zip(&fractions) {
-                                *out = weighted(&pairs, f);
+                                *out = weighted(&pairs, f, true);
                             }
                         } else {
                             let mut values: Vec<_> = match &ids {

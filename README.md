@@ -907,6 +907,12 @@ and zero. For strictly positive features, use `PowerMethod::BoxCox`.
 Both methods skip missing observations, preserve NaNs and standardize the
 result by default. [Likelihood and inverse checks →](tests/power.rs)
 
+`KBinsDiscretizer` divides each column into equal widths, quantiles or
+one-dimensional k-means regions. Use `transform` for ordinal codes and
+`transform_sparse` for one-hot columns. Each input field contributes one
+stored entry, even with 100,000 bins. Inverse transforms return interval
+midpoints. [Weighted and wide-output checks →](tests/discretization.rs)
+
 ## 🧩 Encode categories
 
 `LabelEncoder` learns a sorted target vocabulary. `LabelBinarizer` uses
@@ -996,8 +1002,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 160 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 47 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 161 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 46 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

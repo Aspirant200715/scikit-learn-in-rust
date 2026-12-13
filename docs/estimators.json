@@ -173,7 +173,7 @@
   {"module": "pipeline", "name": "Pipeline", "source": "ferrolearn"},
   {"module": "preprocessing", "name": "Binarizer", "source": "core", "python": true},
   {"module": "preprocessing", "name": "FunctionTransformer", "source": "core"},
-  {"module": "preprocessing", "name": "KBinsDiscretizer", "source": "ferrolearn"},
+  {"module": "preprocessing", "name": "KBinsDiscretizer", "source": "core"},
   {"module": "preprocessing", "name": "KernelCenterer", "source": "core", "python": true},
   {"module": "preprocessing", "name": "LabelBinarizer", "source": "core"},
   {"module": "preprocessing", "name": "LabelEncoder", "source": "core"},
