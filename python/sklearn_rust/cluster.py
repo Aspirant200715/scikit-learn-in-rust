@@ -22,8 +22,11 @@ class _Centroids(_Estimator):
             model = _native.Centroids(x, settings, initial, weights, *self._options(online))
         self.cluster_centers_ = model.centers()
         inertia, iterations, steps = model.diagnostics()
+        labels = model.labels()
+        if labels is not None:
+            labels = labels.view(np.intp)
         for name, value in (("inertia_", inertia), ("n_iter_", iterations), ("n_steps_", steps),
-                            ("labels_", model.labels()), ("_counts", model.counts())):
+                            ("labels_", labels), ("_counts", model.counts())):
             if value is None:
                 self.__dict__.pop(name, None)
             else:
@@ -34,7 +37,8 @@ class _Centroids(_Estimator):
         return self._train(X, sample_weight, False)
 
     def predict(self, X):
-        return self._fitted().predict(_features(X))
+        # Keep mixed lists of labels and NumPy argmin results usable as indices.
+        return self._fitted().predict(_features(X)).view(np.intp)
 
     def transform(self, X):
         return self._fitted().transform(_features(X))
@@ -173,7 +177,7 @@ class MeanShift(_Estimator):
         return self.fit(X).labels_
 
     def predict(self, X):
-        return self._fitted().predict(_array(X))
+        return self._fitted().predict(_array(X)).view(np.intp)
 
 
 class AffinityPropagation(_Estimator):
@@ -200,6 +204,7 @@ class AffinityPropagation(_Estimator):
             else:
                 values = p
         model, attrs = _native.Exemplars.fit(x, settings, common, values)
+        attrs["cluster_centers_indices_"] = attrs["cluster_centers_indices_"].view(np.intp)
         if "cluster_centers_" in attrs:
             attrs["cluster_centers_"] = _unpack(attrs["cluster_centers_"])
         elif self.affinity == "euclidean":
