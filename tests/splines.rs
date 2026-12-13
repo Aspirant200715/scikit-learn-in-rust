@@ -28,6 +28,22 @@ fn quadratic_basis_and_tangent_extension() -> Result<()> {
 }
 
 #[test]
+fn linear_extension_uses_each_columns_own_end_intervals() -> Result<()> {
+    let cfg = SplineTransformer {
+        extrapolation: Extrap::Linear,
+        knots: SplineKnots::Explicit(array![[0., 0.], [1., 3.], [2., 4.]]),
+        ..SplineTransformer::new(3, 1)
+    };
+    let fit = cfg.fit(&array![[0., 0.], [2., 4.]])?;
+    let z = fit.transform(&array![[3., -3.], [-1., 5.]])?;
+    assert_eq!(
+        z,
+        array![[0., -1., 2., 2., -1., 0.], [2., -1., 0., 0., -1., 2.]]
+    );
+    Ok(())
+}
+
+#[test]
 fn periodic_nonuniform_knots_wrap_without_duplicate_csr_indices() -> Result<()> {
     let cfg = SplineTransformer {
         knots: SplineKnots::Explicit(array![[0.], [3.], [8.], [24.]]),
