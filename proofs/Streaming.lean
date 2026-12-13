@@ -115,6 +115,23 @@ theorem reachability_cut (old core distance r : Int) :
       old ≤ r ∨ (core ≤ r ∧ distance ≤ r) := by
   omega
 
+-- A strict cut in mutual reachability connects exactly the close pairs
+-- whose endpoints both satisfy the core test (DBSCAN without borders).
+theorem mutual_reachability_cut (a b distance r : Int) :
+    max (max a b) distance < r ↔ a < r ∧ b < r ∧ distance < r := by
+  omega
+
+-- The excess-of-mass objective for two disjoint child subtrees separates.
+-- A branch beats every descendant combination iff it beats the two optima.
+theorem stability_selection (parent left right : Int) :
+    left + right ≤ parent ↔
+      ∀ a b : Int, a ≤ left → b ≤ right → a + b ≤ parent := by
+  constructor
+  · intro h a b ha hb
+    omega
+  · intro h
+    exact h left right (by omega) (by omega)
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by

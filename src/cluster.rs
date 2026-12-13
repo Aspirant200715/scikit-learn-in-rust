@@ -16,6 +16,8 @@ mod density;
 pub use density::{DBSCAN, DensityClusters};
 mod distance;
 pub use distance::DistanceMetric;
+mod hdbscan;
+pub use hdbscan::{ClusterCenters, ClusterSelection, HDBSCAN, HdbscanClusters};
 mod mean_shift;
 pub use mean_shift::{MeanShift, MeanShiftClusters, estimate_bandwidth, get_bin_seeds};
 mod mini_batch;
@@ -28,4 +30,4 @@ pub use spectral::{Biclusters, SpectralBiclustering, SpectralCoclustering};
 #[cfg(feature = "full")]
 pub use ferrolearn_cluster as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_cluster::{Hdbscan as HDBSCAN, SpectralClustering};
+pub use ferrolearn_cluster::SpectralClustering;

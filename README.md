@@ -465,6 +465,15 @@ fn main() -> sklearn_rust::Result<()> {
 `-1` means noise. Xi spans include both endpoints and index the fitted
 ordering, while labels and reachability values index the original rows.
 
+`HDBSCAN::new(5).fit(&x)?` builds a minimum spanning tree using the
+greater of each pair's distance and its two core radii. Choose stable
+branches with `ClusterSelection::Eom` or fine-grained groups with
+`ClusterSelection::Leaf`. The result includes membership strengths and
+offers `dbscan_clustering(distance, min_size)` to cut the tree without
+border points. Optional centroids and medoids use those strengths as
+weights. The exact spanning-tree pass takes quadratic time and linear
+working space in the row count; it never builds a pairwise distance table.
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -610,9 +619,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 117 | OPTICS, BIRCH, hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
+| Rust core in this repository | 118 | HDBSCAN, OPTICS, BIRCH, hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 86 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 85 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
