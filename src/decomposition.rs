@@ -7,7 +7,10 @@ mod kernel;
 mod latent;
 mod projection;
 pub use kernel::{KernelPCA, KernelProjection};
-pub use latent::{FastICA, IcaAlgorithm, IcaContrast, IcaSolver, IcaWhiten, IndependentSources};
+pub use latent::{
+    FactorAnalysis, FactorModel, FactorRotation, FactorSolver, FastICA, IcaAlgorithm, IcaContrast,
+    IcaSolver, IcaWhiten, IndependentSources,
+};
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 

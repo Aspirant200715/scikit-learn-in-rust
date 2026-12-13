@@ -3,7 +3,9 @@ use crate::{Axis, Matrix, Result, Vector, check, csr::Features};
 use nalgebra::DMatrix;
 use ndarray::linalg::general_mat_mul;
 
+mod factor;
 mod ica;
+pub use factor::{FactorAnalysis, FactorModel, FactorRotation, FactorSolver};
 pub use ica::{FastICA, IcaAlgorithm, IcaContrast, IcaSolver, IcaWhiten, IndependentSources};
 
 fn mean(x: &Matrix) -> Result<Vector> {

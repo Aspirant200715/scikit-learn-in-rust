@@ -134,4 +134,20 @@ theorem ica_remix (a b d x y : Int) (orthogonal : a^2+b^2 = d^2) :
   have := congrArg (fun v => v*y) orthogonal
   grind
 
+-- For a centered observation x, the posterior factor z satisfies
+-- z = W Ψ⁻¹(x − Wᵀz). Write h = Wᵀz and clear the denominators in
+-- the diagonal precisions d. The residual form avoids subtracting two
+-- large nearly equal terms when evaluating the Gaussian quadratic.
+theorem factor_energy (rows : List (Int × Int × Int)) (zSq : Int)
+    (posterior : zSq = (rows.map (fun (x,h,d) => h*d*(x-h))).sum) :
+    zSq + (rows.map (fun (x,h,d) => (x-h)^2*d)).sum =
+    (rows.map (fun (x,h,d) => x*d*(x-h))).sum := by
+  subst zSq
+  induction rows with
+  | nil => simp
+  | cons head rest ih =>
+    rcases head with ⟨x,h,d⟩
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
 end Kernels
