@@ -1406,6 +1406,54 @@ fit = FactorAnalysis(1).fit(x)
 test = [[1,1],[1,-1]]
 print("Noise", fit.noise_variance_)
 print("Log likelihoods", fit.score_samples(test))`
+  },
+  {
+    title: "Can two parts explain four recordings?",
+    text: "Each row records the intensity in three frequency bands at one instant. The first two bands rise and fall together. Nonnegative matrix factorization learns a short list of sound profiles and a volume for each one at each instant. Multiply the volumes by the profiles and compare the result with the original recording.",
+    try: "Compare one part with two. Then add a recording where only the middle band is active. Does the two-part model still reconstruct every row?",
+    imports: "decomposition::NMF",
+    rust: `let x = array![[2.,1.,0.],[4.,2.,0.],
+               [0.,0.,3.],[2.,1.,3.]];
+for k in 1..=2 {
+    let (fit, volumes) = NMF::new(k).fit_transform(&x)?;
+    let rebuilt = fit.inverse_transform(&volumes)?;
+    println!("Parts {k}, error {:.4}", fit.reconstruction_err);
+    println!("Last frame {}", rebuilt.row(3));
+}`,
+    python: `from sklearn_rust import NMF
+
+x = [[2,1,0],[4,2,0],[0,0,3],[2,1,3]]
+for k in [1,2]:
+    fit = NMF(k, random_state=0)
+    volumes = fit.fit_transform(x)
+    rebuilt = fit.inverse_transform(volumes)
+    print("Parts", k, "error", round(fit.reconstruction_err_, 4))
+    print("Last frame", rebuilt[3])`
+  },
+  {
+    title: "How much should last week influence tomorrow?",
+    text: "Two bike docks share ten pickups per day. For eight days the station is busiest, then campus takes the lead. A one-component model learns how to split the total between docks. KL loss fits count data. Each update discounts earlier observations by the memory factor.",
+    try: "Set the memory factor to 1, then to 0. Which estimate follows the latest day exactly? Which would you choose if the shift was caused by a one-day event?",
+    imports: "decomposition::MiniBatchNMF",
+    rust: `let old = array![[9.,1.]];
+let recent = array![[1.,9.]];
+let mut cfg = MiniBatchNMF::new(1);
+cfg.options.beta_loss = 1.;
+cfg.forget_factor = 0.8;
+let mut fit = cfg.partial_fit(&old)?;
+for _ in 1..8 { fit.partial_fit(&old)?; }
+for _ in 0..2 { fit.partial_fit(&recent)?; }
+let volume = fit.transform(&recent)?;
+println!("Station, campus: {}", fit.inverse_transform(&volume)?);`,
+    python: `from sklearn_rust import MiniBatchNMF
+
+old, recent = [[9,1]], [[1,9]]
+fit = MiniBatchNMF(1, beta_loss="kullback-leibler",
+                   forget_factor=.8, random_state=0)
+for day in [old]*8 + [recent]*2:
+    fit.partial_fit(day)
+volume = fit.transform(recent)
+print("Station, campus:", fit.inverse_transform(volume))`
   }
 ];
 

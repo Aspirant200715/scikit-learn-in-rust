@@ -39,6 +39,8 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [one-class detection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/one-class),
 [source separation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/fastica),
 [factor analysis](https://dmoliveira.github.io/scikit-learn-in-rust/#models/factor-analysis),
+[NMF spectrograms](https://dmoliveira.github.io/scikit-learn-in-rust/#models/nmf),
+[mini-batch NMF](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mini-batch-nmf),
 [K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kmeans),
 [mini-batch updates](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mini-batch),
 [bisecting K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/bisecting),

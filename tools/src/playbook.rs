@@ -245,6 +245,7 @@ pub fn lessons() -> Result<()> {
         const {robustChecks,pursuitFits,angleFits,huberFits,consensusFits}=await import('./robust-data.js');
         const {validationChecks,planes,deletedFits,marginFits,logitFits,durationFits}=await import('./validation-data.js');
         const {onlineChecks,windFits,frontFits,supportFits,audioFits,factorFits}=await import('./online-data.js');
+        const {nmfChecks,noteFits,pickupFits}=await import('./nonnegative-data.js');
         const specs=[['kmeans',lloyd],['mini-batch',stream],['bisecting',divisions],
                      ['mean-shift',modes],['affinity',exemplars],['ward',wardCuts],
                      ['birch',birchTrees],['optics',prefixes],['hdbscan',strengths],['spectral',partitions],
@@ -258,7 +259,8 @@ pub fn lessons() -> Result<()> {
                      ['ridge-classifier',marginFits,validationChecks],['logistic-cv',logitFits,validationChecks],
                      ['quantile',durationFits,validationChecks],['sgd-regression',windFits,onlineChecks],
                      ['sgd-classifier',frontFits,onlineChecks],['one-class',supportFits,onlineChecks],
-                     ['fastica',audioFits,onlineChecks],['factor-analysis',factorFits,onlineChecks]];
+                     ['fastica',audioFits,onlineChecks],['factor-analysis',factorFits,onlineChecks],
+                     ['nmf',noteFits,nmfChecks],['mini-batch-nmf',pickupFits,nmfChecks]];
         let max=0;
         for(const [id,fits,checks=clusterChecks] of specs) {
             const model=models.find(m=>m.id===id);

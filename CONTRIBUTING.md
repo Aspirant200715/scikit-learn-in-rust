@@ -64,6 +64,9 @@ deleted residuals independently of the fast solver.
 `examples/online_surfaces.rs` exports successive SGD updates, novelty scores,
 an ICA filter and sensor likelihoods. The browser checks each slider position
 against predictions from the corresponding fitted Rust model.
+`examples/nonnegative_surfaces.rs` fits a spectrogram at four ranks and
+updates a pickup map at 21 memory settings. Its probes use the complete
+Rust reconstructions to check the compact factors used by Three.js.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered

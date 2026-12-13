@@ -12,6 +12,7 @@ import {groupFits,validations} from "./penalty-data.js";
 import {atoms,pursuitFits,angleFits,readings,huberFits,stations,consensusFits} from "./robust-data.js";
 import {planes,deletedFits,marginFits,logitFits,durationFits} from "./validation-data.js";
 import {windFits,frontFits,normalSites,supportFits,audioFits,factorFits} from "./online-data.js";
+import {noteFits,pickupFits} from "./nonnegative-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -456,6 +457,35 @@ function instruments(noise) {
     height:probe,probe,pitch:.65,
     pins:[[.33,.33,"AGREE"],[.76,.24,"DISAGREE"]],
     readout:`Fitted correlation ${r.toFixed(3)} · estimated noise variance ${variance.toFixed(3)}`
+  };
+}
+
+function notes(k) {
+  const [weights,spectra,error]=noteFits[k-1];
+  // Interpolate each activation along time and each spectrum along
+  // frequency. Their sum of products is the reconstructed surface.
+  const sample=(row,t)=>{
+    const u=Math.max(0,Math.min(row.length-1,t*(row.length-1)));
+    const i=Math.min(row.length-2,Math.floor(u));
+    return row[i]*(1-u+i)+row[i+1]*(u-i);
+  };
+  const tracks=spectra.map((_,j)=>weights.map(row=>row[j]));
+  const probe=(t,f)=>spectra.reduce((s,row,j)=>s+sample(tracks[j],t)*sample(row,f),0);
+  return {
+    height:probe,probe,pitch:.62,
+    pins:[[.22,.72,"TREBLE"],[.75,.22,"BASS"]],
+    readout:`Relative error ${(100*error).toFixed(2)}% · ${k*130} factor values for 4,225 cells`
+  };
+}
+
+function pickups(memory) {
+  const [a,b]=pickupFits[Math.round(20*memory)];
+  const station=(x,z)=>1+90*Math.exp(-34*sq(x,z,[.25,.6875]))+46*Math.exp(-54*sq(x,z,[.3,.28]));
+  const probe=(x,z)=>a*station(x,z)+b*station(1-x,1-z);
+  return {
+    probe,height:(x,z)=>probe(x,z)/91,pitch:.61,
+    pins:[[.25,.6875,"STATION"],[.75,.3125,"CAMPUS"]],
+    readout:`Estimated pickups · station ${probe(.25,.6875).toFixed(1)} · campus ${probe(.75,.3125).toFixed(1)}`
   };
 }
 
@@ -993,5 +1023,17 @@ export const models = [
     title:"When should two sensors agree?",
     text:"Both sensors measure one hidden signal, each with its own noise. The axes show their readings. Height is the fitted Gaussian density relative to its peak. Add independent noise to the training readings and see how the narrow ridge of agreement broadens.",
     label:"Noise σ",range:[.2,1.5,.1,.5]
+  },
+  {
+    id:"nmf",name:"Nonnegative matrix factorization",build:notes,
+    title:"How many sounds make this chord?",
+    text:"The axes are time and frequency. Height shows reconstructed sound intensity. Each part has a fixed frequency profile and a volume that changes over time. NMF adds the parts together. Increase the rank and watch for a faint fourth sound near the end.",
+    label:"Parts",range:[1,4,1,3]
+  },
+  {
+    id:"mini-batch-nmf",name:"Mini-batch NMF",build:pickups,
+    title:"Where should the bikes wait tomorrow?",
+    text:"Bike pickups clustered near the station for eight days, then shifted toward campus for two days. MiniBatchNMF updates one spatial profile per day. Height estimates pickups at each location. Lower the memory factor to give yesterday’s evidence more weight than last week’s.",
+    label:"Memory",range:[0,1,.05,.8]
   }
 ];
