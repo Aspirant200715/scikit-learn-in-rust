@@ -278,8 +278,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<forest::Grove>()?;
     m.add_class::<boosting::Boost>()?;
     m.add_function(wrap_pyfunction!(dbscan, m)?)?;
-    m.add_class::<neighbors::NeighborVotes>()?;
+    m.add_class::<neighbors::NeighborIndex>()?;
     m.add_class::<neighbors::ClassMeans>()?;
-    m.add_class::<neighbors::NeighborMean>()?;
     m.add_class::<Density>()
 }

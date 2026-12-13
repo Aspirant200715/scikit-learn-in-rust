@@ -1,13 +1,7 @@
 use super::{Classes, X, Y, invalid};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
-use sklearn_rust::{
-    Array2, Matrix,
-    neighbors::{
-        FittedKNeighborsClassifier, FittedKNeighborsRegressor, Graph, KNeighborsClassifier,
-        KNeighborsRegressor, NearestCentroid, Weights,
-    },
-};
+use sklearn_rust::neighbors::*;
 
 #[pyclass]
 pub struct ClassMeans(NearestCentroid);
@@ -40,87 +34,205 @@ fn weighting(weights: &str) -> PyResult<Weights> {
     }
 }
 
-type Neighbors<'py> = (Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<usize>>);
+type Edges<'py> = (
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray1<usize>>,
+    Bound<'py, PyArray1<usize>>,
+);
 
-fn query<'py>(
-    py: Python<'py>,
-    x: X<'_>,
-    search: impl FnOnce(&Matrix) -> sklearn_rust::Result<Graph> + Send,
-) -> PyResult<Neighbors<'py>> {
-    let x = x.as_array().to_owned();
-    let (distances, indices) = py
-        .detach(move || {
-            let graph = search(&x)?;
-            let shape = (graph.len(), graph[0].len());
-            let mut distances = Matrix::zeros(shape);
-            let mut indices = Array2::zeros(shape);
-            for (i, row) in graph.into_iter().enumerate() {
-                for (j, (idx, d)) in row.into_iter().enumerate() {
-                    indices[[i, j]] = idx;
-                    distances[[i, j]] = d;
-                }
-            }
-            Ok::<_, sklearn_rust::Error>((distances, indices))
-        })
-        .map_err(invalid)?;
-    Ok((distances.into_pyarray(py), indices.into_pyarray(py)))
+enum Model {
+    Search(Index),
+    Votes(FittedKNeighborsClassifier),
+    Mean(FittedKNeighborsRegressor),
+    Outlier(FittedLocalOutlierFactor),
 }
 
 #[pyclass]
-pub struct NeighborVotes(FittedKNeighborsClassifier);
+pub struct NeighborIndex(Model);
+
+impl NeighborIndex {
+    fn index(&self) -> &Index {
+        match &self.0 {
+            Model::Search(index) => index,
+            Model::Votes(m) => m.index(),
+            Model::Mean(m) => m.index(),
+            Model::Outlier(m) => m.index(),
+        }
+    }
+}
+
 #[pymethods]
-impl NeighborVotes {
+impl NeighborIndex {
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>, k: usize, weights: &str) -> PyResult<Self> {
-        let config = KNeighborsClassifier::new()
-            .with_n_neighbors(k)
-            .with_weights(weighting(weights)?);
+    fn new(py: Python<'_>, x: X<'_>, k: usize, radius: f64) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        py.detach(move || {
+            NearestNeighbors {
+                n_neighbors: k,
+                radius,
+            }
+            .fit_owned(x)
+        })
+        .map(|m| Self(Model::Search(m)))
+        .map_err(invalid)
+    }
+    #[staticmethod]
+    fn classifier(
+        py: Python<'_>,
+        x: X<'_>,
+        y: Classes<'_>,
+        settings: (Option<usize>, f64),
+        weights: &str,
+        outlier_label: Option<usize>,
+    ) -> PyResult<Self> {
+        let weights = weighting(weights)?;
+        let (k, radius) = settings;
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
-        py.detach(move || config.fit_owned(x, y))
-            .map(Self)
-            .map_err(invalid)
+        py.detach(move || match k {
+            Some(n_neighbors) => KNeighborsClassifier {
+                n_neighbors,
+                weights,
+            }
+            .fit_owned(x, y),
+            None => RadiusNeighborsClassifier {
+                radius,
+                weights,
+                outlier_label,
+            }
+            .fit_owned(x, y),
+        })
+        .map(|m| Self(Model::Votes(m)))
+        .map_err(invalid)
     }
-    fn kneighbors<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Neighbors<'py>> {
-        query(py, x, |x| self.0.kneighbors(x))
+    #[staticmethod]
+    fn regressor(
+        py: Python<'_>,
+        x: X<'_>,
+        y: Y<'_>,
+        settings: (Option<usize>, f64),
+        weights: &str,
+    ) -> PyResult<Self> {
+        let weights = weighting(weights)?;
+        let (k, radius) = settings;
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        py.detach(move || match k {
+            Some(n_neighbors) => KNeighborsRegressor {
+                n_neighbors,
+                weights,
+            }
+            .fit_owned(x, y),
+            None => RadiusNeighborsRegressor { radius, weights }.fit_owned(x, y),
+        })
+        .map(|m| Self(Model::Mean(m)))
+        .map_err(invalid)
     }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
+    #[staticmethod]
+    fn outlier(
+        py: Python<'_>,
+        x: X<'_>,
+        n_neighbors: usize,
+        contamination: Option<f64>,
+    ) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        py.detach(move || {
+            LocalOutlierFactor {
+                n_neighbors,
+                contamination,
+            }
+            .fit_owned(x)
+        })
+        .map(|m| Self(Model::Outlier(m)))
+        .map_err(invalid)
+    }
+    fn outlier_stats<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<(usize, f64, Bound<'py, PyArray1<f64>>)> {
+        let Model::Outlier(m) = &self.0 else {
+            return Err(invalid("expected LOF"));
+        };
+        Ok((
+            m.n_neighbors,
+            m.offset,
+            m.negative_outlier_factor.clone().into_pyarray(py),
+        ))
+    }
+    fn score_samples<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let Model::Outlier(m) = &self.0 else {
+            return Err(invalid("expected LOF"));
+        };
         let x = x.as_array().to_owned();
         Ok(py
-            .detach(|| self.0.predict(&x))
+            .detach(|| m.score_samples(&x))
             .map_err(invalid)?
             .into_pyarray(py))
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyAny>> {
+        let x = x.as_array().to_owned();
+        Ok(match &self.0 {
+            Model::Votes(m) => py
+                .detach(|| m.predict(&x))
+                .map_err(invalid)?
+                .into_pyarray(py)
+                .into_any(),
+            Model::Mean(m) => py
+                .detach(|| m.predict(&x))
+                .map_err(invalid)?
+                .into_pyarray(py)
+                .into_any(),
+            _ => return Err(invalid("expected a supervised neighbor model")),
+        })
     }
     fn probabilities<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let Model::Votes(m) = &self.0 else {
+            return Err(invalid("expected a classifier"));
+        };
         let x = x.as_array().to_owned();
         Ok(py
-            .detach(|| self.0.predict_proba(&x))
+            .detach(|| m.predict_proba(&x))
             .map_err(invalid)?
             .into_pyarray(py))
     }
-}
-
-#[pyclass]
-pub struct NeighborMean(FittedKNeighborsRegressor);
-#[pymethods]
-impl NeighborMean {
-    #[new]
-    fn new(py: Python<'_>, x: X<'_>, y: Y<'_>, k: usize, weights: &str) -> PyResult<Self> {
-        let config = KNeighborsRegressor::new()
-            .with_n_neighbors(k)
-            .with_weights(weighting(weights)?);
-        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
-        py.detach(move || config.fit_owned(x, y))
-            .map(Self)
-            .map_err(invalid)
-    }
-    fn kneighbors<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Neighbors<'py>> {
-        query(py, x, |x| self.0.kneighbors(x))
-    }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
-            .map_err(invalid)?
-            .into_pyarray(py))
+    // Transfer flat edges once. Python can reshape fixed-k results or
+    // wrap these buffers directly as CSR, keeping explicit zero distances.
+    fn query<'py>(
+        &self,
+        py: Python<'py>,
+        x: Option<X<'_>>,
+        k: Option<usize>,
+        radius: Option<f64>,
+        sort: bool,
+    ) -> PyResult<Edges<'py>> {
+        let x = x.map(|x| x.as_array().to_owned());
+        let (distances, indices, ptr) = py
+            .detach(|| {
+                let graph = if k.is_some() {
+                    self.index().kneighbors(x.as_ref(), k)?
+                } else {
+                    self.index().radius_neighbors(x.as_ref(), radius)?
+                };
+                let size = graph.iter().map(Vec::len).sum();
+                let mut distances = Vec::with_capacity(size);
+                let mut indices = Vec::with_capacity(size);
+                let mut ptr = Vec::with_capacity(graph.len() + 1);
+                ptr.push(0);
+                for mut row in graph {
+                    if !sort {
+                        row.sort_unstable_by_key(|edge| edge.0);
+                    }
+                    for (i, d) in row {
+                        distances.push(d);
+                        indices.push(i);
+                    }
+                    ptr.push(indices.len());
+                }
+                Ok::<_, sklearn_rust::Error>((distances, indices, ptr))
+            })
+            .map_err(invalid)?;
+        Ok((
+            distances.into_pyarray(py),
+            indices.into_pyarray(py),
+            ptr.into_pyarray(py),
+        ))
     }
 }

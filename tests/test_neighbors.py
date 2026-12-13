@@ -1,0 +1,110 @@
+"""Independent checks for Euclidean search, sparse graphs and novelty scores."""
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+from sklearn import neighbors
+from sklearn.base import clone
+
+import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("width", [3, 17])
+def test_exact_queries_and_training_self_exclusion(width):
+    rng = np.random.default_rng(73)
+    x = rng.normal(size=(330, width))
+    query = rng.normal(size=(24, width))[:, ::-1]
+    args = dict(n_neighbors=11, radius=.8*np.sqrt(width))
+    index = rust.NearestNeighbors(**args).fit(x)
+    ref = neighbors.NearestNeighbors(**args, algorithm="brute").fit(x)
+    for q in (None, query):
+        distances, ids = index.kneighbors(q)
+        expected, expected_ids = ref.kneighbors(q)
+        assert_array_equal(ids, expected_ids)
+        assert_allclose(distances, expected, atol=1e-12)
+        assert_array_equal(index.kneighbors(q, 2, False), ids[:, :2])
+        d, j = index.radius_neighbors(q, sort_results=True)
+        rd, rj = ref.radius_neighbors(q, sort_results=True)
+        assert d.ndim == j.ndim == 1 and j.dtype == object
+        for a, b, c, e in zip(d, j, rd, rj, strict=True):
+            assert_array_equal(b, e)
+            assert_allclose(a, c, atol=1e-12)
+    assert_allclose(index.kneighbors_graph().toarray(), ref.kneighbors_graph().toarray())
+    assert_allclose(index.radius_neighbors_graph(query, mode="distance").toarray(),
+                    ref.radius_neighbors_graph(query, mode="distance").toarray(), atol=1e-12)
+
+
+def test_duplicate_zero_distance_edges_are_explicit():
+    x = [[1.], [1.], [4.]]
+    index = rust.NearestNeighbors(radius=0.).fit(x)
+    assert_array_equal(index.kneighbors(None, 1, False), [[1], [0], [0]])
+    assert_array_equal(index.radius_neighbors(return_distance=False)[0], [1])
+    assert_array_equal(index.radius_neighbors(x, return_distance=False)[0], [0, 1])
+    graph = index.radius_neighbors_graph(mode="distance")
+    assert graph.nnz == 2 and graph.data.sum() == 0.
+    with pytest.raises(ValueError):
+        index.kneighbors(n_neighbors=len(x))
+    with pytest.raises(ValueError):
+        index.radius_neighbors(radius=-.5)
+
+
+@pytest.mark.parametrize("name", ["KNeighborsTransformer", "RadiusNeighborsTransformer"])
+@pytest.mark.parametrize("mode", ["distance", "connectivity"])
+def test_graph_transformers(name, mode):
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=(131, 3))
+    model = getattr(rust, name)(mode=mode)
+    ref = getattr(neighbors, name)(mode=mode)
+    actual = model.fit_transform(x)
+    expected = ref.fit_transform(x)
+    assert clone(model).get_params() == model.get_params()
+    assert actual.format == "csr" and actual.nnz == expected.nnz
+    assert_allclose(actual.toarray(), expected.toarray(), atol=1e-12)
+    q = rng.normal(size=(25, 3))
+    assert_allclose(model.transform(q).toarray(), ref.transform(q).toarray(), atol=1e-12)
+
+
+@pytest.mark.parametrize("weights", ["uniform", "distance"])
+def test_radius_supervision_and_outliers(weights):
+    x = [[0.], [0.], [1.], [3.], [4.]]
+    y = ["a", "b", "b", "c", "b"]
+    query = [[0.], [.6], [1.5], [3.1], [20.]]
+    args = dict(radius=1., weights=weights, outlier_label="most_frequent")
+    cls = rust.RadiusNeighborsClassifier(**args).fit(x, y)
+    ref = neighbors.RadiusNeighborsClassifier(**args).fit(x, y)
+    assert_array_equal(cls.predict(query), ref.predict(query))
+    assert_allclose(cls.predict_proba(query), ref.predict_proba(query))
+    with pytest.raises(ValueError, match="no neighbors"):
+        rust.RadiusNeighborsClassifier().fit(x, y).predict(query)
+    cls.set_params(outlier_label="unknown").fit(x, y)
+    assert cls.predict(query)[-1] == "unknown"
+    with pytest.warns(UserWarning, match="zero probabilities"):
+        assert cls.predict_proba(query)[-1].sum() == 0.
+    values = [1., 2., 4., 7., 11.]
+    actual = rust.RadiusNeighborsRegressor(weights=weights).fit(x, values)
+    expected = neighbors.RadiusNeighborsRegressor(weights=weights).fit(x, values)
+    assert_allclose(actual.predict(query[:-1]), expected.predict(query[:-1]))
+    with pytest.warns(UserWarning, match="NaN"):
+        assert np.isnan(actual.predict(query)[-1])
+
+
+@pytest.mark.parametrize("fraction", ["auto", .12])
+def test_local_outlier_factor_and_novelty_are_distinct(fraction):
+    rng = np.random.default_rng(870)
+    x = rng.normal(size=(400, 4))
+    x[::21] *= 4.
+    query = rng.normal(size=(103, 4))
+    args = dict(n_neighbors=13, contamination=fraction)
+    model = rust.LocalOutlierFactor(**args)
+    ref = neighbors.LocalOutlierFactor(**args)
+    assert_array_equal(model.fit_predict(x), ref.fit_predict(x))
+    assert_allclose(model.negative_outlier_factor_, ref.negative_outlier_factor_, atol=1e-12)
+    assert_allclose(model.offset_, ref.offset_, atol=1e-12)
+    with pytest.raises(AttributeError):
+        model.predict(query)
+    model = clone(model).set_params(novelty=True).fit(x)
+    ref = clone(ref).set_params(novelty=True).fit(x)
+    with pytest.raises(AttributeError):
+        model.fit_predict(x)
+    assert_allclose(model.score_samples(query), ref.score_samples(query), atol=1e-12)
+    assert_allclose(model.decision_function(x), ref.decision_function(x), atol=1e-12)
+    assert_array_equal(model.predict(query), ref.predict(query))

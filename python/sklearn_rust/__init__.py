@@ -13,6 +13,11 @@ from .ensemble import (
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
 from .linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
+from .neighbors import (
+    KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
+    LocalOutlierFactor, NearestCentroid, NearestNeighbors, RadiusNeighborsClassifier,
+    RadiusNeighborsRegressor, RadiusNeighborsTransformer,
+)
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 
 __all__ = [
@@ -29,6 +34,8 @@ __all__ = [
     "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
     "RandomForestClassifier", "RandomForestRegressor", "ExtraTreesClassifier", "ExtraTreesRegressor",
     "GradientBoostingClassifier", "GradientBoostingRegressor",
+    "NearestNeighbors", "RadiusNeighborsClassifier", "RadiusNeighborsRegressor",
+    "LocalOutlierFactor", "KNeighborsTransformer", "RadiusNeighborsTransformer",
 ]
 
 
@@ -248,69 +255,3 @@ class GaussianNB(_Classifier, _Estimator):
     def predict(self, X):
         indices = self.predict_proba(X).argmax(axis=1)
         return self.classes_[indices]
-
-
-class _KNeighbors(_Estimator):
-    _params = ("n_neighbors", "weights")
-
-    def __init__(self, n_neighbors=5, *, weights="uniform"):
-        self.n_neighbors = n_neighbors
-        self.weights = weights
-
-    def _fit_neighbors(self, factory, X, y):
-        k = self.n_neighbors
-        if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k <= 0:
-            raise ValueError("n_neighbors must be a positive integer")
-        x = _array(X)
-        return self._store(factory(x, y, k, self.weights), x)
-
-    def kneighbors(self, X, *, return_distance=True):
-        """Find the configured k neighbors for explicit query rows."""
-        distances, indices = self._fitted().kneighbors(_array(X))
-        return (distances, indices) if return_distance else indices
-
-
-class KNeighborsClassifier(_Classifier, _KNeighbors):
-    """Euclidean k-NN. Equal-distance neighbors are ordered by training row."""
-
-    def fit(self, X, y):
-        classes, encoded = self._labels(y)
-        self._fit_neighbors(_native.NeighborVotes, X, encoded)
-        self.classes_ = classes
-        return self
-
-    def predict_proba(self, X):
-        return self._fitted().probabilities(_array(X))
-
-
-class KNeighborsRegressor(_Regressor, _KNeighbors):
-    """Euclidean k-NN regression with uniform or inverse-distance weights."""
-
-    def fit(self, X, y):
-        return self._fit_neighbors(_native.NeighborMean, X, _array(y))
-
-
-class NearestCentroid(_Classifier, _Estimator):
-    """Euclidean class means, uniform priors and no shrinkage."""
-
-    def fit(self, X, y):
-        x = _array(X)
-        classes, codes = self._labels(y)
-        model = _native.ClassMeans(x, codes)
-        self.classes_, self.centroids_ = classes, model.centroids()
-        return self._store(model, x)
-
-
-class KernelDensity(_Estimator):
-    """Gaussian kernel density with a scalar bandwidth."""
-    _params = ("bandwidth",)
-
-    def __init__(self, bandwidth=1.0):
-        self.bandwidth = bandwidth
-
-    def fit(self, X, y=None):
-        x = _array(X)
-        return self._store(_native.Density(x, self.bandwidth), x)
-
-    def score_samples(self, X):
-        return self._fitted().score_samples(_array(X))
