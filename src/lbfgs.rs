@@ -28,6 +28,16 @@ fn add(x: &mut [f64], scale: f64, y: &[f64]) {
     }
 }
 
+fn subgradient(g: f64, w: f64, l1: f64) -> f64 {
+    if w > 0. {
+        g + l1
+    } else if w < 0. {
+        g - l1
+    } else {
+        g - g.clamp(-l1, l1)
+    }
+}
+
 // The two-loop recursion stores a fixed number of vectors, never a square Hessian.
 fn direction(history: &mut VecDeque<Pair>, gradient: &[f64]) -> Vec<f64> {
     let mut d = gradient.to_vec();
@@ -89,13 +99,7 @@ pub(super) fn minimize_l1(
         } else {
             pseudo.clone_from(&gradient);
             for (v, &w) in pseudo.iter_mut().zip(&params[..width]) {
-                *v += if w > 0. {
-                    l1
-                } else if w < 0. {
-                    -l1
-                } else {
-                    -v.clamp(-l1, l1)
-                };
+                *v = subgradient(*v, w, l1);
             }
             &pseudo
         };
@@ -136,10 +140,29 @@ pub(super) fn minimize_l1(
                     trial[j] = 0.;
                 }
             }
+            if trial == params {
+                break;
+            }
             next_grad.fill(0.);
             let candidate = objective(&trial, &mut next_grad);
+            // Near a minimum, the expected improvement can be smaller than
+            // rounding error in the summed loss. Break such ties using the
+            // same stationarity measure as the stopping condition.
+            let roundoff = 32. * f64::EPSILON * loss.abs();
+            let improves = || {
+                -change <= roundoff
+                    && candidate - loss <= roundoff
+                    && next_grad.iter().enumerate().all(|(j, &v)| {
+                        let grad = if j < width {
+                            subgradient(v, trial[j], l1)
+                        } else {
+                            v
+                        };
+                        grad.abs() < norm
+                    })
+            };
             if candidate.is_finite()
-                && candidate <= loss + 1e-4 * change
+                && (candidate <= loss + 1e-4 * change || improves())
                 && next_grad.iter().all(|v| v.is_finite())
             {
                 loss = candidate;

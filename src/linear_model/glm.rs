@@ -189,6 +189,7 @@ impl TweedieRegressor {
         let exponent = f64::from(link == Link::Log) - self.power;
         let solution = lbfgs::minimize_l1(params, cfg.max_iter, cfg.tol, p, l1, |w, g| {
             let mut loss = 0.;
+            let mut correction = 0.;
             let bias = w.get(p).copied().unwrap_or(0.);
             for (i, &y) in targets.y.iter().enumerate() {
                 let weight = targets.weight(i);
@@ -201,7 +202,11 @@ impl TweedieRegressor {
                 if !mu.is_finite() || (self.power != 0. && mu <= 0.) {
                     return f64::INFINITY;
                 }
-                loss += weight * half(y, mu, self.power);
+                // Compensate rounding in the objective used by line search.
+                let term = weight * half(y, mu, self.power) - correction;
+                let next = loss + term;
+                correction = (next - loss) - term;
+                loss = next;
                 // d(half deviance)/dμ = (μ-y) μ^-power. A log link
                 // contributes one more factor of μ via the chain rule.
                 let slope = match exponent {
