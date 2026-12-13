@@ -8,7 +8,6 @@ use rayon::prelude::*;
 
 mod coordinate;
 pub use coordinate::{CoordinateFit, ElasticNet, Lasso};
-mod lbfgs;
 mod logistic;
 pub use logistic::{LogisticModel, LogisticRegression};
 mod robust;

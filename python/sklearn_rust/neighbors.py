@@ -237,6 +237,50 @@ class LocalOutlierFactor(_KQuery):
         return np.where(self.decision_function(X) < 0, -1, 1)
 
 
+class NeighborhoodComponentsAnalysis(_Transformer):
+    """Supervised linear embedding with identity, PCA, random or matrix initialization."""
+    _params = ("n_components", "init", "warm_start", "max_iter", "tol", "random_state")
+
+    def __init__(self, n_components=None, *, init="identity", warm_start=False,
+                 max_iter=50, tol=1e-5, random_state=0):
+        self.n_components = n_components
+        self.init = init
+        self.warm_start = warm_start
+        self.max_iter = max_iter
+        self.tol = tol
+        self.random_state = random_state
+
+    def fit(self, X, y):
+        x = _array(X)
+        if x.ndim != 2 or not x.size:
+            raise ValueError("Expected a nonempty feature matrix")
+        _, labels = _Classifier._labels(y)
+        p = x.shape[1]
+        k = p if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        if k > p:
+            raise ValueError("n_components exceeds the number of features")
+        init = self.components_ if self.warm_start and hasattr(self, "components_") else self.init
+        if isinstance(init, str):
+            if init == "identity":
+                init = np.eye(k, p)
+            elif init == "pca":
+                from .decomposition import PCA
+                init = PCA(k).fit(x).components_
+            elif init == "random":
+                init = np.random.RandomState(self.random_state).standard_normal((k, p))
+            else:
+                raise ValueError("Expected init='identity', 'pca', 'random' or a matrix")
+        else:
+            init = _array(init)
+            if init.ndim != 2 or init.shape[1] != p or (
+                self.n_components is not None and len(init) != k
+            ):
+                raise ValueError("Initial transformation shape does not match X and n_components")
+        model = _native.Nca(x, labels, init, _integer(self.max_iter, "max_iter", 1), self.tol)
+        self.components_, self.n_iter_, self.objective_, self.gradient_norm_ = model.stats()
+        return self._store(model, x)
+
+
 class NearestCentroid(_Classifier, _Estimator):
     """Euclidean class means, uniform priors and no shrinkage."""
 

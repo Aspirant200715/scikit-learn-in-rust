@@ -108,3 +108,26 @@ def test_local_outlier_factor_and_novelty_are_distinct(fraction):
     assert_allclose(model.score_samples(query), ref.score_samples(query), atol=1e-12)
     assert_allclose(model.decision_function(x), ref.decision_function(x), atol=1e-12)
     assert_array_equal(model.predict(query), ref.predict(query))
+
+
+def test_nca_first_step_and_leave_one_out_objective():
+    rng = np.random.default_rng(908)
+    x = rng.normal(size=(125, 4))
+    y = np.where(x[:, 0] > x[:, 2], "left", "right")
+    params = dict(n_components=2, init="identity", max_iter=1)
+    # The reference accepts numeric class IDs only; NCA uses equality alone.
+    ref = neighbors.NeighborhoodComponentsAnalysis(**params).fit(x, (y == "left").astype(int))
+    model = rust.NeighborhoodComponentsAnalysis(**params).fit(x, y)
+    assert_allclose(model.components_, ref.components_, atol=1e-10)
+    score = model.objective_
+    z = model.set_params(warm_start=True, max_iter=15).fit_transform(x, y)
+    assert model.objective_ > score
+    assert_allclose(z, x @ model.components_.T, atol=1e-10)
+    # The independent dense definition materializes pairwise weights for this small case.
+    logp = -np.sum((z[:, None] - z[None, :])**2, axis=2)
+    np.fill_diagonal(logp, -np.inf)
+    weights = np.exp(logp - logp.max(1, keepdims=True))
+    expected = ((weights / weights.sum(1, keepdims=True)) * (y[:, None] == y)).sum()
+    assert_allclose(model.objective_, expected, atol=1e-10)
+    with pytest.raises(ValueError):
+        model.fit(x[:, :3], y)

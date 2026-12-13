@@ -15,7 +15,7 @@ from .linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegressio
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 from .neighbors import (
     KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
-    LocalOutlierFactor, NearestCentroid, NearestNeighbors, RadiusNeighborsClassifier,
+    LocalOutlierFactor, NearestCentroid, NearestNeighbors, NeighborhoodComponentsAnalysis, RadiusNeighborsClassifier,
     RadiusNeighborsRegressor, RadiusNeighborsTransformer,
 )
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
@@ -36,6 +36,7 @@ __all__ = [
     "GradientBoostingClassifier", "GradientBoostingRegressor",
     "NearestNeighbors", "RadiusNeighborsClassifier", "RadiusNeighborsRegressor",
     "LocalOutlierFactor", "KNeighborsTransformer", "RadiusNeighborsTransformer",
+    "NeighborhoodComponentsAnalysis",
 ]
 
 

@@ -1,4 +1,4 @@
-use super::lbfgs;
+use crate::lbfgs;
 use crate::{
     Axis, Labels, Matrix, Result, Vector, argmax,
     csr::Features,
@@ -179,7 +179,7 @@ impl LogisticRegression {
             options: *self,
         };
         let dim = (p + usize::from(self.fit_intercept)) * outputs;
-        let solution = lbfgs::minimize(dim, self.max_iter, self.tol, |w, g| {
+        let solution = lbfgs::minimize(vec![0.; dim], self.max_iter, self.tol, |w, g| {
             objective.evaluate(w, g)
         })?;
         let coef = Matrix::from_shape_fn((outputs, p), |(k, j)| solution.params[j * outputs + k]);

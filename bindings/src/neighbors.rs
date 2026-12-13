@@ -26,6 +26,48 @@ impl ClassMeans {
     }
 }
 
+#[pyclass]
+pub struct Nca(Projection);
+
+#[pymethods]
+impl Nca {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: X<'_>,
+        y: Classes<'_>,
+        init: X<'_>,
+        max_iter: usize,
+        tol: f64,
+    ) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        let y = y.as_array().to_owned();
+        let init = init.as_array().to_owned();
+        let cfg = NeighborhoodComponentsAnalysis {
+            n_components: init.nrows(),
+            max_iter,
+        };
+        py.detach(|| cfg.fit_initialized(&x, &y, &init, tol))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn stats<'py>(&self, py: Python<'py>) -> (Bound<'py, PyArray2<f64>>, usize, f64, f64) {
+        (
+            self.0.components.clone().into_pyarray(py),
+            self.0.n_iter,
+            self.0.objective,
+            self.0.gradient_norm,
+        )
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.transform(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
 fn weighting(weights: &str) -> PyResult<Weights> {
     match weights {
         "distance" => Ok(Weights::Distance),

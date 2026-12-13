@@ -24,6 +24,7 @@ pub mod feature_selection;
 pub mod frozen;
 pub mod impute;
 pub mod kernel_approximation;
+mod lbfgs;
 pub mod linear_model;
 mod logit;
 pub mod manifold;

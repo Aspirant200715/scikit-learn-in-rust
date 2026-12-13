@@ -50,13 +50,12 @@ fn direction(history: &mut VecDeque<Pair>, gradient: &[f64]) -> Vec<f64> {
 }
 
 pub(super) fn minimize(
-    dim: usize,
+    mut params: Vec<f64>,
     max_iter: usize,
     tol: f64,
     evaluate: impl Fn(&[f64], &mut [f64]) -> f64,
 ) -> Result<Solution> {
-    let mut params = vec![0.; dim];
-    let mut gradient = params.clone();
+    let mut gradient = vec![0.; params.len()];
     let mut loss = evaluate(&params, &mut gradient);
     if !loss.is_finite() || gradient.iter().any(|v| !v.is_finite()) {
         return Err("invalid objective; rescale features or weights");

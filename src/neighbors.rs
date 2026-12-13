@@ -133,81 +133,156 @@ impl KernelDensity {
 }
 
 /// Learn a linear embedding maximizing leave-one-out stochastic neighbor accuracy.
+/// For n rows projected onto r axes, evaluating the pairwise probabilities
+/// takes O(n²r) work but only O(nr) additional space.
 pub struct NeighborhoodComponentsAnalysis {
     pub n_components: usize,
     pub max_iter: usize,
 }
 
-pub struct Projection(Matrix);
+pub struct Projection {
+    pub components: Matrix,
+    pub n_iter: usize,
+    /// Sum of probabilities of a correct stochastic leave-one-out prediction.
+    pub objective: f64,
+    pub gradient_norm: f64,
+}
 impl Projection {
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.0.ncols())?;
-        Ok(x.dot(&self.0.t()))
+        check(x, self.components.ncols())?;
+        Ok(x.dot(&self.components.t()))
     }
 }
 
-// One probability row at a time; the diagonal never enters the softmax.
-fn objective(x: &Matrix, y: &Labels, a: &Matrix) -> (f64, Matrix) {
+// Keep just the shift, normalizer and hit probability for each row. Recompute
+// both directed probabilities when forming each row of the embedding gradient.
+fn objective(x: &Matrix, y: &Labels, params: &[f64], gradient: &mut [f64]) -> f64 {
+    let shape = (params.len() / x.ncols(), x.ncols());
+    let a = ndarray::ArrayView2::from_shape(shape, params).unwrap();
     let z = x.dot(&a.t());
-    let mut grad = Matrix::zeros(a.dim());
-    let mut score = 0.;
-    for (i, zi) in z.rows().into_iter().enumerate() {
-        let mut p = z.map_axis(Axis(1), |zj| -distance2(zi, zj));
-        p[i] = f64::NEG_INFINITY;
-        let m = p.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        p.mapv_inplace(|d| (d - m).exp());
-        p /= p.sum();
-        let hit: f64 = p
-            .iter()
-            .zip(y)
-            .filter(|(_, c)| **c == y[i])
-            .map(|(v, _)| *v)
-            .sum();
-        score += hit;
-        for (j, &prob) in p.iter().enumerate() {
-            let weight = 2. * prob * (hit - f64::from(y[i] == y[j]));
-            for (d, mut g) in grad.rows_mut().into_iter().enumerate() {
-                let factor = weight * (zi[d] - z[[j, d]]);
-                g.scaled_add(factor, &x.row(i));
-                g.scaled_add(-factor, &x.row(j));
+    let stats: Vec<_> = z
+        .axis_iter(Axis(0))
+        .into_par_iter()
+        .with_min_len(32)
+        .enumerate()
+        .map(|(i, zi)| {
+            let (mut min, mut sum, mut hits) = (f64::INFINITY, 0., 0.);
+            for (j, zj) in z.rows().into_iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                let d = distance2(zi, zj);
+                if d < min {
+                    let scale = (d - min).exp();
+                    sum *= scale;
+                    hits *= scale;
+                    min = d;
+                }
+                let weight = (min - d).exp();
+                sum += weight;
+                if y[i] == y[j] {
+                    hits += weight;
+                }
             }
-        }
+            (min, 1. / sum, hits / sum)
+        })
+        .collect();
+    let mut dz = Matrix::zeros(z.dim());
+    dz.axis_iter_mut(Axis(0))
+        .into_par_iter()
+        .with_min_len(32)
+        .enumerate()
+        .for_each(|(i, mut row)| {
+            let zi = z.row(i);
+            for (j, zj) in z.rows().into_iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                let d = distance2(zi, zj);
+                let same = f64::from(y[i] == y[j]);
+                let contribution =
+                    |(min, inv, hit): (f64, f64, f64)| (min - d).exp() * inv * (same - hit);
+                let factor = 2. * (contribution(stats[i]) + contribution(stats[j]));
+                for ((g, &a), &b) in row.iter_mut().zip(zi).zip(zj) {
+                    *g += factor * (a - b);
+                }
+            }
+        });
+    let da = dz.t().dot(x);
+    for (g, &v) in gradient.iter_mut().zip(&da) {
+        *g = v;
     }
-    (score, grad)
+    -stats.iter().map(|s| s.2).sum::<f64>()
 }
 
 impl NeighborhoodComponentsAnalysis {
     pub fn fit(&self, x: &Matrix, y: &Labels) -> Result<Projection> {
-        classes(x, y)?;
+        if self.n_components > x.ncols() {
+            return Err("too many components");
+        }
+        let a = Matrix::from_shape_fn((self.n_components, x.ncols()), |(i, j)| f64::from(i == j));
+        self.fit_initialized(x, y, &a, 1e-5)
+    }
+    pub fn fit_initialized(
+        &self,
+        x: &Matrix,
+        y: &Labels,
+        init: &Matrix,
+        tol: f64,
+    ) -> Result<Projection> {
+        check(x, x.ncols())?;
+        check(init, x.ncols())?;
         if x.nrows() < 2
-            || self.n_components == 0
+            || x.nrows() != y.len()
+            || self.n_components != init.nrows()
             || self.n_components > x.ncols()
             || self.max_iter == 0
+            || !tol.is_finite()
+            || tol < 0.
         {
-            return Err("invalid NCA dimensions or iteration count");
+            return Err("invalid NCA dimensions or optimizer settings");
         }
-        let mut a =
-            Matrix::from_shape_fn((self.n_components, x.ncols()), |(i, j)| f64::from(i == j));
-        let (mut best, mut grad) = objective(x, y, &a);
-        let mut step = 1. / x.nrows() as f64;
-        for _ in 0..self.max_iter {
-            let next = &a + &(&grad * step);
-            let (score, g) = objective(x, y, &next);
-            if score > best {
-                a = next;
-                grad = g;
-                if score - best < 1e-8 {
-                    break;
-                }
-                best = score;
-                step *= 1.2;
-            } else {
-                step *= 0.5;
-                if step < 1e-12 {
-                    break;
-                }
-            }
+        let fit = crate::lbfgs::minimize(
+            init.iter().copied().collect(),
+            self.max_iter,
+            tol,
+            |params, gradient| objective(x, y, params, gradient),
+        )?;
+        Ok(Projection {
+            components: Matrix::from_shape_vec(init.dim(), fit.params).unwrap(),
+            n_iter: fit.iterations,
+            gradient_norm: fit.gradient_norm,
+            objective: -fit.loss,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::array;
+
+    #[test]
+    fn symmetric_gradient_matches_central_differences() {
+        let x = array![
+            [1., 0., 0.5],
+            [0., 1., 2.],
+            [0.1, 0.4, -1.],
+            [1., 1., 0.],
+            [0.3, 0.2, 0.]
+        ];
+        let y = array![1, 2, 1, 2, 2];
+        let mut a = [0.4, 0.2, -0.3, 0.7, -1., 0.5];
+        let mut g = [0.; 6];
+        objective(&x, &y, &a, &mut g);
+        for i in 0..a.len() {
+            let old = a[i];
+            a[i] = old + 1e-6;
+            let high = objective(&x, &y, &a, &mut [0.; 6]);
+            a[i] = old - 1e-6;
+            let low = objective(&x, &y, &a, &mut [0.; 6]);
+            a[i] = old;
+            assert!(((high - low) / 2e-6 - g[i]).abs() < 1e-8);
         }
-        Ok(Projection(a))
     }
 }
