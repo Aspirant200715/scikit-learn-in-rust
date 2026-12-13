@@ -177,7 +177,30 @@ class TweedieRegressor(_Generalized):
         self.power, self.link = power, link
 
 
-class ElasticNet(_Linear):
+class _Coordinate(_Linear):
+    _joint = False
+
+    def _inputs(self, X, y, sample_weight):
+        y = _array(y)
+        if not self._joint and y.ndim == 2 and y.shape[1] == 1:
+            y = y[:, 0]
+        if y.ndim != (2 if self._joint else 1):
+            raise ValueError("Expected a target matrix" if self._joint else "Expected a target vector")
+        w = None if sample_weight is None else _array(sample_weight)
+        if w is not None and w.ndim != 1:
+            raise ValueError("Expected one sample weight per row")
+        return _features(X), y, w
+
+    def _finish(self, x, fit):
+        model, steps, gap, converged = fit
+        if not converged:
+            warnings.warn(f"Coordinate descent reached max_iter with dual gap {gap:.3g}",
+                          RuntimeWarning, stacklevel=3)
+        self.n_iter_, self.dual_gap_, self.converged_ = steps, gap, converged
+        return self._linear(model, x)
+
+
+class ElasticNet(_Coordinate):
     """Cyclic coordinate descent for positive alpha and a mix of L1 and L2 penalties."""
     _params = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol", "positive")
 
@@ -190,16 +213,15 @@ class ElasticNet(_Linear):
         self.tol = tol
         self.positive = positive
 
-    def fit(self, X, y):
-        x = _features(X)
+    def fit(self, X, y, sample_weight=None):
+        x, y, w = self._inputs(X, y, sample_weight)
         settings = (self.alpha, self.l1_ratio, self.fit_intercept,
-                    _integer(self.max_iter, "max_iter", 1), self.tol, self.positive)
-        model, steps, gap, converged = _native.Linear.coordinate(x, _array(y), settings)
-        if not converged:
-            warnings.warn(f"Coordinate descent reached max_iter with dual gap {gap:.3g}",
-                          RuntimeWarning, stacklevel=2)
-        self.n_iter_, self.dual_gap_, self.converged_ = steps, gap, converged
-        return self._linear(model, x)
+                    _integer(self.max_iter, "max_iter", 1), self.tol)
+        if self._joint:
+            fit = _native.Joint.coordinate(x, y, settings, w)
+        else:
+            fit = _native.Linear.coordinate(x, y, settings + (self.positive,), w)
+        return self._finish(x, fit)
 
 
 class Lasso(ElasticNet):
@@ -209,6 +231,90 @@ class Lasso(ElasticNet):
     def __init__(self, alpha=1.0, *, fit_intercept=True, max_iter=1000, tol=1e-4, positive=False):
         super().__init__(alpha, l1_ratio=1.0, fit_intercept=fit_intercept,
                          max_iter=max_iter, tol=tol, positive=positive)
+
+
+class MultiTaskElasticNet(ElasticNet):
+    """Joint regression with a feature-wise Euclidean norm penalty."""
+    _params = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol")
+    _joint = True
+
+    def __init__(self, alpha=1., *, l1_ratio=.5, fit_intercept=True, max_iter=1000, tol=1e-4):
+        super().__init__(alpha, l1_ratio=l1_ratio, fit_intercept=fit_intercept,
+                         max_iter=max_iter, tol=tol)
+
+
+class MultiTaskLasso(MultiTaskElasticNet):
+    """Select a shared set of features across related targets."""
+    _params = ("alpha", "fit_intercept", "max_iter", "tol")
+
+    def __init__(self, alpha=1., *, fit_intercept=True, max_iter=1000, tol=1e-4):
+        super().__init__(alpha, l1_ratio=1., fit_intercept=fit_intercept, max_iter=max_iter, tol=tol)
+
+
+class ElasticNetCV(_Coordinate):
+    """Select penalties by mean validation MSE on contiguous K-fold splits."""
+    _params = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv",
+               "positive", "n_jobs")
+
+    def __init__(self, *, l1_ratio=.5, eps=1e-3, alphas=100, fit_intercept=True, max_iter=1000,
+                 tol=1e-4, cv=None, positive=False, n_jobs=None):
+        self.l1_ratio, self.eps, self.alphas = l1_ratio, eps, alphas
+        self.fit_intercept, self.max_iter, self.tol = fit_intercept, max_iter, tol
+        self.cv, self.positive, self.n_jobs = cv, positive, n_jobs
+
+    def fit(self, X, y, sample_weight=None):
+        x, y, w = self._inputs(X, y, sample_weight)
+        cv = 5 if self.cv is None else _integer(self.cv, "cv", 2)
+        parallel = 2 if self.n_jobs is None else (
+            cv if self.n_jobs == -1 else _integer(self.n_jobs, "n_jobs", 1))
+        settings = (cv, parallel, self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
+                    self.tol, self.positive)
+        ratios = np.atleast_1d(_array(self.l1_ratio))
+        auto = isinstance(self.alphas, (int, np.integer))
+        fixed = None if auto else _array(self.alphas)
+        if ratios.ndim != 1 or (fixed is not None and fixed.ndim != 1):
+            raise ValueError("Expected one-dimensional penalty grids")
+        count = _integer(self.alphas, "alphas", 1) if auto else 0
+        grid = (ratios.tolist(), None if auto else fixed.tolist(), count, self.eps)
+        fit, alpha, ratio, grids, scores = _native.coordinate_path(x, y, grid, settings, w)
+        self._finish(x, fit)
+        self.alpha_ = alpha
+        if "l1_ratio" in self._params:
+            self.l1_ratio_ = ratio
+        self.alphas_ = np.stack(grids) if auto and len(grids) > 1 else grids[0]
+        self.mse_path_ = np.squeeze(np.stack(scores))
+        return self
+
+
+class LassoCV(ElasticNetCV):
+    """L1-only regression with a warm-started penalty path per fold."""
+    _params = ("eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "positive", "n_jobs")
+
+    def __init__(self, *, eps=1e-3, alphas=100, fit_intercept=True, max_iter=1000,
+                 tol=1e-4, cv=None, positive=False, n_jobs=None):
+        super().__init__(l1_ratio=1., eps=eps, alphas=alphas, fit_intercept=fit_intercept,
+                         max_iter=max_iter, tol=tol, cv=cv, positive=positive, n_jobs=n_jobs)
+
+
+class MultiTaskElasticNetCV(ElasticNetCV):
+    """Choose the group penalty and L2 mixture for a target matrix."""
+    _params = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs")
+    _joint = True
+
+    def __init__(self, *, l1_ratio=.5, eps=1e-3, alphas=100, fit_intercept=True,
+                 max_iter=1000, tol=1e-4, cv=None, n_jobs=None):
+        super().__init__(l1_ratio=l1_ratio, eps=eps, alphas=alphas, fit_intercept=fit_intercept,
+                         max_iter=max_iter, tol=tol, cv=cv, n_jobs=n_jobs)
+
+
+class MultiTaskLassoCV(MultiTaskElasticNetCV):
+    """Choose the shared feature penalty by cross-validation."""
+    _params = ("eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs")
+
+    def __init__(self, *, eps=1e-3, alphas=100, fit_intercept=True, max_iter=1000,
+                 tol=1e-4, cv=None, n_jobs=None):
+        super().__init__(l1_ratio=1., eps=eps, alphas=alphas, fit_intercept=fit_intercept,
+                         max_iter=max_iter, tol=tol, cv=cv, n_jobs=n_jobs)
 
 
 class LogisticRegression(_Classifier, _Estimator):

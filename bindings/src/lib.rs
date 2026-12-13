@@ -13,6 +13,7 @@ mod baselines;
 mod bayesian;
 mod boosting;
 mod centroid;
+mod coordinate;
 mod covariance;
 mod cross_decomposition;
 mod decomposition;
@@ -114,6 +115,7 @@ impl Linear {
         x: &features::Input,
         y: Y<'_>,
         settings: (f64, f64, bool, usize, f64, bool),
+        weights: Option<Y<'_>>,
     ) -> PyResult<(Self, usize, f64, bool)> {
         let (alpha, l1_ratio, fit_intercept, max_iter, tol, positive) = settings;
         let cfg = ElasticNet {
@@ -125,7 +127,13 @@ impl Linear {
             positive,
         };
         let y = y.as_array().to_owned();
-        let fit = py.detach(|| cfg.fit(x.view(), &y)).map_err(invalid)?;
+        let w = weights.map(|w| w.as_array().to_owned());
+        let fit = py
+            .detach(|| match w {
+                Some(w) => cfg.fit_with_sample_weight(x.view(), &y, &w),
+                None => cfg.fit(x.view(), &y),
+            })
+            .map_err(invalid)?;
         Ok((Self(fit.model), fit.n_iter, fit.dual_gap, fit.converged))
     }
     fn predict<'py>(
@@ -257,6 +265,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
+    m.add_class::<coordinate::Joint>()?;
+    m.add_function(wrap_pyfunction!(coordinate::coordinate_path, m)?)?;
     m.add_class::<bayesian::Posterior>()?;
     m.add_class::<glm::Glm>()?;
     m.add_class::<logistic::Logit>()?;

@@ -30,8 +30,9 @@ from .kernel_approximation import (
 )
 from .kernel_ridge import KernelRidge
 from .linear_model import (
-    ARDRegression, BayesianRidge, ElasticNet, GammaRegressor, Lasso, LinearRegression,
-    LogisticRegression, PoissonRegressor, Ridge, TweedieRegressor,
+    ARDRegression, BayesianRidge, ElasticNet, ElasticNetCV, GammaRegressor, Lasso, LassoCV,
+    LinearRegression, LogisticRegression, MultiTaskElasticNet, MultiTaskElasticNetCV,
+    MultiTaskLasso, MultiTaskLassoCV, PoissonRegressor, Ridge, TweedieRegressor,
 )
 from .manifold import ClassicalMDS, Isomap, LocallyLinearEmbedding, MDS, SpectralEmbedding, TSNE
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
@@ -62,6 +63,8 @@ __all__ = [
     "CCA", "PLSCanonical", "PLSRegression", "PLSSVD",
     "GaussianRandomProjection", "SparseRandomProjection",
     "ARDRegression", "BayesianRidge", "ElasticNet", "Lasso", "LogisticRegression",
+    "ElasticNetCV", "LassoCV", "MultiTaskElasticNet", "MultiTaskElasticNetCV",
+    "MultiTaskLasso", "MultiTaskLassoCV",
     "GammaRegressor", "PoissonRegressor", "TweedieRegressor",
     "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
     "RandomForestClassifier", "RandomForestRegressor", "ExtraTreesClassifier", "ExtraTreesRegressor",
