@@ -67,9 +67,25 @@ def test_invalid_tree_settings_and_unfitted_access():
         rust.FeatureAgglomeration().transform(x)
 
 
+def align_leaves(ours, ref):
+    # The farthest pair can appear in either orientation in the reference
+    # distance matrix, depending on BLAS rounding. Match complete leaf
+    # vectors, then require a bijection between their global labels.
+    def order(centers):
+        return np.lexsort(centers.T[::-1])
+
+    i, j = order(ours.subcluster_centers_), order(ref.subcluster_centers_)
+    assert_allclose(ours.subcluster_centers_[i], ref.subcluster_centers_[j], atol=1e-13)
+    left, right = ours.subcluster_labels_[i], ref.subcluster_labels_[j]
+    assert_array_equal(left[:, None] == left, right[:, None] == right)
+    mapping = np.empty(left.max() + 1, dtype=np.intp)
+    mapping[left] = right
+    return mapping, i, j
+
+
 @pytest.mark.parametrize("branching_factor", [2, 5, 50])
 @pytest.mark.parametrize("groups", [None, 6])
-def test_birch_stream_preserves_leaf_order_and_predicts_by_subcluster(branching_factor, groups):
+def test_birch_stream_preserves_leaf_centers_and_predicts_by_subcluster(branching_factor, groups):
     rng = np.random.default_rng(900)
     x = rng.normal(size=(276, 3))
     x[::7, 0] = 0.
@@ -83,16 +99,15 @@ def test_birch_stream_preserves_leaf_order_and_predicts_by_subcluster(branching_
         ref.partial_fit(batch)
         assert ours.subcluster_sizes_.sum() == count == ours.n_samples_seen_
         assert np.all(ours.subcluster_radii_ <= .61)
-        assert_allclose(ours.subcluster_centers_, ref.subcluster_centers_, atol=1e-13)
-        assert_array_equal(ours.subcluster_labels_, ref.subcluster_labels_)
-        assert_array_equal(ours.labels_, ref.labels_)
+        mapping, _, _ = align_leaves(ours, ref)
+        assert_array_equal(mapping[ours.labels_], ref.labels_)
     for model in (ours, ref):
         model.set_params(n_clusters=4).partial_fit()
-    assert_array_equal(ours.subcluster_labels_, ref.subcluster_labels_)
-    assert_array_equal(ours.predict(x[244:]), ref.predict(x[244:]))
-    assert_allclose(ours.transform(sparse.csr_matrix(x[244:])), ref.transform(x[244:]), atol=1e-12)
+    mapping, i, j = align_leaves(ours, ref)
+    assert_array_equal(mapping[ours.predict(x[244:])], ref.predict(x[244:]))
+    assert_allclose(ours.transform(sparse.csr_matrix(x[244:]))[:, i], ref.transform(x[244:])[:, j], atol=1e-12)
     assert_array_equal(ours.get_feature_names_out(), ref.get_feature_names_out())
     with pytest.raises(ValueError):
         ours.partial_fit(x[:, :2])
     assert ours.n_samples_seen_ == 244
-    assert_array_equal(ours.predict(x), ref.predict(x))
+    assert_array_equal(mapping[ours.predict(x)], ref.predict(x))
