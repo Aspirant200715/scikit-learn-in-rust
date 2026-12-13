@@ -1,5 +1,6 @@
 use sklearn_rust::{
     Matrix, Result, array,
+    cluster::{AssignLabels, SpectralClustering},
     csr::Features,
     manifold::{AffinityMatrix, SpectralAffinity, SpectralEmbedding, SpectralLayout},
     metrics::pairwise::Kernel,
@@ -102,5 +103,56 @@ fn sparse_ring_modes_recover_the_first_fourier_pair() -> Result<()> {
         panic!("expected a sparse graph")
     };
     assert_eq!(a.nnz(), n * 17);
+    Ok(())
+}
+
+#[test]
+fn spectral_assignments_partition_concentric_curves() -> Result<()> {
+    let x = Matrix::from_shape_fn((128, 2), |(i, j)| {
+        let r = if i < 64 { 0.36 } else { 1. };
+        let t = std::f64::consts::TAU * (i % 64) as f64 / 64.;
+        r * if j == 0 { t.cos() } else { t.sin() }
+    });
+    for assign_labels in [
+        AssignLabels::KMeans,
+        AssignLabels::Discretize,
+        AssignLabels::ClusterQr,
+    ] {
+        let cfg = SpectralClustering {
+            affinity: SpectralAffinity::NearestNeighbors(9),
+            assign_labels,
+            ..SpectralClustering::new(2)
+        };
+        let fit = cfg.fit(&x)?;
+        assert!(fit.layout.eigenvalues.iter().all(|&v| v < 1e-10));
+        for (i, &label) in fit.labels.iter().enumerate() {
+            assert_eq!(label == fit.labels[0], i < 64);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rbf_kernel_and_precomputed_weights_yield_same_partition() -> Result<()> {
+    let x = array![[0.], [1.], [0.2], [3.], [4.], [3.7], [9.], [8.1], [9.5]];
+    let cfg = SpectralClustering {
+        assign_labels: AssignLabels::ClusterQr,
+        ..SpectralClustering::new(3)
+    };
+    let w = Kernel::Rbf(1.).gram(&x)?;
+    let labels = cfg.fit_predict(&x)?;
+    assert_eq!(
+        labels,
+        SpectralClustering {
+            affinity: SpectralAffinity::Kernel(Kernel::Precomputed),
+            ..cfg
+        }
+        .fit_predict(&w)?
+    );
+    for (i, &a) in labels.iter().enumerate() {
+        for (j, &b) in labels.iter().enumerate() {
+            assert_eq!(a == b, i / 3 == j / 3);
+        }
+    }
     Ok(())
 }

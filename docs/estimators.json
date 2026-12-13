@@ -12,7 +12,7 @@
   {"module": "cluster", "name": "MiniBatchKMeans", "source": "core", "python": true},
   {"module": "cluster", "name": "OPTICS", "source": "core", "python": true},
   {"module": "cluster", "name": "SpectralBiclustering", "source": "core"},
-  {"module": "cluster", "name": "SpectralClustering", "source": "ferrolearn"},
+  {"module": "cluster", "name": "SpectralClustering", "source": "core"},
   {"module": "cluster", "name": "SpectralCoclustering", "source": "core"},
   {"module": "compose", "name": "ColumnTransformer", "source": "ferrolearn"},
   {"module": "compose", "name": "TransformedTargetRegressor", "source": "ferrolearn"},

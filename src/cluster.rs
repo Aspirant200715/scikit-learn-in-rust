@@ -12,6 +12,9 @@ mod bisect;
 pub use bisect::{BisectingClusters, BisectingKMeans, BisectingNode, BisectingStrategy};
 mod centroid;
 pub use centroid::{CentroidInit, Clusters, KMeans};
+mod cut;
+pub use crate::manifold::SpectralAffinity;
+pub use cut::{AssignLabels, SpectralClustering, SpectralClusters};
 mod density;
 pub use density::{DBSCAN, DensityClusters};
 mod distance;
@@ -30,5 +33,3 @@ pub use spectral::{Biclusters, SpectralBiclustering, SpectralCoclustering};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_cluster as backend;
-#[cfg(feature = "full")]
-pub use ferrolearn_cluster::SpectralClustering;

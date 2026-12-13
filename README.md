@@ -476,6 +476,29 @@ working space in the row count; it never builds a pairwise distance table.
 Equal-weight edges keep their insertion order. A different tie order in
 NumPy's default sort can change branch membership or strength at a split.
 
+### Group curved shapes
+
+`SpectralClustering` builds a similarity graph and groups rows in its
+Laplacian coordinates. Try a nearest-neighbor graph for two nested rings:
+each ring can be connected even when both have the same geometric center.
+Choose K-means for repeated starts, discretization for alternating rotations
+and assignments, or pivoted QR for a single deterministic rotation.
+
+```rust
+use sklearn_rust::{array, cluster::{AssignLabels, SpectralAffinity, SpectralClustering}};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![[0.], [0.2], [0.5], [3.], [3.1], [3.4]];
+    let cfg = SpectralClustering {
+        affinity: SpectralAffinity::NearestNeighbors(3),
+        assign_labels: AssignLabels::ClusterQr,
+        ..SpectralClustering::new(2)
+    };
+    println!("Groups: {}", cfg.fit_predict(&x)?);
+    Ok(())
+}
+```
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -629,9 +652,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 119 | Spectral embedding, HDBSCAN, OPTICS, BIRCH, hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
+| Rust core in this repository | 120 | All 14 clustering paths, spectral embedding, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 84 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 83 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
