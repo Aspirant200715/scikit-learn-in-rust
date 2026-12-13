@@ -12,8 +12,6 @@ pub use ferrolearn_model_sel as model_selection;
 pub use ferrolearn_neural as neural_network;
 #[doc(inline)]
 pub use ferrolearn_sparse as sparse;
-#[doc(inline)]
-pub use ferrolearn_tree as tree;
 
 pub mod calibration {
     pub use ferrolearn_model_sel::{CalibratedClassifierCV, CalibrationMethod};

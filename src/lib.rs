@@ -30,6 +30,7 @@ pub mod metrics;
 pub mod naive_bayes;
 pub mod neighbors;
 pub mod preprocessing;
+pub mod tree;
 
 #[cfg(feature = "full")]
 mod catalog;
