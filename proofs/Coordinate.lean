@@ -75,4 +75,14 @@ theorem posterior_variance (a l energy : Nat) :
     (l + a*energy) - a*energy = l := by
   omega
 
+-- The two probes in the uncertainty lab differ only in the sign of one
+-- coordinate. Noise and marginal variances cancel in their variance gap.
+def predictive (noise a b c x z : Int) :=
+  noise + a*x*x + 2*b*x*z + c*z*z
+
+theorem diagonal_gap (noise a b c d : Int) :
+    predictive noise a b c d (-d) - predictive noise a b c d d = -4*b*d*d := by
+  unfold predictive
+  grind
+
 end Coordinate

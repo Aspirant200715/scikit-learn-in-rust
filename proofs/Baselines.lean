@@ -137,4 +137,19 @@ theorem pool_violation (a b l r c t u v : Int)
   have := Int.mul_nonneg (show 0 ≤ 2*t by omega) (show 0 ≤ v-u by omega)
   omega
 
+-- With valid physical bounds, clipping a missing-value prediction cannot
+-- increase squared error against any possible true value in the interval.
+theorem imputation_bounds (lo hi y pred : Int) (hl : lo ≤ y) (hh : y ≤ hi) :
+    (max lo (min hi pred) - y)^2 ≤ (pred - y)^2 := by
+  by_cases below : pred < lo
+  · rw [Int.min_eq_right (by omega : pred ≤ hi), Int.max_eq_left (by omega : pred ≤ lo)]
+    have := Int.mul_nonneg (show 0 ≤ lo-pred by omega) (show 0 ≤ 2*y-lo-pred by omega)
+    grind
+  by_cases above : hi < pred
+  · rw [Int.min_eq_left (by omega : hi ≤ pred), Int.max_eq_right (by omega : lo ≤ hi)]
+    have := Int.mul_nonneg (show 0 ≤ pred-hi by omega) (show 0 ≤ pred+hi-2*y by omega)
+    grind
+  rw [Int.min_eq_right (by omega : pred ≤ hi), Int.max_eq_right (by omega : lo ≤ pred)]
+  exact Int.le_refl _
+
 end Baselines
