@@ -6,6 +6,8 @@ pub use agglomerative::{
     AgglomerativeClustering, AgglomerativeClusters, Dendrogram, FeatureAgglomeration,
     FeatureGroups, Linkage, TreeCut,
 };
+mod birch;
+pub use birch::{Birch, BirchClusters};
 mod bisect;
 pub use bisect::{BisectingClusters, BisectingKMeans, BisectingNode, BisectingStrategy};
 mod centroid;
@@ -24,4 +26,4 @@ pub use spectral::{Biclusters, SpectralBiclustering, SpectralCoclustering};
 #[cfg(feature = "full")]
 pub use ferrolearn_cluster as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_cluster::{Birch, Hdbscan as HDBSCAN, OPTICS, SpectralClustering};
+pub use ferrolearn_cluster::{Hdbscan as HDBSCAN, OPTICS, SpectralClustering};

@@ -435,6 +435,14 @@ The distance threshold is strict: the pair separated by 3 stays apart.
 averages each group, including implicit zeros in CSR rows. Its inverse
 repeats those means in the original feature order.
 
+`Birch` can compress a stream before clustering it. Set `n_clusters: None`
+and `compute_labels: false` while calling `partial_fit`, then call
+`finalize(Some(4))` to run Ward once on the leaf summaries. `threshold`
+limits each leaf entry's root-mean-square radius. In the
+[million-reading example](examples/birch_stream.rs) 80 summaries were
+enough to recover the four simulated sites at
+[2.86 MiB peak RSS](BENCHMARKS.md#a-million-sensor-readings-with-birch).
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -580,9 +588,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 115 | Hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
+| Rust core in this repository | 116 | BIRCH, hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 88 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 87 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

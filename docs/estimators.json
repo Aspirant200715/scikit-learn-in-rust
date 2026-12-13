@@ -2,7 +2,7 @@
   {"module": "calibration", "name": "CalibratedClassifierCV", "source": "ferrolearn"},
   {"module": "cluster", "name": "AffinityPropagation", "source": "core", "python": true},
   {"module": "cluster", "name": "AgglomerativeClustering", "source": "core"},
-  {"module": "cluster", "name": "Birch", "source": "ferrolearn"},
+  {"module": "cluster", "name": "Birch", "source": "core"},
   {"module": "cluster", "name": "BisectingKMeans", "source": "core", "python": true},
   {"module": "cluster", "name": "DBSCAN", "source": "core", "python": true},
   {"module": "cluster", "name": "FeatureAgglomeration", "source": "core"},

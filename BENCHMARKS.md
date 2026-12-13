@@ -101,6 +101,26 @@ The retained center matrix is dense, so its size depends on the number
 of clusters and features. `compute_labels` is off here. The synthetic
 topics are well separated, and the example does not retain earlier batches.
 
+## A million sensor readings with BIRCH
+
+```sh
+cargo build --locked --release --example birch_stream
+/usr/bin/time -l target/release/examples/birch_stream  # macOS; use -v on Linux
+```
+
+The [BIRCH example](examples/birch_stream.rs) generated 1,000,000 two-coordinate
+readings from 64 simulated sensors at four sites. With 4,096 rows per batch,
+branching factor 6 and radius threshold 0.055, the tree retained **80 leaf
+summaries**. A sensor can contribute to more than one leaf as the tree grows.
+The final Ward pass grouped the summaries into four sites. All 2,048 new
+readings mapped to the correct site up to a permutation of the labels.
+
+One macOS run, including generation and prediction, took **0.40 s** and used
+**2,998,272 bytes (2.86 MiB) peak RSS**. These sites are deliberately well
+separated. With a small threshold or widely dispersed observations, the tree
+can retain a summary for every row, and Ward needs quadratic working space
+in the number of summaries. The example defers Ward until the stream ends.
+
 ## A million local density estimates
 
 ```sh

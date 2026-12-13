@@ -99,6 +99,14 @@ theorem ward_merge (a b x y m : Int) (h : a*x + b*y = (a+b)*m) :
     decide
   grind
 
+-- BIRCH tests the mean squared radius of a prospective subcluster.
+-- The alternative centered form avoids subtracting large uncentered terms.
+theorem birch_radius (n total squares mean : Int) (h : total = n*mean) :
+    n * sse n total squares mean = n*squares - total^2 := by
+  rw [h]
+  unfold sse
+  grind
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by
