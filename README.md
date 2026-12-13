@@ -234,6 +234,12 @@ of visiting every column. CSR intercept updates use 1% of the dense step,
 matching scikit-learn. The one-class model returns +1 for a nonnegative
 `score_samples − offset` and −1 for an outlier.
 
+With `average` enabled, Rust keeps the last and averaged intercepts
+separate across classifier batches. This can differ from scikit-learn
+1.10 when a subsequent `partial_fit` overwrites a multiclass average.
+The [reference tests](tests/test_stochastic.py) also check the mean of
+the individual unaveraged updates.
+
 `DBSCAN` finds clusters in dense Euclidean data without choosing a cluster
 count. It queries neighborhoods on demand, so auxiliary storage is linear
 in the number of rows. Worst-case distance work remains quadratic. Sample

@@ -5,6 +5,7 @@ import numpy as np
 
 from . import _native
 from ._base import _array, _Classifier, _Estimator, _features, _integer, _Regressor, _seed
+from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 
 
 class _Linear(_Regressor, _Estimator):

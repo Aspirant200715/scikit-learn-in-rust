@@ -37,6 +37,7 @@ mod robust;
 mod selection;
 mod semi_supervised;
 mod spectral;
+mod stochastic;
 mod transforms;
 mod tree;
 
@@ -279,6 +280,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<bayesian::Posterior>()?;
     m.add_class::<glm::Glm>()?;
     m.add_class::<logistic::Logit>()?;
+    m.add_class::<stochastic::Online>()?;
     m.add_class::<Bayes>()?;
     m.add_class::<naive_bayes::Discrete>()?;
     m.add_class::<naive_bayes::Categories>()?;
