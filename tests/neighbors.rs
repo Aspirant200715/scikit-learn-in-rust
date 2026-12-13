@@ -1,6 +1,16 @@
 use sklearn_rust::{neighbors::*, *};
 
 #[test]
+fn nearest_mean_keeps_sparse_ids_and_resolves_ties() -> Result<()> {
+    let m = NearestCentroid::fit(&array![[7.], [0.], [9.], [4.]], &array![90, 2, 90, 2])?;
+    assert_eq!(m.classes(), &[2, 90]);
+    assert_eq!(m.centroids(), &array![[2.], [8.]]);
+    assert_eq!(m.predict(&array![[5.], [5.01]])?, array![2, 90]);
+    assert!(NearestCentroid::fit(&array![[0.]], &array![0]).is_err());
+    Ok(())
+}
+
+#[test]
 fn exact_matches_override_distant_rows_and_ties_use_original_ids() -> Result<()> {
     let x = array![[1.], [1.], [2.], [3.]];
     let q = array![[1.]];

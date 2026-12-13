@@ -81,6 +81,18 @@ def test_density(data):
     assert_allclose(model.score_samples(query), reference.score_samples(query), atol=1e-10)
 
 
+def test_nearest_centroid(data):
+    x, y, query = data
+    labels = np.select([y < -1, y > 1], ["low", "high"], default="mid")
+    x, query = x[:, :3], query[:, :3]
+    model = rust.NearestCentroid().fit(x, labels)
+    ref = neighbors.NearestCentroid().fit(x, labels)
+    assert_allclose(model.centroids_, ref.centroids_)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    with pytest.raises(ValueError):
+        model.fit(x, np.zeros(len(x)))
+
+
 @pytest.mark.parametrize("weights", ["uniform", "distance"])
 def test_neighbors_match_brute_search(data, weights):
     x, y, query = data

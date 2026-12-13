@@ -15,6 +15,51 @@ pub use ferrolearn_neighbors as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_neighbors::*;
 
+/// Classify by Euclidean distance to the class means, with uniform priors.
+/// Storage after fitting is independent of the number of training rows.
+pub struct NearestCentroid {
+    labels: Vec<usize>,
+    index: Index,
+}
+
+impl NearestCentroid {
+    pub fn fit(x: &Matrix, y: &Labels) -> Result<Self> {
+        let labels = classes(x, y)?;
+        if labels.len() < 2 {
+            return Err("nearest centroid needs at least two classes");
+        }
+        let mut centers = Matrix::zeros((labels.len(), x.ncols()));
+        let mut counts = vec![0usize; labels.len()];
+        for (row, label) in x.rows().into_iter().zip(y) {
+            let i = labels.binary_search(label).unwrap();
+            counts[i] += 1;
+            let mut center = centers.row_mut(i);
+            for (mean, &v) in center.iter_mut().zip(row) {
+                *mean += (v - *mean) / counts[i] as f64;
+            }
+        }
+        check(&centers, x.ncols())?;
+        Ok(Self {
+            labels,
+            index: Index::knn(centers, 1)?,
+        })
+    }
+
+    pub fn classes(&self) -> &[usize] {
+        &self.labels
+    }
+    pub fn centroids(&self) -> &Matrix {
+        &self.index.train
+    }
+
+    /// A tie goes to the smallest class ID.
+    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
+        self.index
+            .map_neighbors(x, |edges| self.labels[edges[0].0])
+            .map(Labels::from_vec)
+    }
+}
+
 /// Sparse distance graph, one list of (training index, distance) per query.
 pub type Graph = Vec<Vec<(usize, f64)>>;
 

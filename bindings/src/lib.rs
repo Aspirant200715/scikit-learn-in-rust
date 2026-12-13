@@ -195,6 +195,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Bayes>()?;
     m.add_class::<Centroids>()?;
     m.add_class::<neighbors::NeighborVotes>()?;
+    m.add_class::<neighbors::ClassMeans>()?;
     m.add_class::<neighbors::NeighborMean>()?;
     m.add_class::<Density>()
 }

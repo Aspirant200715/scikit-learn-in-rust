@@ -6,7 +6,7 @@ from . import _native
 
 __all__ = [
     "GaussianNB", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
-    "KernelDensity", "LinearRegression", "Ridge", "StandardScaler",
+    "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
 ]
 
 
@@ -125,6 +125,22 @@ class Ridge(LinearRegression):
 
 
 class _Classifier:
+    @staticmethod
+    def _labels(y):
+        labels = np.asarray(y)
+        if labels.ndim != 1:
+            raise ValueError("Expected one label per row")
+        if labels.dtype.kind == "f" and (
+            not np.isfinite(labels).all() or not np.equal(labels, np.floor(labels)).all()
+        ):
+            raise ValueError("Expected finite, discrete class labels")
+        classes, encoded = np.unique(labels, return_inverse=True)
+        return classes, encoded.astype(np.uintp, copy=False)
+
+    def predict(self, X):
+        codes = self._fitted().predict(_array(X))
+        return self.classes_[codes]
+
     def score(self, X, y):
         actual, predicted = np.asarray(y), self.predict(X)
         if actual.shape != predicted.shape:
@@ -198,21 +214,10 @@ class KNeighborsClassifier(_Classifier, _KNeighbors):
     """Euclidean k-NN. Equal-distance neighbors are ordered by training row."""
 
     def fit(self, X, y):
-        labels = np.asarray(y)
-        if labels.ndim != 1:
-            raise ValueError("Expected one label per row")
-        if labels.dtype.kind == "f" and (
-            not np.isfinite(labels).all() or not np.equal(labels, np.floor(labels)).all()
-        ):
-            raise ValueError("Expected finite, discrete class labels")
-        classes, encoded = np.unique(labels, return_inverse=True)
-        self._fit_neighbors(_native.NeighborVotes, X, encoded.astype(np.uintp, copy=False))
+        classes, encoded = self._labels(y)
+        self._fit_neighbors(_native.NeighborVotes, X, encoded)
         self.classes_ = classes
         return self
-
-    def predict(self, X):
-        codes = self._fitted().predict(_array(X))
-        return self.classes_[codes]
 
     def predict_proba(self, X):
         return self._fitted().probabilities(_array(X))
@@ -223,6 +228,17 @@ class KNeighborsRegressor(_Regressor, _KNeighbors):
 
     def fit(self, X, y):
         return self._fit_neighbors(_native.NeighborMean, X, _array(y))
+
+
+class NearestCentroid(_Classifier, _Estimator):
+    """Euclidean class means, uniform priors and no shrinkage."""
+
+    def fit(self, X, y):
+        x = _array(X)
+        classes, codes = self._labels(y)
+        model = _native.ClassMeans(x, codes)
+        self.classes_, self.centroids_ = classes, model.centroids()
+        return self._store(model, x)
 
 
 class KMeans(_Estimator):

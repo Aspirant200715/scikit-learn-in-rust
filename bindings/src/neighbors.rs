@@ -5,9 +5,32 @@ use sklearn_rust::{
     Array2, Matrix,
     neighbors::{
         FittedKNeighborsClassifier, FittedKNeighborsRegressor, Graph, KNeighborsClassifier,
-        KNeighborsRegressor, Weights,
+        KNeighborsRegressor, NearestCentroid, Weights,
     },
 };
+
+#[pyclass]
+pub struct ClassMeans(NearestCentroid);
+#[pymethods]
+impl ClassMeans {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<Self> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        py.detach(|| NearestCentroid::fit(&x, &y))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn centroids<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        self.0.centroids().clone().into_pyarray(py)
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.predict(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
 
 fn weighting(weights: &str) -> PyResult<Weights> {
     match weights {
