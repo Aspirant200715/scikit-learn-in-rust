@@ -45,3 +45,22 @@ Ridge retains a centered Gram matrix and a right-hand side, requiring **O(p²)**
 state for `p` features. Large, narrow batches are split into at most 64 shards.
 Training costs O(np² + p³); streaming helps with row count, not extremely wide
 data. Consider sparse operations or SGD for high-dimensional features.
+
+## A wide text vocabulary
+
+```sh
+cargo build --release --locked --example sparse_text
+/usr/bin/time -l target/release/examples/sparse_text  # macOS; use -v on Linux
+```
+
+The [synthetic corpus](examples/sparse_text.rs) has 100,000 short documents
+and 50,003 distinct terms. Each document uses only three terms. The CSR
+matrix stores **300,000 values** and their indices, plus row offsets.
+An equivalent dense `f64` array would take 40,002,400,000 bytes (37.26 GiB).
+
+One local run on the machine above used **27,754,496 bytes (26.47 MiB) peak
+RSS** for the Rust process, including generating strings, fitting TF-IDF,
+training a two-class multinomial model and predicting three held-out labels.
+The dense number is an allocation calculation, not a measured comparison.
+Vocabulary size, document length and class count all matter: the classifier
+still stores dense counts and weights for each class × feature.
