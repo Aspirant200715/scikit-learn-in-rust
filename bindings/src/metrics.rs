@@ -25,13 +25,15 @@ pub fn regression_score<'py>(
     metric: &str,
     a: X<'_>,
     b: X<'_>,
-    options: (&str, bool),
+    options: (&str, bool, f64),
     sample_weight: Option<Y<'_>>,
     output_weights: Option<Y<'_>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use RegressionMetric::*;
+    let (mode, force_finite, quantile) = options;
     let metric = match metric {
         "mae" => Mae,
+        "pinball" => Pinball(quantile),
         "mse" => Mse,
         "rmse" => Rmse,
         "mape" => Mape,
@@ -47,7 +49,6 @@ pub fn regression_score<'py>(
             None => RegressionStats::from_batch(&a, &b),
         })
         .map_err(invalid)?;
-    let (mode, force_finite) = options;
     let result = match mode {
         "raw_values" => {
             let scores = stats.raw_values(metric, force_finite).map_err(invalid)?;

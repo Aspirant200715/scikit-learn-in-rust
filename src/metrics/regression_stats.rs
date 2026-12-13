@@ -2,9 +2,11 @@
 use crate::{Axis, Matrix, Result, Vector};
 use ndarray::ArrayView2;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RegressionMetric {
     Mae,
+    /// Mean asymmetric absolute error at a quantile in [0, 1].
+    Pinball(f64),
     Mse,
     Rmse,
     /// Relative error as a fraction, using machine epsilon for zero targets.
@@ -34,7 +36,10 @@ impl Moments {
 struct Output {
     truth: Moments,
     error: Moments,
-    absolute: f64,
+    // Store the two sides separately. This avoids subtracting nearly
+    // equal sums for extreme quantiles and allows scoring any q after merging.
+    under: f64,
+    over: f64,
     squared: f64,
     relative: f64,
 }
@@ -51,7 +56,8 @@ impl Output {
                 base: d,
                 ..Default::default()
             },
-            absolute: w * d.abs(),
+            under: w * d.max(0.),
+            over: w * (-d).max(0.),
             squared: w * d * d,
             relative: (w * d.abs()) / y.abs().max(f64::EPSILON),
         }
@@ -59,7 +65,8 @@ impl Output {
     fn merge(&mut self, other: Self, fraction: f64, correction: f64) {
         self.truth.merge(other.truth, fraction, correction);
         self.error.merge(other.error, fraction, correction);
-        self.absolute += other.absolute;
+        self.under += other.under;
+        self.over += other.over;
         self.squared += other.squared;
         self.relative += other.relative;
     }
@@ -196,7 +203,11 @@ impl RegressionStats {
         let mut scores = Vector::zeros(self.outputs.len());
         for (value, out) in scores.iter_mut().zip(&self.outputs) {
             *value = match metric {
-                Mae => out.absolute / self.mass,
+                Mae => (out.under + out.over) / self.mass,
+                Pinball(q) if (0.0..=1.).contains(&q) => {
+                    (q * out.under + (1. - q) * out.over) / self.mass
+                }
+                Pinball(_) => return Err("expected a quantile in [0, 1]"),
                 Mse => out.squared / self.mass,
                 Rmse => (out.squared / self.mass).sqrt(),
                 Mape => out.relative / self.mass,
@@ -271,4 +282,7 @@ pub fn explained_variance_score(y: &Vector, predicted: &Vector) -> Result<f64> {
 }
 pub fn mean_absolute_percentage_error(y: &Vector, predicted: &Vector) -> Result<f64> {
     RegressionStats::from_vectors(y, predicted)?.score(RegressionMetric::Mape)
+}
+pub fn mean_pinball_loss(y: &Vector, predicted: &Vector, quantile: f64) -> Result<f64> {
+    RegressionStats::from_vectors(y, predicted)?.score(RegressionMetric::Pinball(quantile))
 }

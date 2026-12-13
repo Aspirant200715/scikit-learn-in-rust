@@ -849,8 +849,10 @@ cargo run --locked --example baseline
 provide accuracy, balanced accuracy, one-vs-rest F1, MAE, MSE, RMSE, R²,
 Poisson, Gamma and Tweedie deviances, and the Tweedie D² score.
 
-`RegressionStats` computes MAE, MSE, RMSE, MAPE, R² and explained variance
-with one summary per target. Merge weighted batches before scoring: averaging
+`RegressionStats` computes MAE, MSE, RMSE, MAPE, pinball loss, R² and
+explained variance with one summary per target. Use `Pinball(0.9)` to
+score a 90th percentile forecast, even after merging the batches.
+Merge weighted batches before scoring: averaging
 batch R² values would lose the variation between batches. RMSE takes the
 square root for each target before averaging. The CSV scoring command uses
 the same Rust summaries.

@@ -51,7 +51,7 @@ def f1_score(y_true, y_pred, *, pos_label=1):
     return _classification("f1", y_true, y_pred, pos_label)
 
 
-def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite=True):
+def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite=True, quantile=.5):
     from ._base import _array
     def matrix(values):
         values = _array(values)
@@ -69,11 +69,16 @@ def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite
         if outputs.ndim != 1 or a.shape[1] == 1:
             raise ValueError("Output weights require multiple targets")
         multioutput = "weighted"
-    return _native.regression_score(metric, a, b, (multioutput, force_finite), w, outputs)
+    return _native.regression_score(metric, a, b, (multioutput, force_finite, quantile), w, outputs)
 
 
 def mean_absolute_error(y_true, y_pred, *, sample_weight=None, multioutput="uniform_average"):
     return _regression("mae", y_true, y_pred, sample_weight, multioutput)
+
+
+def mean_pinball_loss(y_true, y_pred, *, sample_weight=None, alpha=.5, multioutput="uniform_average"):
+    """Mean loss with underestimates weighted by alpha and overestimates by 1 - alpha."""
+    return _regression("pinball", y_true, y_pred, sample_weight, multioutput, quantile=alpha)
 
 
 def mean_squared_error(y_true, y_pred, *, sample_weight=None, multioutput="uniform_average"):

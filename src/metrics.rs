@@ -15,7 +15,7 @@ pub mod native {
     };
     pub use super::regression_stats::{
         RegressionMetric, RegressionStats, explained_variance_score,
-        mean_absolute_percentage_error, r2_score,
+        mean_absolute_percentage_error, mean_pinball_loss, r2_score,
     };
     use crate::{Labels, Result, Vector};
     use std::collections::BTreeMap;

@@ -9,7 +9,7 @@ from sklearn_rust import metrics as rust
 
 @pytest.mark.parametrize("name", [
     "mean_absolute_error", "mean_squared_error", "root_mean_squared_error",
-    "mean_absolute_percentage_error", "r2_score", "explained_variance_score",
+    "mean_absolute_percentage_error", "mean_pinball_loss", "r2_score", "explained_variance_score",
 ])
 def test_weighted_output_aggregation(name):
     rng = np.random.default_rng(81)
@@ -23,6 +23,8 @@ def test_weighted_output_aggregation(name):
         modes.append("variance_weighted")
     for mode in modes:
         kw = dict(multioutput=mode, sample_weight=w)
+        if name == "mean_pinball_loss":
+            kw["alpha"] = .89
         assert_allclose(getattr(rust, name)(y, pred, **kw),
                         getattr(metrics, name)(y, pred, **kw), atol=1e-13)
 

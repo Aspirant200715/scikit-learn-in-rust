@@ -31,7 +31,7 @@ fn weighted_shards_match_repeated_rows_with_large_offsets() -> Result<()> {
     assert_eq!(stats.count(), 127);
     assert_eq!(stats.weight_sum(), ids.len() as f64);
     let repeated = RegressionStats::from_batch(&y, &pred)?;
-    for metric in [Mae, Mse, Rmse, Mape, R2, ExplainedVariance] {
+    for metric in [Mae, Pinball(0.93), Mse, Rmse, Mape, R2, ExplainedVariance] {
         let a = stats.raw_values(metric, true)?;
         let b = repeated.raw_values(metric, true)?;
         assert!((&a - &b).mapv(f64::abs).sum() < 1e-13 * b.mapv(f64::abs).sum());
@@ -41,6 +41,17 @@ fn weighted_shards_match_repeated_rows_with_large_offsets() -> Result<()> {
     let centered = &y0 - &y0.mean_axis(Axis(0)).unwrap();
     let expected = 1. - (&y - &pred).mapv(|v| v * v).sum() / centered.mapv(|v| v * v).sum();
     assert!((stats.variance_weighted(R2, true)? - expected).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
+fn price_each_direction_after_merging() -> Result<()> {
+    let mut stats = RegressionStats::from_vectors(&array![1e18], &array![0.])?;
+    stats.merge(&RegressionStats::from_vectors(&array![0.], &array![2.])?)?;
+    assert_eq!(stats.score(Pinball(0.))?, 1.);
+    assert_eq!(stats.score(Pinball(1.))?, 5e17);
+    assert_eq!(stats.score(Pinball(0.5))?, stats.score(Mae)? / 2.);
+    assert!(stats.score(Pinball(f64::NAN)).is_err());
     Ok(())
 }
 
