@@ -1,5 +1,6 @@
 """Pin upstream discovery and verify every advertised path against rustc."""
 import argparse
+import ast
 import json
 import re
 import subprocess
@@ -21,11 +22,20 @@ def catalog():
     native = set()
     for path in (ROOT / "src").rglob("*.rs"):
         native.update(re.findall(r"^pub (?:struct|enum) (\w+)", path.read_text(), re.M))
+    # Read the Python exports without importing a platform-specific extension.
+    module = ast.parse((ROOT / "python/sklearn_rust/__init__.py").read_text())
+    exports = next(ast.literal_eval(node.value) for node in module.body
+                   if isinstance(node, ast.Assign) and any(
+                       isinstance(target, ast.Name) and target.id == "__all__"
+                       for target in node.targets))
     rows = []
     for name, cls in all_estimators():
         group = cls.__module__.split(".")[1]
         source = "composed" if name in COMPOSED else "core" if name in native else "ferrolearn"
-        rows.append(dict(module=group, name=name, source=source))
+        row = dict(module=group, name=name, source=source)
+        if name in exports:
+            row["python"] = True
+        rows.append(row)
     return sorted(rows, key=lambda row: (row["module"], row["name"]))
 
 

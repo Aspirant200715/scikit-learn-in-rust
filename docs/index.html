@@ -55,7 +55,7 @@
   <div class="strip">
     <div class="wrap stats">
       <a href="#catalog"><strong>207</strong> Rust estimator paths</a>
-      <a href="#playbook"><strong>06</strong> Python bindings</a>
+      <a href="#catalog" id="showPython"><strong id="boundCount">08</strong> Python bindings</a>
       <a href="#speed"><strong>1M</strong> rows in the demo</a>
       <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/proofs/Streaming.lean"><strong>Lean 4</strong> math checks ↗</a>
     </div>
@@ -80,6 +80,7 @@
         <button aria-pressed="false"><small>04</small>Find clusters</button>
         <button aria-pressed="false"><small>05</small>Estimate density</button>
         <button aria-pressed="false"><small>06</small>Train in batches</button>
+        <button aria-pressed="false"><small>07</small>Weight nearby votes</button>
       </div>
       <article id="lesson">
         <h3 id="question">Why split before scaling?</h3>
@@ -129,10 +130,10 @@
       <input type="search" id="search" placeholder="Search Ridge, cluster, tree…" aria-label="Search estimators">
       <select id="source" aria-label="Filter by implementation">
         <option value="">All implementations</option>
-        <option value="core">Rust core · 33</option>
-        <option value="composed">Composed · 4</option>
-        <option value="ferrolearn">FerroLearn · 170</option>
-        <option value="python">Python bindings · 6</option>
+        <option value="core">Rust core</option>
+        <option value="composed">Composed</option>
+        <option value="ferrolearn">FerroLearn</option>
+        <option value="python">Python bindings</option>
       </select>
     </div>
     <div id="matches" aria-live="polite"></div>

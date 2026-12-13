@@ -22,9 +22,10 @@ lake build
 
 `tools/catalog.py` checks both feature sets by compiling external imports.
 Run it after building `full` to populate Cargo's offline cache. Use `--write`
-when deliberately updating the snapshot. Move a composed estimator out of
-`COMPOSED` if it becomes a core implementation. Keep the totals and links in
-the playbook synchronized. A matching import is a first check; compare behavior
+when deliberately updating the snapshot, including after changing the Python
+estimator exports in `__all__`. Move a composed estimator out of
+`COMPOSED` if it becomes a core implementation. The playbook reads its filters
+from that snapshot. Keep the README totals synchronized. A matching import is a first check; compare behavior
 before claiming equivalence. For clusters, compare partitions rather than IDs.
 
 ## Preview the playbook

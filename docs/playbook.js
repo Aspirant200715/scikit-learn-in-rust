@@ -90,6 +90,24 @@ fit = Ridge(alpha=1.0)
 fit.partial_fit([[0], [1]], [1, 3])
 fit.partial_fit([[2], [3]], [5, 7])
 print(fit.predict([[4]]))  # [8.16666667]`
+  },
+  {
+    title: "Can one close point beat two votes?",
+    text: "The nearest three points to 1 are 0, 5 and 6. Two vote for class 1. Inverse-distance weighting gives class 0 a weight of 1, more than the other two combined (¼ + ⅕). For regression the same weights average the target values.",
+    try: "Switch to uniform weighting. Then query 5 exactly with distance weighting: only exact matches get a vote. For multiple inputs, scale the training features before measuring distances.",
+    imports: "neighbors::{KNeighborsClassifier, Weights}",
+    rust: `let x = array![[0.], [5.], [6.]];
+let fit = KNeighborsClassifier::new()
+    .with_n_neighbors(3)
+    .with_weights(Weights::Distance)
+    .fit(&x, &array![0, 1, 1])?;
+println!("{:?}", fit.predict(&array![[1.]])?); // [0]`,
+    python: `from sklearn_rust import KNeighborsClassifier
+
+x = [[0], [5], [6]]
+fit = KNeighborsClassifier(3, weights="distance")
+fit.fit(x, [0, 1, 1])
+print(fit.predict([[1]]))  # [0]`
   }
 ];
 
@@ -161,16 +179,16 @@ function draw() {
 $("alpha").oninput = draw;
 draw();
 
-const bound = new Set(["Ridge","LinearRegression","StandardScaler","KMeans","GaussianNB","KernelDensity"]);
 const names = {core:"Rust core", composed:"Composed", ferrolearn:"FerroLearn"};
 let inventory = [], page = 0;
 const pageSize = 8;
+const inGroup = (row, source) => !source || (source === "python" ? row.python : row.source === source);
 function display() {
   const query = $("search").value.trim().toLowerCase();
   const source = $("source").value;
   const matches = inventory.filter(r =>
     `${r.module}::${r.name}`.toLowerCase().includes(query) &&
-    (!source || (source === "python" ? bound.has(r.name) : r.source === source))
+    inGroup(r, source)
   );
   const first = page*pageSize;
   $("matches").textContent = matches.length ?
@@ -194,8 +212,18 @@ function display() {
 $("prevPage").onclick = () => { page--; display(); };
 $("nextPage").onclick = () => { page++; display(); };
 $("search").oninput = $("source").onchange = () => { page = 0; display(); };
+$("showPython").onclick = () => {
+  $("search").value = "";
+  $("source").value = "python";
+  $("source").onchange();
+};
 display();
 fetch("estimators.json").then(response => response.json()).then(rows => {
   inventory = rows;
+  for (const option of $("source").options) {
+    const count = rows.filter(r => inGroup(r, option.value)).length;
+    option.textContent += ` · ${count}`;
+    if (option.value === "python") $("boundCount").textContent = String(count).padStart(2, "0");
+  }
   display();
 }).catch(() => { $("matches").textContent = "Unable to load the index. Use the Rust API link above."; });
