@@ -3,7 +3,7 @@ use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2}
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
     cluster::DBSCAN,
-    linear_model::{ElasticNet, LinearModel, LinearRegression, RidgeStats},
+    linear_model::{ElasticNet, LinearModel, RidgeStats},
     naive_bayes::GaussianNB,
     neighbors::KernelDensity,
     preprocessing::StandardScaler,
@@ -32,6 +32,7 @@ mod naive_bayes;
 mod neighbors;
 mod random_projection;
 mod reachability;
+mod robust;
 mod selection;
 mod semi_supervised;
 mod spectral;
@@ -103,13 +104,6 @@ impl NormalEquations {
 struct Linear(LinearModel);
 #[pymethods]
 impl Linear {
-    #[new]
-    fn new(py: Python<'_>, x: X<'_>, y: Y<'_>) -> PyResult<Self> {
-        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
-        py.detach(|| LinearRegression.fit(&x, &y))
-            .map(Self)
-            .map_err(invalid)
-    }
     #[staticmethod]
     fn coordinate(
         py: Python<'_>,
@@ -266,6 +260,11 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
+    m.add_class::<robust::Responses>()?;
+    m.add_function(wrap_pyfunction!(robust::least_squares, m)?)?;
+    m.add_function(wrap_pyfunction!(robust::huber, m)?)?;
+    m.add_function(wrap_pyfunction!(robust::ransac, m)?)?;
+    m.add_function(wrap_pyfunction!(robust::theil_sen, m)?)?;
     m.add_function(wrap_pyfunction!(active::pursuit, m)?)?;
     m.add_function(wrap_pyfunction!(active::pursuit_cv, m)?)?;
     m.add_class::<active::Angle>()?;

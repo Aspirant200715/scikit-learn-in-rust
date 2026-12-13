@@ -4,7 +4,7 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _features, _integer, _Regressor
+from ._base import _array, _Classifier, _Estimator, _features, _integer, _Regressor, _seed
 
 
 class _Linear(_Regressor, _Estimator):
@@ -17,12 +17,115 @@ class _Linear(_Regressor, _Estimator):
         return self._fitted().predict(_features(X))
 
 
+def _responses(y):
+    y = _array(y)
+    if y.ndim == 1:
+        return y[:, None], True
+    if y.ndim != 2 or not y.shape[1]:
+        raise ValueError("Expected a target vector or matrix")
+    return y, False
+
+
 class LinearRegression(_Linear):
-    """Single-output least squares with intercept."""
+    """Weighted least squares via thin SVD for arrays or matrix-free LSQR for CSR."""
+    _params = ("fit_intercept", "tol")
+
+    def __init__(self, *, fit_intercept=True, tol=1e-6):
+        self.fit_intercept, self.tol = fit_intercept, tol
+
+    def fit(self, X, y, sample_weight=None):
+        x = _features(X)
+        targets, single = _responses(y)
+        w = None if sample_weight is None else _array(sample_weight)
+        return self._linear(_native.least_squares(x, targets, single, self.fit_intercept, self.tol, w), x)
+
+
+class HuberRegressor(_Linear):
+    """Huber regression with an estimated noise scale and bounded residual influence."""
+    _params = ("epsilon", "max_iter", "alpha", "warm_start", "fit_intercept", "tol")
+
+    def __init__(self, *, epsilon=1.35, max_iter=100, alpha=.0001, warm_start=False,
+                 fit_intercept=True, tol=1e-5):
+        self.epsilon, self.max_iter, self.alpha = epsilon, max_iter, alpha
+        self.warm_start, self.fit_intercept, self.tol = warm_start, fit_intercept, tol
+
+    def fit(self, X, y, sample_weight=None):
+        x = _features(X)
+        previous = getattr(self, "_model", None) if self.warm_start else None
+        settings = (self.epsilon, self.alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1), self.tol)
+        w = None if sample_weight is None else _array(sample_weight)
+        result = _native.huber(x, _targets(y, single=True)[0], settings, w, previous)
+        (model, self.scale_, self.outliers_, self.n_iter_, self.converged_,
+         self.gradient_norm_, self.loss_) = result
+        if not self.converged_ and self.n_iter_ == self.max_iter:
+            warnings.warn("Huber regression reached max_iter", RuntimeWarning, stacklevel=2)
+        return self._linear(model, x)
+
+
+class RANSACRegressor(_Regressor, _Estimator):
+    """Random sample consensus with a weighted linear least-squares estimator."""
+    _params = ("estimator", "min_samples", "residual_threshold", "max_trials", "max_skips",
+               "stop_n_inliers", "stop_score", "stop_probability", "loss", "random_state")
+
+    def __init__(self, estimator=None, *, min_samples=None, residual_threshold=None, max_trials=100,
+                 max_skips=np.inf, stop_n_inliers=np.inf, stop_score=np.inf, stop_probability=.99,
+                 loss="absolute_error", random_state=None):
+        self.estimator, self.min_samples = estimator, min_samples
+        self.residual_threshold, self.max_trials, self.max_skips = residual_threshold, max_trials, max_skips
+        self.stop_n_inliers, self.stop_score = stop_n_inliers, stop_score
+        self.stop_probability, self.loss, self.random_state = stop_probability, loss, random_state
+
+    def fit(self, X, y, sample_weight=None):
+        if self.estimator is not None and type(self.estimator) is not LinearRegression:
+            raise ValueError("The native RANSAC estimator must be LinearRegression")
+        if self.loss not in ("absolute_error", "squared_error"):
+            raise ValueError("Unknown residual loss")
+        x = _features(X)
+        targets, single = _responses(y)
+        estimator = LinearRegression() if self.estimator is None else LinearRegression(**self.estimator.get_params())
+        k = self.min_samples
+        if k is not None:
+            k = int(np.ceil(x.shape[0] * k)) if 0 < k < 1 else _integer(k, "min_samples", 1)
+        sampling = (k, self.residual_threshold, self.loss == "squared_error",
+                    estimator.fit_intercept, estimator.tol, _seed(self.random_state))
+        stopping = (_integer(self.max_trials, "max_trials", 1),
+                    None if self.max_skips == np.inf else _integer(self.max_skips, "max_skips", 0),
+                    None if self.stop_n_inliers == np.inf else _integer(self.stop_n_inliers, "stop_n_inliers", 0),
+                    self.stop_score, self.stop_probability)
+        w = None if sample_weight is None else _array(sample_weight)
+        result = _native.ransac(x, targets, single, sampling, stopping, w)
+        (model, self.inlier_mask_, self.residual_threshold_, self.n_trials_,
+         self.n_skips_no_inliers_, self.n_skips_invalid_data_) = result
+        self.n_skips_invalid_model_ = 0
+        self.estimator_ = estimator._linear(model, x)
+        return self._store(self.estimator_, x)
+
+    def predict(self, X):
+        return self._fitted().predict(X)
+
+
+class TheilSenRegressor(_Linear):
+    """Spatial median of exhaustive or reproducibly sampled least-squares solutions."""
+    _params = ("fit_intercept", "max_subpopulation", "n_subsamples", "max_iter", "tol", "random_state")
+
+    def __init__(self, *, fit_intercept=True, max_subpopulation=1e4, n_subsamples=None,
+                 max_iter=300, tol=1e-3, random_state=None):
+        self.fit_intercept, self.max_subpopulation = fit_intercept, max_subpopulation
+        self.n_subsamples, self.max_iter, self.tol = n_subsamples, max_iter, tol
+        self.random_state = random_state
 
     def fit(self, X, y):
         x = _array(X)
-        return self._linear(_native.Linear(x, _array(y)), x)
+        if not np.isfinite(self.max_subpopulation) or self.max_subpopulation < 1:
+            raise ValueError("max_subpopulation must be at least one")
+        k = None if self.n_subsamples is None else _integer(self.n_subsamples, "n_subsamples", 1)
+        options = (self.fit_intercept, k, _integer(self.max_iter, "max_iter", 1), self.tol)
+        result = _native.theil_sen(x, _targets(y, single=True)[0], int(self.max_subpopulation),
+                                   _seed(self.random_state), options)
+        model, self.n_subpopulation_, self.breakdown_, self.n_iter_, self.converged_ = result
+        if not self.converged_:
+            warnings.warn("Spatial median reached max_iter", RuntimeWarning, stacklevel=2)
+        return self._linear(model, x)
 
 
 class Ridge(LinearRegression):
@@ -30,6 +133,7 @@ class Ridge(LinearRegression):
     _params = ("alpha",)
 
     def __init__(self, alpha=1.0):
+        super().__init__()
         self.alpha = alpha
 
     def fit(self, X, y):

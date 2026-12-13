@@ -26,6 +26,8 @@ pub struct RANSACRegressor {
     pub stop_probability: f64,
     pub loss: RansacLoss,
     pub fit_intercept: bool,
+    /// Relative tolerance for subset and consensus least squares.
+    pub tol: f64,
     pub seed: u32,
 }
 
@@ -41,6 +43,7 @@ impl Default for RANSACRegressor {
             stop_probability: 0.99,
             loss: RansacLoss::AbsoluteError,
             fit_intercept: true,
+            tol: 1e-10,
             seed: 0,
         }
     }
@@ -174,7 +177,7 @@ impl RANSACRegressor {
                 invalid += 1;
                 continue;
             }
-            let fit = data.solve(&ids, self.fit_intercept, 1e-10)?;
+            let fit = data.solve(&ids, self.fit_intercept, self.tol)?;
             let Some(score) = consensus(
                 &data,
                 &fit,
@@ -203,7 +206,7 @@ impl RANSACRegressor {
         if best.is_empty() {
             return Err("no consensus within the RANSAC trial budget");
         }
-        let model = data.solve(&best, self.fit_intercept, 1e-10)?;
+        let model = data.solve(&best, self.fit_intercept, self.tol)?;
         let mut inlier_mask = vec![false; n];
         for i in best {
             inlier_mask[i] = true;
