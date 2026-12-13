@@ -197,6 +197,16 @@ count. It queries neighborhoods on demand, so auxiliary storage is linear
 in the number of rows. Worst-case distance work remains quadratic. Sample
 weights can be negative; a point labeled `-1` is noise.
 
+## 📐 Least squares on dense and sparse inputs
+
+`LinearRegression.fit(&x, &y)` accepts a dense matrix or CSR rows. Use
+`fit_multiple` for several responses, or `solve` for weights and explicit
+intercept and tolerance settings. Dense fits share a thin SVD across
+responses. Sparse fits use LSQR: each iteration applies the centered
+matrix and its transpose without materializing either one. The
+[wide-input test](tests/least_squares.rs) fits a 20,000 × 100,000
+design with 20,000 stored entries.
+
 ## 🎯 Shared feature selection for related targets
 
 `MultiTaskLasso` and `MultiTaskElasticNet` update all coefficients for one

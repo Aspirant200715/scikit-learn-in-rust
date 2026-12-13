@@ -219,4 +219,17 @@ theorem huber_clipped (s r z u : Int) (scale : 0 ≤ s)
 theorem huber_scale_excess (a b s t : Int) (stationary : b = a*s^2) :
     a*t^2 + b - 2*a*s*t = a*(t-s)^2 := by grind
 
+-- In a sparse centered design the two matrix-vector products must be
+-- adjoints. For one feature, push the common offset outside the dot
+-- product and through the row scaling (the square root of the weight).
+theorem lsqr_adjoint (rows : List (Int × Int × Int)) (mean v : Int) :
+    (rows.map (fun r => r.2.2 * (r.2.1 * ((r.1-mean)*v)))).sum =
+    v * ((rows.map (fun r => r.1 * r.2.1 * r.2.2)).sum -
+         mean * (rows.map (fun r => r.2.1 * r.2.2)).sum) := by
+  induction rows with
+  | nil => simp
+  | cons head tail ih =>
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
 end Coordinate

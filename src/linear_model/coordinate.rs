@@ -95,18 +95,7 @@ impl MultiTaskFit {
     }
 
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
-        let x = x.into();
-        if x.shape().1 != self.coef.ncols() {
-            return Err("feature count mismatch");
-        }
-        x.validate(|_| true)?;
-        let mut z = match x {
-            Features::Dense(a) => a.dot(&self.coef.t()),
-            Features::Sparse(a) => a.dot_transposed(&self.coef),
-        };
-        z += &self.intercept;
-        crate::check(&z, self.coef.nrows())?;
-        Ok(z)
+        super::least_squares::predict(x.into(), &self.coef, &self.intercept)
     }
 
     fn single(self) -> CoordinateFit {

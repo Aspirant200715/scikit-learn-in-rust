@@ -1,0 +1,104 @@
+use sklearn_rust::{
+    Axis, Matrix, Result, Vector, array,
+    csr::{CsrMatrix, Features},
+    linear_model::LinearRegression,
+};
+
+#[test]
+fn weighted_lsqr_and_svd_agree_on_singular_multiple_responses() -> Result<()> {
+    let mut x = Matrix::from_shape_fn((94, 11), |(i, j)| {
+        if (i * 2 + j * 7) % 5 < 3 {
+            0.
+        } else {
+            ((i + 1) as f64 * (j + 1) as f64 * 0.079).cos()
+        }
+    });
+    for mut row in x.rows_mut() {
+        row[3] = row[0] * 2.;
+        row[8] = 1.;
+    }
+    let y = Matrix::from_shape_fn((94, 3), |(i, j)| {
+        1.5 * x[[i, j + 4]] - x[[i, 0]] + 2. + 0.3 * ((i + 7 * j) as f64).sin()
+    });
+    let w = Vector::from_shape_fn(y.nrows(), |i| (i % 4) as f64);
+    let sparse = Features::from(&x).to_csr()?;
+    let ids: Vec<_> = (0..y.nrows())
+        .flat_map(|i| std::iter::repeat_n(i, w[i] as usize))
+        .collect();
+    for intercept in [false, true] {
+        let dense = LinearRegression.solve(&x, y.view(), Some(&w), intercept, 1e-12)?;
+        let matrix_free = LinearRegression.solve(&sparse, y.view(), Some(&w), intercept, 1e-12)?;
+        let repeated = LinearRegression.solve(
+            &x.select(Axis(0), &ids),
+            y.select(Axis(0), &ids).view(),
+            None,
+            intercept,
+            1e-12,
+        )?;
+        for other in [dense, repeated] {
+            assert!((&other.coef - &matrix_free.coef).mapv(f64::abs).sum() < 1e-8);
+            assert!(
+                (&other.intercept - &matrix_free.intercept)
+                    .mapv(f64::abs)
+                    .sum()
+                    < 1e-8
+            );
+        }
+        let mut r = matrix_free.predict(&sparse)? - &y;
+        for (mut row, &a) in r.rows_mut().into_iter().zip(&w) {
+            row *= a;
+        }
+        assert!(x.t().dot(&r).mapv(f64::abs).sum() < 1e-7);
+        if intercept {
+            assert!(r.sum_axis(Axis(0)).mapv(f64::abs).sum() < 1e-7);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_wide_fit_does_not_expand_or_form_the_gram_matrix() -> Result<()> {
+    // A dense copy would take 16 GB; only two features occur.
+    let (n, p) = (20_000, 100_000);
+    let x = CsrMatrix::new(
+        (n, p),
+        (0..=n).collect(),
+        (0..n).map(|i| if i % 2 == 0 { 0 } else { p - 1 }).collect(),
+        (0..n).map(|i| if i % 4 < 2 { 1. } else { -1. }).collect(),
+    )?;
+    let y = Vector::from_shape_fn(n, |i| [7., 3., 1., 5.][i % 4]);
+    let fit = LinearRegression.fit(&x, &y)?;
+    assert!((fit.intercept - 4.).abs() < 1e-10);
+    assert!((fit.coef[0] - 3.).abs() < 1e-10 && (fit.coef[p - 1] + 1.).abs() < 1e-10);
+    assert_eq!(fit.coef.iter().filter(|&&v| v != 0.).count(), 2);
+    Ok(())
+}
+
+#[test]
+fn zero_weights_constant_targets_and_strided_responses() -> Result<()> {
+    let x = array![[0., 0.], [1., 0.], [2., 0.], [1e180, -1e180]];
+    let y = array![[1., 3., 5., -1e160], [9., 9., 9., -1e160]];
+    let w = array![1., 2., 1., 0.];
+    let sparse = Features::from(&x).to_csr()?;
+    for features in [Features::from(&x), Features::from(&sparse)] {
+        let model = LinearRegression.solve(features, y.t(), Some(&w), true, 1e-10)?;
+        assert!(
+            (&model.coef - array![[2., 0.], [0., 0.]])
+                .mapv(f64::abs)
+                .sum()
+                < 1e-12
+        );
+        assert!((&model.intercept - array![1., 9.]).mapv(f64::abs).sum() < 1e-12);
+        assert!(
+            LinearRegression
+                .solve(features, y.t(), Some(&(-&w)), true, 1e-10)
+                .is_err()
+        );
+        assert!(
+            LinearRegression
+                .solve(features, y.t(), None, true, f64::NAN)
+                .is_err()
+        );
+    }
+    Ok(())
+}

@@ -1,5 +1,5 @@
-use super::{LinearModel, LinearRegression};
-use crate::{Axis, Matrix, Result, Vector, supervised};
+use super::{LinearModel, least_squares::RegressionData};
+use crate::{Axis, Matrix, Result, Vector};
 use rand::{SeedableRng, rngs::StdRng, seq::index};
 use rayon::prelude::*;
 
@@ -75,7 +75,7 @@ fn subsets(n: usize, k: usize, limit: usize, seed: u64) -> Vec<Vec<usize>> {
 
 impl TheilSenRegressor {
     pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<LinearModel> {
-        supervised(x, y)?;
+        let data = RegressionData::new(x.into(), y.view().insert_axis(Axis(1)), None)?;
         let k = x.ncols() + 1;
         if k > x.nrows() || self.max_subpopulation == 0 {
             return Err("need at least p+1 samples and one subset");
@@ -83,8 +83,7 @@ impl TheilSenRegressor {
         let estimates = subsets(x.nrows(), k, self.max_subpopulation, self.seed)
             .into_par_iter()
             .map(|rows| {
-                let fit =
-                    LinearRegression.fit(&x.select(Axis(0), &rows), &y.select(Axis(0), &rows))?;
+                let fit = data.solve(&rows, true, f64::EPSILON * k as f64)?.single();
                 Ok(Vector::from_iter(
                     fit.coef.into_iter().chain([fit.intercept]),
                 ))

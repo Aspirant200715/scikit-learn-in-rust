@@ -1,7 +1,5 @@
 //! Least squares, additive ridge statistics and sparse coordinate descent.
-use crate::{
-    Axis, Labels, Matrix, Result, Vector, argmax, check, classes, csr::Features, supervised,
-};
+use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes, csr::Features};
 use nalgebra::{DMatrix, DVector};
 use ndarray::{ArrayView1, ArrayView2};
 use rayon::prelude::*;
@@ -26,6 +24,8 @@ mod logistic;
 pub use logistic::{LogisticModel, LogisticRegression};
 mod lars;
 pub use lars::{Lars, LarsKnot, LarsOptions, LarsPath, LassoLars};
+mod least_squares;
+pub use least_squares::{LinearRegression, MultiLinearModel};
 mod robust;
 pub use robust::{HuberFit, HuberRegressor, TheilSenRegressor};
 mod selection;
@@ -60,27 +60,6 @@ impl LinearModel {
                 x.row(i).map(|(j, v)| self.coef[j] * v).sum::<f64>() + self.intercept
             })),
         }
-    }
-}
-
-/// Minimum-norm least squares via SVD. The intercept is never penalized.
-pub struct LinearRegression;
-
-impl LinearRegression {
-    pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<LinearModel> {
-        supervised(x, y)?;
-        let mx = x.mean_axis(Axis(0)).unwrap();
-        let my = y.mean().unwrap();
-        let (n, p) = x.dim();
-        let a = DMatrix::from_fn(n, p, |i, j| x[[i, j]] - mx[j]);
-        let b = DVector::from_iterator(n, y.iter().map(|v| v - my));
-        let svd = a.svd(true, true);
-        let tol = f64::EPSILON * n.max(p) as f64 * svd.singular_values.max();
-        let coef = Vector::from_iter(svd.solve(&b, tol)?.iter().copied());
-        Ok(LinearModel {
-            intercept: my - mx.dot(&coef),
-            coef,
-        })
     }
 }
 
