@@ -1,4 +1,27 @@
-# Measuring Rust machine learning from Python
+# Measuring Rust machine learning
+
+## Native Rust
+
+```sh
+cargo run --release --locked --example benchmark -- --rows 250000 --repeats 7
+```
+
+The [Rust benchmark](examples/benchmark.rs) creates seeded `f64` inputs
+outside the timer, warms each estimator once and reports median elapsed
+time for fitting and returning the output. On an Apple M5 Pro, macOS arm64,
+with 18 Rayon threads, a release build measured:
+
+| Median of 7 trials | Native Rust |
+|---|---:|
+| StandardScaler · fit + transform | 3.311 ms |
+| Ridge · fit + predict | 0.950 ms |
+| Gaussian KernelDensity · fit + score | 4.757 ms |
+
+Scaling and ridge use 250,000 × 16 inputs. Ridge predicts 512 rows.
+KDE uses the first 10,000 training rows and scores 512 queries. Set
+`RAYON_NUM_THREADS` before launching to compare thread counts.
+
+## Earlier Python interface comparison
 
 One local run on an Apple M5 Pro, macOS arm64, 18 logical CPUs. Python 3.12.16,
 NumPy 2.5.5, scikit-learn 1.10.0, rustc 1.100.1, release build. Both libraries
@@ -11,22 +34,16 @@ not equal-thread comparisons or a general speed guarantee.
 | Ridge · fit + predict | 6.14 ms | 1.65 ms | 3.73× |
 | Gaussian KernelDensity · fit + score | 116.80 ms | 4.63 ms | 25.20× |
 
-`tools/benchmark.py` generates seeded, dense `float64` data outside the timer,
-checks outputs against scikit-learn, then alternates call order. The timings
+This separate run generated seeded, dense `float64` data outside the timer,
+checked outputs against scikit-learn, then alternated call order. The timings
 include input copies at the NumPy boundary, training and returning the output.
 Scaling and ridge use 250,000 × 16 training matrices. Ridge predicts 512 new
 rows. KDE uses 10,000 training rows and 512 queries in 16 dimensions. The
 Rust KDE does an exact parallel scan; scikit-learn defaults to a tree. Lower
 dimensions, larger training sets or approximate search may favor the tree.
 
-```sh
-python -m pip install . scikit-learn==1.10.0
-python tools/benchmark.py --rows 250000 --repeats 7
-```
-
-For a thread-limited comparison set `RAYON_NUM_THREADS`, `OMP_NUM_THREADS`,
-`VECLIB_MAXIMUM_THREADS`, `MKL_NUM_THREADS` and `OPENBLAS_NUM_THREADS` before
-starting Python. Record the machine and library versions along with the results.
+The two runs used different random generators and interfaces. The ratios in
+this table use only the paired, alternating Python calls.
 
 ## When rows outgrow memory
 
