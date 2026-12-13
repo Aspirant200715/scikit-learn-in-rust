@@ -1,17 +1,20 @@
 //! Validated distances on borrowed feature rows. A cosine query reuses the
 //! norms; paired sparse rows traverse only the union of their supports.
 use crate::{
-    Result,
+    Result, Vector,
     csr::Features,
     euclidean,
     metrics::pairwise::{squared_distance, sum},
+    neighbors::{Index, NearestNeighbors, finish_neighbors, push_neighbor},
 };
+use rayon::prelude::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum DistanceMetric {
     #[default]
     Euclidean,
     Manhattan,
+    Minkowski(f64),
     Cosine,
     /// Dense symmetric matrix of nonnegative distances with zero diagonal.
     Precomputed,
@@ -26,6 +29,11 @@ pub(super) struct Distances<'a> {
 impl<'a> Distances<'a> {
     pub fn new(x: Features<'a>, metric: DistanceMetric) -> Result<Self> {
         x.validate(|_| true)?;
+        if let DistanceMetric::Minkowski(p) = metric
+            && (!p.is_finite() || p < 1.)
+        {
+            return Err("Minkowski p must be finite and at least one");
+        }
         let n = x.shape().0;
         let mut norms = vec![];
         if metric == DistanceMetric::Precomputed {
@@ -68,6 +76,9 @@ impl<'a> Distances<'a> {
             (DistanceMetric::Euclidean, Features::Dense(x)) => euclidean(x.row(i), x.row(j)),
             (DistanceMetric::Euclidean, x) => squared_distance(x, i, x, j).sqrt(),
             (DistanceMetric::Manhattan, x) => sum(x, i, x, j, |a, b| (a - b).abs()),
+            (DistanceMetric::Minkowski(p), x) => {
+                sum(x, i, x, j, |a, b| (a - b).abs().powf(p)).powf(1. / p)
+            }
             (DistanceMetric::Cosine, x) => (1.
                 - sum(x, i, x, j, |a, b| (a / self.norms[i]) * (b / self.norms[j])))
             .clamp(0., 2.),
@@ -76,5 +87,42 @@ impl<'a> Distances<'a> {
             return Err("distance overflow; rescale X");
         }
         Ok(d)
+    }
+
+    /// Distance to the k-th row, including the query itself. For narrow
+    /// Euclidean data, keep the index for subsequent radius searches.
+    pub fn core(&self, k: usize, limit: f64) -> Result<(Vector, Option<Index>)> {
+        let n = self.len();
+        if !(1..=n).contains(&k) || limit.is_nan() || limit < 0. {
+            return Err("expected 1..=n_samples neighbors and nonnegative search radius");
+        }
+        if let (DistanceMetric::Euclidean, Features::Dense(x)) = (self.metric, self.x)
+            && x.ncols() <= 12
+            && n > 64
+        {
+            let index = NearestNeighbors::new().fit(x)?;
+            let values = index.map(Some(x), (k, limit), |edges| {
+                Ok(edges.get(k - 1).map_or(f64::INFINITY, |e| e.1))
+            })?;
+            return Ok((Vector::from_vec(values), Some(index)));
+        }
+        let values = (0..n)
+            .into_par_iter()
+            .map_init(Vec::new, |edges, i| {
+                edges.clear();
+                let mut cutoff = limit;
+                for j in 0..n {
+                    let d = self.get(i, j)?;
+                    if d <= cutoff
+                        && let Some(next) = push_neighbor(edges, (j, d), k)
+                    {
+                        cutoff = next;
+                    }
+                }
+                finish_neighbors(edges, k);
+                Ok(edges.get(k - 1).map_or(f64::INFINITY, |e| e.1))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok((Vector::from_vec(values), None))
     }
 }

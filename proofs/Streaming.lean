@@ -107,6 +107,14 @@ theorem birch_radius (n total squares mean : Int) (h : total = n*mean) :
   unfold sse
   grind
 
+-- Relaxing an OPTICS reachability key admits a row at radius r precisely
+-- when it was already reachable, or the proposed edge is short enough and
+-- its source is a core point at that radius.
+theorem reachability_cut (old core distance r : Int) :
+    min old (max core distance) ≤ r ↔
+      old ≤ r ∨ (core ≤ r ∧ distance ≤ r) := by
+  omega
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by

@@ -93,7 +93,9 @@ impl AgglomerativeClustering {
         let directed = self.linkage == Linkage::Single
             && matches!(
                 self.metric,
-                DistanceMetric::Euclidean | DistanceMetric::Manhattan
+                DistanceMetric::Euclidean
+                    | DistanceMetric::Manhattan
+                    | DistanceMetric::Minkowski(_)
             );
         let tree = Dendrogram::from_edges(edges, directed);
         let n_clusters = tree.count(self.cut);

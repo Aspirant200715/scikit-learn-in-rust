@@ -443,6 +443,28 @@ limits each leaf entry's root-mean-square radius. In the
 enough to recover the four simulated sites at
 [2.86 MiB peak RSS](BENCHMARKS.md#a-million-sensor-readings-with-birch).
 
+### Density at several scales
+
+`OPTICS` orders rows by reachability. One fitted graph can yield several
+partitions: cut it at a fixed radius, or find nested valleys with Xi.
+The graph stores one key and predecessor per row. A finite `max_eps` lets
+the KD-tree prune distant neighborhoods on narrow dense Euclidean inputs.
+
+```rust
+use sklearn_rust::{array, cluster::OPTICS};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![[0.], [10.], [1.], [11.], [2.], [12.], [50.]];
+    let graph = OPTICS { max_eps: 2., ..OPTICS::new(2) }.graph(&x)?;
+    assert_eq!(graph.dbscan(1.)?, array![0, 1, 0, 1, 0, 1, -1]);
+    assert_eq!(graph.xi(0.05, None, true)?.hierarchy, [[0, 2], [3, 5]]);
+    Ok(())
+}
+```
+
+`-1` means noise. Xi spans include both endpoints and index the fitted
+ordering, while labels and reachability values index the original rows.
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -588,9 +610,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 116 | BIRCH, hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
+| Rust core in this repository | 117 | OPTICS, BIRCH, hierarchical clustering, affinity propagation, mean shift, mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 87 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 86 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

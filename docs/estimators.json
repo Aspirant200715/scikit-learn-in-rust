@@ -10,7 +10,7 @@
   {"module": "cluster", "name": "KMeans", "source": "core", "python": true},
   {"module": "cluster", "name": "MeanShift", "source": "core", "python": true},
   {"module": "cluster", "name": "MiniBatchKMeans", "source": "core", "python": true},
-  {"module": "cluster", "name": "OPTICS", "source": "ferrolearn"},
+  {"module": "cluster", "name": "OPTICS", "source": "core"},
   {"module": "cluster", "name": "SpectralBiclustering", "source": "core"},
   {"module": "cluster", "name": "SpectralClustering", "source": "ferrolearn"},
   {"module": "cluster", "name": "SpectralCoclustering", "source": "core"},

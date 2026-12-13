@@ -20,10 +20,12 @@ mod mean_shift;
 pub use mean_shift::{MeanShift, MeanShiftClusters, estimate_bandwidth, get_bin_seeds};
 mod mini_batch;
 pub use mini_batch::{MiniBatchClusters, MiniBatchKMeans};
+mod optics;
+pub use optics::{OPTICS, OpticsClusters, OpticsGraph, OpticsMethod, XiClusters};
 mod spectral;
 pub use spectral::{Biclusters, SpectralBiclustering, SpectralCoclustering};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_cluster as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_cluster::{Hdbscan as HDBSCAN, OPTICS, SpectralClustering};
+pub use ferrolearn_cluster::{Hdbscan as HDBSCAN, SpectralClustering};
