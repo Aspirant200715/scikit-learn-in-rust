@@ -120,6 +120,7 @@ pub fn stage() -> Result<()> {
         ("validation", "validation_surfaces"),
         ("online", "online_surfaces"),
         ("nonnegative", "nonnegative_surfaces"),
+        ("sparse", "sparse_surfaces"),
     ] {
         let data = fs::File::create(out.join(format!("{name}-data.js")))?;
         super::run(

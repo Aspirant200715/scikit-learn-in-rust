@@ -42,6 +42,8 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [NMF spectrograms](https://dmoliveira.github.io/scikit-learn-in-rust/#models/nmf),
 [mini-batch NMF](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mini-batch-nmf),
 [topic mixtures](https://dmoliveira.github.io/scikit-learn-in-rust/#models/topic-mixtures),
+[dictionary learning](https://dmoliveira.github.io/scikit-learn-in-rust/#models/dictionary),
+[sparse PCA](https://dmoliveira.github.io/scikit-learn-in-rust/#models/sparse-pca),
 [K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kmeans),
 [mini-batch updates](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mini-batch),
 [bisecting K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/bisecting),

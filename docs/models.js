@@ -13,6 +13,7 @@ import {atoms,pursuitFits,angleFits,readings,huberFits,stations,consensusFits} f
 import {planes,deletedFits,marginFits,logitFits,durationFits} from "./validation-data.js";
 import {windFits,frontFits,normalSites,supportFits,audioFits,factorFits} from "./online-data.js";
 import {noteFits,pickupFits,topicFits} from "./nonnegative-data.js";
+import {brushMarks,brushFits,thermalFits} from "./sparse-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -501,6 +502,29 @@ function topics(alpha) {
     height:probe,probe,pitch:.76,
     pins:[[.125,.75,"SPACE"],[.75,.125,"MUSIC"]],
     readout:`One “guitar” · ${(100*single).toFixed(1)}% music · ${(100*(1-single)).toFixed(1)}% space`
+  };
+}
+
+function brushwork(budget) {
+  const [weights,rmse]=brushFits[budget-1];
+  const pixels=brushMarks[0].map((_,i)=>weights.reduce((s,w,j)=>s+w*brushMarks[j][i],0));
+  const probe=interpolate(pixels);
+  return {
+    probe,height:probe,pitch:.73,
+    pins:[[.125,.625,"RING"],[.72,.28,"SPOT"]],
+    readout:`${budget} of 5 patterns · pixel RMSE ${rmse.toFixed(4)}`
+  };
+}
+
+function thermal(alpha) {
+  const [entries,rmse]=thermalFits[Math.round(alpha*5)];
+  const grid=new Array(33*33).fill(0);
+  for (const [i,value] of entries) grid[i]=value;
+  const probe=interpolate(grid), peak=Math.max(...grid)||1;
+  return {
+    probe,height:(x,z)=>probe(x,z)/peak,pitch:.64,
+    pins:[[.25,.625,"WEST VENT"],[.72,.28,"EAST VENT"]],
+    readout:`${entries.length} of 1,089 sensors retained · reconstruction RMSE ${rmse.toFixed(3)} °C`
   };
 }
 
@@ -1056,5 +1080,17 @@ export const models = [
     title:"How evenly does a note mix two topics?",
     text:"A topic model learns from six notes about music and space. The axes count “guitar” and “moon” from 0 to 16. Height shows topic entropy: one bit at an even split, close to zero when one topic dominates. Raise the prior α and check how much a single word can tell you.",
     label:"Prior α",range:[.05,1,.05,.35]
+  },
+  {
+    id:"dictionary",name:"Dictionary learning",build:brushwork,
+    title:"How many brush marks make this image?",
+    text:"A dictionary learns five reusable patterns from 15 grayscale images. Each pattern is called an atom. Orthogonal matching pursuit uses a few atoms to rebuild a new image. Height is reconstructed brightness. Increase the budget and watch for the small dot inside the ring.",
+    label:"Atom budget",range:[1,5,1,3]
+  },
+  {
+    id:"sparse-pca",name:"Sparse PCA",build:thermal,
+    title:"Which thermometers track the heat cycle?",
+    text:"A grid of rooftop sensors records 16 temperatures per location. Sparse PCA learns one shared pattern. Height shows each sensor’s absolute loading relative to the largest. Raise the penalty to exclude weak sensors, then compare the number retained with the reconstruction error.",
+    label:"Penalty α",range:[0,3.2,.2,1.2]
   }
 ];

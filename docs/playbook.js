@@ -1483,6 +1483,50 @@ fit = LatentDirichletAllocation(2, doc_topic_prior=.35,
     topic_word_prior=.15, random_state=3).fit(counts)
 notes = ["guitar", "moon", "guitar moon", "violin"]
 print(fit.transform(words.transform(notes)))`
+  },
+  {
+    title: "Can one pattern explain both halves of an image?",
+    text: "Each row is a four-pixel strip. Training strips light up on the left or on the right. Dictionary learning finds two reusable patterns. The test strip contains both, but the encoder can choose only one. Compare the reconstructed pixels with the original.",
+    try: "Change the budget from one to two. What happens to the dimmer half? Try a strip with just one bright pixel. Can two patterns reproduce that?",
+    imports: "decomposition::{DictionaryLearning, SparseCoding}",
+    rust: `let strips = array![[2.,2.,0.,0.], [3.,3.,0.,0.],
+    [0.,0.,1.,1.], [0.,0.,2.,2.]];
+let cfg = DictionaryLearning {
+    alpha: 0.2,
+    coding: SparseCoding { n_nonzero_coefs: Some(1),
+        ..Default::default() },
+    ..DictionaryLearning::new(2)
+};
+let fit = cfg.fit(&strips)?;
+let z = fit.transform(&array![[3.,3.,1.,1.]])?;
+println!("Pixels: {}", fit.inverse_transform(&z)?);`,
+    python: `from sklearn_rust import DictionaryLearning
+
+strips = [[2,2,0,0], [3,3,0,0], [0,0,1,1], [0,0,2,2]]
+fit = DictionaryLearning(2, alpha=.2,
+    transform_n_nonzero_coefs=1, random_state=0).fit(strips)
+z = fit.transform([[3,3,1,1]])
+print("Pixels:", fit.inverse_transform(z))`
+  },
+  {
+    title: "Which sensor can you leave out?",
+    text: "Three thermometers follow the same cycle, but the last one barely changes. Sparse PCA subtracts each sensor’s mean and learns an axis with a penalty on its loadings. A zero loading removes that sensor from the shared pattern. Its reconstruction then stays at its own mean.",
+    try: "Change alpha from 0.5 to 0.05. Does the last loading come back? Compare its reconstructed temperature with 18.1 °C.",
+    imports: "decomposition::SparsePCA",
+    rust: `let x = array![[16.,17.,17.9], [18.,18.,18.],
+    [20.,19.,18.1], [18.,18.,18.]];
+let cfg = SparsePCA { alpha: 0.5, ..SparsePCA::new(1) };
+let fit = cfg.fit(&x)?;
+let z = fit.transform(&x)?;
+println!("Loadings: {}", fit.components());
+println!("Warm reading: {}", fit.inverse_transform(&z)?.row(2));`,
+    python: `from sklearn_rust import SparsePCA
+
+x = [[16,17,17.9], [18,18,18], [20,19,18.1], [18,18,18]]
+fit = SparsePCA(1, alpha=.5, random_state=0).fit(x)
+z = fit.transform(x)
+print("Loadings:", fit.components_)
+print("Warm reading:", fit.inverse_transform(z)[2])`
   }
 ];
 

@@ -69,6 +69,9 @@ updates a pickup map at 21 memory settings. Its probes use the complete
 Rust reconstructions to check the compact factors used by Three.js.
 It also exports topic proportions for 289 notes at each prior setting;
 the browser checks entropy against both posterior columns in Rust.
+`examples/sparse_surfaces.rs` learns five image patterns and fits sparse
+principal axes to 1,089 temperature sensors. The browser combines the
+atoms and expands the nonzero loadings, checking each slider setting.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered
