@@ -74,11 +74,3 @@ pub mod feature_selection {
         SelectPercentile, SequentialFeatureSelector, VarianceThreshold,
     };
 }
-pub mod decomposition {
-    pub use ferrolearn_decomp::*;
-}
-pub mod manifold {
-    pub use ferrolearn_decomp::{
-        Isomap, LLE as LocallyLinearEmbedding, MDS, SpectralEmbedding, Tsne as TSNE,
-    };
-}

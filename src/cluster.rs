@@ -3,6 +3,9 @@ use crate::{Axis, Labels, Matrix, Result, check, distance2};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use rayon::prelude::*;
 
+mod spectral;
+pub use spectral::{Biclusters, SpectralBiclustering, SpectralCoclustering};
+
 #[cfg(feature = "full")]
 pub use ferrolearn_cluster::{
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
