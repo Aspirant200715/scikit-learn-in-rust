@@ -5,6 +5,8 @@ use rayon::prelude::*;
 
 mod huber;
 pub use huber::{HuberFit, HuberRegressor};
+mod ransac;
+pub use ransac::{RANSACRegressor, RansacFit, RansacLoss};
 
 fn validate(n: usize, y: &Vector, weights: Option<&Vector>) -> Result<f64> {
     if n != y.len() || n == 0 || y.iter().any(|v| !v.is_finite()) {

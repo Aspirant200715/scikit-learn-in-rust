@@ -276,6 +276,12 @@ or CSR input, sample weights and warm starts. Inspect `outliers` to see
 which rows reached the linear part of the loss.
 [Scale and gradient checks →](tests/huber.rs)
 
+`RANSACRegressor` repeatedly fits a random subset, counts rows within a
+residual threshold and refits on the best consensus. Set the threshold
+in target units for absolute loss or squared units for squared loss. By
+default it uses the median absolute deviation of the targets. Multiple
+responses share an inlier mask. [Weighted consensus checks →](tests/ransac.rs)
+
 ## 📉 Regression with uncertainty
 
 `BayesianRidge` learns the noise precision α and one coefficient precision
@@ -818,8 +824,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 142 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, Huber, least-angle regression, orthogonal matching pursuit, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 65 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 143 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, Huber, RANSAC, least-angle regression, orthogonal matching pursuit, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 64 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

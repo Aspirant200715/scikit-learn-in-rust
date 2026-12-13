@@ -121,7 +121,7 @@
   {"module": "linear_model", "name": "Perceptron", "source": "core"},
   {"module": "linear_model", "name": "PoissonRegressor", "source": "core", "python": true},
   {"module": "linear_model", "name": "QuantileRegressor", "source": "ferrolearn"},
-  {"module": "linear_model", "name": "RANSACRegressor", "source": "ferrolearn"},
+  {"module": "linear_model", "name": "RANSACRegressor", "source": "core"},
   {"module": "linear_model", "name": "Ridge", "source": "core", "python": true},
   {"module": "linear_model", "name": "RidgeCV", "source": "ferrolearn"},
   {"module": "linear_model", "name": "RidgeClassifier", "source": "ferrolearn"},

@@ -232,4 +232,18 @@ theorem lsqr_adjoint (rows : List (Int × Int × Int)) (mean v : Int) :
     simp only [List.map_cons, List.sum_cons]
     grind
 
+-- A RANSAC trial can be abandoned only when even classifying every
+-- remaining row as an inlier would leave it strictly behind the best.
+theorem consensus_pruning (found remaining best more : Nat)
+    (behind : found + remaining < best) (bound : more ≤ remaining) :
+    found + more < best := by omega
+
+-- For q successes out of d equiprobable draws, one additional independent
+-- trial transfers exactly q/d of the remaining failure mass to success.
+theorem consensus_trials (q d : Int) (k : Nat) :
+    d^(k+1) - (d-q)^(k+1) =
+      d * (d^k - (d-q)^k) + q * (d-q)^k := by
+  rw [Int.pow_succ', Int.pow_succ']
+  grind
+
 end Coordinate
