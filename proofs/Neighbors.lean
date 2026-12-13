@@ -46,4 +46,19 @@ theorem ignore_distant (near rest : List (Nat × Nat)) (label : Nat)
       exact positive q (List.mem_cons_of_mem _ hq))
     simpa [exactVotes, List.countP_cons, hp] using tail
 
+-- DBSCAN sorts rows by one coordinate. If a row is within the full radius,
+-- its signed displacement d cannot fall outside the inclusive search window.
+theorem radius_window (d radius rest : Int) (hr : 0 ≤ radius) (hs : 0 ≤ rest)
+    (inside : d*d + rest ≤ radius*radius) :
+    -radius ≤ d ∧ d ≤ radius := by
+  constructor
+  · by_cases h : -radius ≤ d
+    · exact h
+    have := Int.mul_pos (show 0 < -d-radius by omega) (show 0 < -d+radius by omega)
+    grind
+  · by_cases h : d ≤ radius
+    · exact h
+    have := Int.mul_pos (show 0 < d-radius by omega) (show 0 < d+radius by omega)
+    grind
+
 end Neighbors
