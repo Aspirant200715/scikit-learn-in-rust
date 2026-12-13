@@ -27,14 +27,14 @@ pub struct Data {
     pub features: Vec<String>,
     positions: Vec<usize>,
     target: Option<usize>,
-    batch_size: usize,
+    pub batch_size: usize,
     seen: usize,
 }
 
 impl Data {
     pub fn open(
         path: &Path,
-        target: &str,
+        target: Option<&str>,
         expected: Option<&[String]>,
         labeled: bool,
         batch_size: usize,
@@ -51,16 +51,18 @@ impl Data {
                 "CSV headers must be nonempty and unique"
             );
         }
-        let label = names.remove(target);
-        ensure!(
-            !labeled || label.is_some(),
-            "missing target column {target:?}"
-        );
+        let label = target.and_then(|s| names.remove(s));
+        if let Some(name) = target {
+            ensure!(
+                !labeled || label.is_some(),
+                "missing target column {name:?}"
+            );
+        }
         let features = match expected {
             Some(features) => features.to_vec(),
             None => header
                 .iter()
-                .filter(|&h| h != target)
+                .filter(|&h| Some(h) != target)
                 .map(str::to_owned)
                 .collect(),
         };

@@ -125,6 +125,18 @@ cargo ml inspect target/trips.json
 cargo ml score target/trips.json cli/examples/held-out.csv</pre>
       <p>Look for six training rows in the saved model. Compare the new error on the same three test trips. Only the two additional training rows went into the update.</p>
     </details>
+    <details class="setup" id="csv-clusters">
+      <summary>Group unlabeled CSV rows <span>Rust CLI</span></summary>
+      <p>Use visits and orders as coordinates. The first file has four sessions. Mini-batch K-means finds two centers, (3, 1) and (13, 7). The next file puts orders first. The saved feature names keep the coordinates aligned.</p>
+      <pre>cargo ml fit mini-batch-kmeans cli/examples/sessions.csv target/sessions.json --clusters 2 --seed 17
+cargo ml predict target/sessions.json cli/examples/check-sessions.csv
+cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
+      <p>Each prediction is a group ID. The score is based on distance, so swapping the IDs would have no effect. Train on two new rows and score the same four held-out sessions again.</p>
+      <pre>cargo ml update target/sessions.json cli/examples/new-sessions.csv
+cargo ml inspect target/sessions.json
+cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
+      <p>The mean squared distance rises from 0.75 to 1.25. Both groups moved one visit to the right. Which sessions got closer, and which moved farther away?</p>
+    </details>
     <div class="lesson-layout">
       <div class="lessons" role="group" aria-label="Lessons">
         <button aria-pressed="true"><small>01</small>Scale without leakage</button>

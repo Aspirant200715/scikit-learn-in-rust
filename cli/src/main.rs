@@ -23,10 +23,12 @@ struct Args {
     batch_size: u32,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, ValueEnum, PartialEq)]
 enum Algorithm {
     Ridge,
     GaussianNb,
+    #[value(name = "mini-batch-kmeans")]
+    MiniBatchKMeans,
 }
 
 #[derive(Subcommand)]
@@ -36,14 +38,20 @@ enum Action {
         algorithm: Algorithm,
         input: PathBuf,
         checkpoint: PathBuf,
-        /// Name of the CSV target column.
+        /// Target column for ridge and Gaussian NB. Omit for clustering.
         #[arg(long)]
-        target: String,
+        target: Option<String>,
         /// Positive ridge penalty (default 1).
         #[arg(long)]
         alpha: Option<f64>,
+        /// Cluster count for mini-batch-kmeans (default 8).
+        #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
+        clusters: Option<u32>,
+        /// Initialization and reassignment seed for clustering (default 0).
+        #[arg(long)]
+        seed: Option<u32>,
     },
-    /// Train on more labeled rows, atomically replacing the checkpoint on success.
+    /// Train on more rows, atomically replacing the checkpoint on success.
     Update { checkpoint: PathBuf, input: PathBuf },
     /// Write predictions to stdout as CSV, in input order.
     Predict {
@@ -53,7 +61,7 @@ enum Action {
         #[arg(long)]
         proba: bool,
     },
-    /// Evaluate on labeled CSV rows and write metrics as JSON.
+    /// Evaluate CSV rows and write metrics as JSON. Clustering needs no labels.
     Score { checkpoint: PathBuf, input: PathBuf },
     /// Show fitted feature order, target, row count and model settings.
     Inspect { checkpoint: PathBuf },
@@ -160,6 +168,30 @@ fn evaluate(ckpt: Checkpoint, mut data: Data, score: bool, proba: bool) -> Resul
                 println!("{}", json!({"rows":n,"accuracy":correct as f64 / n as f64}));
             }
         }
+        Model::MiniBatchKMeans { stats } => {
+            ensure!(!proba, "--proba requires a classifier");
+            let (mut rows, mut inertia) = (0usize, 0.);
+            if !score {
+                csv.write_record(["cluster"])?;
+            }
+            while let Some(batch) = data.next_batch()? {
+                if score {
+                    rows += batch.x.nrows();
+                    inertia -= stats.score(&batch.x).map_err(anyhow::Error::msg)?;
+                } else {
+                    for id in stats.predict(&batch.x).map_err(anyhow::Error::msg)? {
+                        csv.serialize((id,))?;
+                    }
+                }
+            }
+            if score {
+                ensure!(inertia.is_finite(), "inertia overflow; rescale features");
+                println!(
+                    "{}",
+                    json!({"rows":rows,"inertia":inertia,"mean_squared_distance":inertia/rows as f64})
+                );
+            }
+        }
     }
     csv.flush()?;
     Ok(())
@@ -175,13 +207,41 @@ fn main() -> Result<()> {
             checkpoint,
             target,
             alpha,
+            clusters,
+            seed,
         } => {
-            let mut data = Data::open(&input, &target, None, true, size)?;
-            Checkpoint::fit(&mut data, target, algorithm, alpha)?.save(&checkpoint, false)
+            if algorithm == Algorithm::MiniBatchKMeans {
+                ensure!(
+                    target.is_none(),
+                    "omit --target for unsupervised clustering"
+                );
+            } else {
+                ensure!(
+                    target.is_some(),
+                    "--target is required for supervised training"
+                );
+                ensure!(
+                    clusters.is_none() && seed.is_none(),
+                    "--clusters and --seed require mini-batch-kmeans"
+                );
+            }
+            ensure!(
+                alpha.is_none() || algorithm == Algorithm::Ridge,
+                "--alpha is only valid for ridge"
+            );
+            let mut data = Data::open(&input, target.as_deref(), None, true, size)?;
+            Checkpoint::fit(&mut data, target, algorithm, alpha, clusters, seed)?
+                .save(&checkpoint, false)
         }
         Action::Update { checkpoint, input } => {
             let mut model = Checkpoint::load(&checkpoint)?;
-            let mut data = Data::open(&input, &model.target, Some(&model.features), true, size)?;
+            let mut data = Data::open(
+                &input,
+                model.target.as_deref(),
+                Some(&model.features),
+                true,
+                size,
+            )?;
             model.update(&mut data)?;
             model.save(&checkpoint, true)
         }
@@ -200,6 +260,12 @@ fn main() -> Result<()> {
 
 fn run(path: PathBuf, input: PathBuf, size: usize, score: bool, proba: bool) -> Result<()> {
     let ckpt = Checkpoint::load(&path)?;
-    let data = Data::open(&input, &ckpt.target, Some(&ckpt.features), score, size)?;
+    let data = Data::open(
+        &input,
+        ckpt.target.as_deref(),
+        Some(&ckpt.features),
+        score,
+        size,
+    )?;
     evaluate(ckpt, data, score, proba)
 }

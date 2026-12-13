@@ -1,7 +1,12 @@
 use crate::{Algorithm, data::Data};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use sklearn_rust::{Labels, linear_model::RidgeStats, naive_bayes::GaussianNB};
+use sklearn_rust::{
+    Labels,
+    cluster::{MiniBatchClusters, MiniBatchKMeans},
+    linear_model::RidgeStats,
+    naive_bayes::GaussianNB,
+};
 use std::{
     collections::{HashMap, HashSet},
     fs::File,
@@ -20,13 +25,17 @@ pub enum Model {
         classes: Vec<String>,
         stats: GaussianNB,
     },
+    #[serde(rename = "mini-batch-kmeans")]
+    MiniBatchKMeans {
+        stats: Box<MiniBatchClusters>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Checkpoint {
     version: u32,
     pub features: Vec<String>,
-    pub target: String,
+    pub target: Option<String>,
     pub model: Model,
 }
 
@@ -58,9 +67,11 @@ fn unique(names: &[String]) -> bool {
 impl Checkpoint {
     pub fn fit(
         data: &mut Data,
-        target: String,
+        target: Option<String>,
         algo: Algorithm,
         alpha: Option<f64>,
+        clusters: Option<u32>,
+        seed: Option<u32>,
     ) -> Result<Self> {
         let first = data.next_batch()?.context("no training rows")?;
         let model = match algo {
@@ -72,11 +83,28 @@ impl Checkpoint {
                 Model::Ridge { stats, alpha }
             }
             Algorithm::GaussianNb => {
-                ensure!(alpha.is_none(), "--alpha is only valid for ridge");
                 let mut classes = Vec::new();
                 let stats = GaussianNB::fit(&first.x, &codes(&mut classes, &first.targets))
                     .map_err(anyhow::Error::msg)?;
                 Model::GaussianNb { stats, classes }
+            }
+            Algorithm::MiniBatchKMeans => {
+                let config = MiniBatchKMeans {
+                    n_clusters: clusters.unwrap_or(8) as usize,
+                    seed: seed.unwrap_or(0),
+                    batch_size: data.batch_size,
+                    compute_labels: false,
+                    ..Default::default()
+                };
+                ensure!(
+                    first.x.nrows() >= config.n_clusters,
+                    "the first batch must contain at least {} rows; check --batch-size and --clusters",
+                    config.n_clusters
+                );
+                let stats = config.partial_fit(&first.x).map_err(anyhow::Error::msg)?;
+                Model::MiniBatchKMeans {
+                    stats: Box::new(stats),
+                }
             }
         };
         let mut ckpt = Self {
@@ -95,6 +123,7 @@ impl Checkpoint {
                 Model::GaussianNb { stats, classes } => {
                     stats.partial_fit(&batch.x, &codes(classes, &batch.targets))
                 }
+                Model::MiniBatchKMeans { stats } => stats.partial_fit(&batch.x),
             }
             .map_err(anyhow::Error::msg)?;
         }
@@ -104,12 +133,17 @@ impl Checkpoint {
         let (name, rows) = match &self.model {
             Model::Ridge { stats, .. } => ("ridge", stats.count()),
             Model::GaussianNb { stats, .. } => ("gaussian-nb", stats.count()),
+            Model::MiniBatchKMeans { stats } => ("mini-batch-kmeans", stats.count()),
         };
         let mut info = serde_json::json!({"version":self.version,"algorithm":name,
             "target":self.target,"features":self.features,"rows":rows});
         match &self.model {
             Model::Ridge { alpha, .. } => info["alpha"] = serde_json::json!(alpha),
             Model::GaussianNb { classes, .. } => info["classes"] = serde_json::json!(classes),
+            Model::MiniBatchKMeans { stats } => {
+                info["clusters"] = serde_json::json!(stats.centers().nrows());
+                info["steps"] = serde_json::json!(stats.n_steps);
+            }
         }
         info
     }
@@ -124,8 +158,13 @@ impl Checkpoint {
         );
         ensure!(
             unique(&ckpt.features)
-                && !ckpt.target.is_empty()
-                && !ckpt.features.contains(&ckpt.target),
+                && match &ckpt.model {
+                    Model::MiniBatchKMeans { .. } => ckpt.target.is_none(),
+                    _ => ckpt
+                        .target
+                        .as_ref()
+                        .is_some_and(|s| !s.is_empty() && !ckpt.features.contains(s)),
+                },
             "invalid checkpoint header"
         );
         let width = match &ckpt.model {
@@ -140,6 +179,7 @@ impl Checkpoint {
                 );
                 stats.n_features()
             }
+            Model::MiniBatchKMeans { stats } => stats.centers().ncols(),
         };
         ensure!(
             width == ckpt.features.len(),

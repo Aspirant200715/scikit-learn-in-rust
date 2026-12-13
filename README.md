@@ -100,6 +100,24 @@ For classification, use `cargo ml fit gaussian-nb train.csv target/classes.json
 test.csv --proba` writes a CSV with one column per class. `score` reports
 accuracy. Run `cargo ml --help` for the full list.
 
+For unlabeled numeric data, cluster by visits and orders. The first batch
+must have at least as many rows as clusters. Each batch updates the model
+once, so its size and the input order affect the result.
+
+```sh
+cargo ml fit mini-batch-kmeans cli/examples/sessions.csv target/sessions.json --clusters 2 --seed 17
+cargo ml predict target/sessions.json cli/examples/check-sessions.csv
+cargo ml score target/sessions.json cli/examples/check-sessions.csv
+cargo ml update target/sessions.json cli/examples/new-sessions.csv
+cargo ml inspect target/sessions.json
+cargo ml score target/sessions.json cli/examples/check-sessions.csv
+```
+
+`predict` writes zero-based cluster IDs. `score` reports inertia and mean
+squared distance to the closest center. The two new sessions move the
+centers from (3, 1) and (13, 7) to (4, 1) and (14, 7). On these four
+held-out rows, the mean squared distance rises from **0.75 to 1.25**.
+
 ### Build and check the project
 
 Run `cargo xtask --help` from the checkout. The tools live in a separate
