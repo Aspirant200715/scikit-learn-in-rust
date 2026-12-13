@@ -14,6 +14,24 @@ def _integer(value, name, minimum):
     return int(value)
 
 
+def _seed(value):
+    if value is None:
+        return int(np.random.randint(2**32))
+    seed = _integer(value, "random_state", 0)
+    if seed >= 2**32:
+        raise ValueError("Expected a 32-bit seed")
+    return seed
+
+
+def _unpack(result):
+    """Convert native CSR parts without importing SciPy for dense output."""
+    if not isinstance(result, tuple):
+        return result
+    from scipy.sparse import csr_matrix
+    (data, indices, offsets), shape = result
+    return csr_matrix((data, indices.view(np.intp), offsets.view(np.intp)), shape=shape)
+
+
 def _features(x):
     """Accept dense arrays or SciPy sparse objects without densifying them."""
     if not hasattr(x, "tocsr"):

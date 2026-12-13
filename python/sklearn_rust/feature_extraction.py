@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _features, _Transformer
+from ._base import _features, _Transformer, _unpack
 
 
 def _documents(docs):
@@ -12,12 +12,7 @@ def _documents(docs):
 
 
 def _output(model, x, sparse):
-    if not sparse:
-        return model.transform(x, False)
-    from scipy.sparse import csr_matrix
-
-    (data, indices, offsets), shape = model.transform(x, True)
-    return csr_matrix((data, indices.view(np.intp), offsets.view(np.intp)), shape=shape)
+    return _unpack(model.transform(x, sparse))
 
 
 class _Text(_Transformer):

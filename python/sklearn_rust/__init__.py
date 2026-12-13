@@ -31,6 +31,7 @@ from .neighbors import (
     LocalOutlierFactor, NearestCentroid, NearestNeighbors, NeighborhoodComponentsAnalysis, RadiusNeighborsClassifier,
     RadiusNeighborsRegressor, RadiusNeighborsTransformer,
 )
+from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 
@@ -45,6 +46,7 @@ __all__ = [
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
     "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",
     "IncrementalPCA", "KernelPCA", "PCA", "TruncatedSVD",
+    "GaussianRandomProjection", "SparseRandomProjection",
     "ARDRegression", "BayesianRidge", "ElasticNet", "Lasso", "LogisticRegression",
     "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
     "RandomForestClassifier", "RandomForestRegressor", "ExtraTreesClassifier", "ExtraTreesRegressor",

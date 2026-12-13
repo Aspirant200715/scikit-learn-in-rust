@@ -2,16 +2,7 @@
 import warnings
 import numpy as np
 from . import _native
-from ._base import _Transformer, _features, _integer
-
-
-def _seed(value):
-    if value is None:
-        return int(np.random.randint(2**32))
-    seed = _integer(value, "random_state", 0)
-    if seed >= 2**32:
-        raise ValueError("Expected a 32-bit seed")
-    return seed
+from ._base import _Transformer, _features, _integer, _seed, _unpack
 
 
 class _Map(_Transformer):
@@ -136,12 +127,7 @@ class AdditiveChi2Sampler(_Map):
     def transform(self, X):
         if not hasattr(self, "_model"):
             self.fit(X)
-        result = super().transform(X)
-        if not hasattr(X, "tocsr"):
-            return result
-        from scipy.sparse import csr_matrix
-        (data, indices, offsets), shape = result
-        return csr_matrix((data, indices.view(np.intp), offsets.view(np.intp)), shape=shape)
+        return _unpack(super().transform(X))
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
