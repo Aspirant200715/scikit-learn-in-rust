@@ -1,7 +1,36 @@
-# 🦀 Scikit-learn in Rust
+[![Scikit-learn in Rust · Streaming models, parallel kernels and NumPy](docs/banner.png)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 
-Rust machine learning for tabular data. Start with a dense model, then
-fit large datasets in batches without keeping the training rows in memory.
+# Scikit-learn in Rust 🦀
+
+[![Test](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml)
+[![Playbook](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/pages.yml/badge.svg)](https://dmoliveira.github.io/scikit-learn-in-rust/)
+[![Rust 2024](https://img.shields.io/badge/Rust-2024-ff875a?logo=rust)](Cargo.toml)
+[![Lean 4](https://img.shields.io/badge/Lean-4.36-91e8d0)](proofs/Streaming.lean)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Support via Stripe](https://img.shields.io/badge/Support-Stripe-635bff?logo=stripe&logoColor=white)](https://buy.stripe.com/8x200i8bSgVe3Vl3g8bfO00)
+
+**Rust machine learning for datasets with millions of rows.** Train in
+batches, merge statistics from independent shards and call Rust from NumPy.
+The [million-row ridge example](examples/stream.rs) used **3.94 MiB peak RSS**
+on an Apple M5 Pro. [Measurements and limitations →](BENCHMARKS.md)
+
+**[📘 Open the playbook](https://dmoliveira.github.io/scikit-learn-in-rust/)** ·
+[Interactive ridge lab](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) ·
+[Estimator finder](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog) ·
+[Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/)
+
+## 🚀 Quick start
+
+With stable Rust installed:
+
+```sh
+git clone https://github.com/dmoliveira/scikit-learn-in-rust.git
+cd scikit-learn-in-rust
+cargo run --release --locked --example stream
+```
+
+In a Rust project, run `cargo add --git https://github.com/dmoliveira/scikit-learn-in-rust scikit-learn-in-rust`.
+The library imports as `sklearn_rust`.
 
 ```rust
 use sklearn_rust::{array, linear_model::RidgeStats};
@@ -10,9 +39,62 @@ fn main() -> sklearn_rust::Result<()> {
     let mut state = RidgeStats::from_batch(&array![[0.], [1.]], &array![1., 3.])?;
     state.partial_fit(&array![[2.], [3.]], &array![5., 7.])?;
     let fit = state.solve(1.0)?;
-    println!("{:?}", fit.predict(&array![[4.]])?);
+    println!("{:.3}", fit.predict(&array![[4.]])?[0]); // 8.167
     Ok(())
 }
 ```
 
-Run `cargo test --locked` to check the MVP. Independent project, MIT licensed.
+## 🐍 Python
+
+From the clone, run `python -m pip install .` inside a virtual environment.
+This builds the Rust extension locally. NumPy is the only runtime dependency.
+
+```python
+from sklearn_rust import Ridge
+
+model = Ridge(alpha=1.0)
+model.partial_fit([[0], [1]], [1, 3])
+model.partial_fit([[2], [3]], [5, 7])
+print(model.predict([[4]]))  # [8.16666667]
+```
+
+Python also exposes `LinearRegression`, `StandardScaler`, `GaussianNB`,
+`KMeans` and `KernelDensity`. Dense arrays are copied before releasing the
+GIL. Use `partial_fit` on ridge, the scaler or Gaussian NB to bound batch size.
+
+## 🧭 Algorithm coverage
+
+The MVP compiles a Rust import for **every entry** in scikit-learn 1.10.0's
+[`all_estimators()` snapshot](docs/estimators.json). This includes transformers,
+selectors and meta-estimators. It does **not** imply full Python API or numerical parity.
+
+| Implementation | Paths | Examples |
+|---|---:|---|
+| Rust core in this repository | 31 | Ridge, KMeans, TheilSenRegressor, GaussianNB, sparse coding, TF-IDF |
+| Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 172 | Forests, boosting, SVMs, PCA, neural networks, pipelines, model selection |
+
+For the last two rows install OpenBLAS (`brew install openblas` on macOS or
+`sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
+
+```sh
+cargo run --locked --features full --example workflow
+```
+
+For integrated models, import `Fit`, `Predict` or `Transform`. See the
+[Iris workflow](examples/workflow.rs) for a training-only scaler and held-out test set.
+
+## 🔬 Validation and next steps
+
+- [Reference tests](tests/test_reference.py) check six Python estimators against scikit-learn.
+- [Lean 4](proofs/Streaming.lean) checks exact integer identities behind merging and clustering.
+  The proofs cover mathematical properties, not Rust floating-point execution.
+- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse Python input,
+  model persistence and additional bindings. Changes land by feature.
+
+## ❤️ Support
+
+[Donate via Stripe](https://buy.stripe.com/8x200i8bSgVe3Vl3g8bfO00) to support
+new lessons, benchmarks and maintenance. The library and playbook are free.
+
+[MIT](LICENSE) · Independent project, unaffiliated with scikit-learn.
