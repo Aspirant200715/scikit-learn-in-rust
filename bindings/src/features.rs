@@ -54,7 +54,7 @@ impl Input {
     }
 }
 
-fn output(py: Python<'_>, x: CsrMatrix, sparse: bool) -> PyResult<Bound<'_, PyAny>> {
+pub(crate) fn output(py: Python<'_>, x: CsrMatrix, sparse: bool) -> PyResult<Bound<'_, PyAny>> {
     if !sparse {
         return Ok(py.detach(move || x.to_dense()).into_pyarray(py).into_any());
     }

@@ -1,0 +1,125 @@
+use super::{
+    features::{Input, output},
+    invalid,
+};
+use numpy::IntoPyArray;
+use pyo3::{prelude::*, types::PyDict};
+use sklearn_rust::{csr::Features, kernel_approximation::*, preprocessing::KernelCenterer};
+
+enum Map {
+    Fourier(RandomFeatures),
+    Polynomial(TensorSketch),
+    Histogram(AdditiveChi2Sampler),
+    Center(KernelCenterer),
+}
+
+#[pyclass(frozen)]
+pub struct FeatureMap(Map);
+
+#[pymethods]
+impl FeatureMap {
+    #[staticmethod]
+    fn sample(
+        py: Python<'_>,
+        x: &Input,
+        m: usize,
+        seed: u32,
+        gamma: Option<f64>,
+        skew: Option<f64>,
+    ) -> PyResult<Self> {
+        py.detach(|| match skew {
+            Some(skew) => SkewedChi2Sampler {
+                skew,
+                components: m,
+                seed: seed.into(),
+            }
+            .fit(x.view()),
+            None => RBFSampler {
+                gamma,
+                components: m,
+                seed,
+            }
+            .fit(x.view()),
+        })
+        .map(|fit| Self(Map::Fourier(fit)))
+        .map_err(invalid)
+    }
+    #[staticmethod]
+    fn polynomial(
+        py: Python<'_>,
+        x: &Input,
+        m: usize,
+        seed: u32,
+        degree: usize,
+        gamma: f64,
+        coef0: f64,
+    ) -> PyResult<Self> {
+        let config = PolynomialCountSketch {
+            components: m,
+            seed: seed.into(),
+            degree,
+            gamma,
+            coef0,
+        };
+        py.detach(|| config.fit(x.view()))
+            .map(|fit| Self(Map::Polynomial(fit)))
+            .map_err(invalid)
+    }
+    #[staticmethod]
+    fn histogram(py: Python<'_>, x: &Input, steps: usize, interval: f64) -> PyResult<Self> {
+        let config = AdditiveChi2Sampler { steps, interval };
+        py.detach(|| config.validate(x.view())).map_err(invalid)?;
+        Ok(Self(Map::Histogram(config)))
+    }
+    #[staticmethod]
+    fn center(py: Python<'_>, x: &Input) -> PyResult<Self> {
+        let Features::Dense(a) = x.view() else {
+            return Err(invalid("expected a dense kernel matrix"));
+        };
+        py.detach(|| KernelCenterer::fit(a))
+            .map(|fit| Self(Map::Center(fit)))
+            .map_err(invalid)
+    }
+    fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let attrs = PyDict::new(py);
+        match &self.0 {
+            Map::Fourier(m) => {
+                attrs.set_item("random_weights_", m.weights.clone().into_pyarray(py))?;
+                attrs.set_item("random_offset_", m.offsets.clone().into_pyarray(py))?;
+                if let Some(g) = m.gamma {
+                    attrs.set_item("_gamma", g)?;
+                }
+            }
+            Map::Polynomial(m) => {
+                attrs.set_item("indexHash_", m.indices.clone().into_pyarray(py))?;
+                attrs.set_item("bitHash_", m.signs.mapv(|v| v as i64).into_pyarray(py))?;
+            }
+            Map::Histogram(_) => (),
+            Map::Center(m) => {
+                attrs.set_item("K_fit_rows_", m.column_mean().clone().into_pyarray(py))?;
+                attrs.set_item("K_fit_all_", m.column_mean().mean().unwrap())?;
+            }
+        }
+        Ok(attrs)
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyAny>> {
+        let view = x.view();
+        if let (Map::Histogram(m), Features::Sparse(a)) = (&self.0, view) {
+            return output(
+                py,
+                py.detach(|| m.transform_sparse(a)).map_err(invalid)?,
+                true,
+            );
+        }
+        let z = py
+            .detach(|| match (&self.0, view) {
+                (Map::Fourier(m), _) => m.transform(view),
+                (Map::Polynomial(m), _) => m.transform(view),
+                (Map::Histogram(m), Features::Dense(a)) => m.transform(a),
+                (Map::Center(m), Features::Dense(a)) => m.transform(a),
+                _ => Err("expected a dense matrix"),
+            })
+            .map_err(invalid)?;
+        Ok(z.into_pyarray(py).into_any())
+    }
+}

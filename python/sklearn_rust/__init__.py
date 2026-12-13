@@ -16,6 +16,9 @@ from .ensemble import (
     GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor,
 )
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
+from .kernel_approximation import (
+    AdditiveChi2Sampler, KernelCenterer, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
+)
 from .linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 from .neighbors import (
@@ -46,6 +49,8 @@ __all__ = [
     "GraphicalLasso", "GraphicalLassoCV",
     "MinCovDet", "EllipticEnvelope",
     "LinearDiscriminantAnalysis", "QuadraticDiscriminantAnalysis",
+    "AdditiveChi2Sampler", "KernelCenterer", "PolynomialCountSketch", "RBFSampler",
+    "SkewedChi2Sampler",
 ]
 
 

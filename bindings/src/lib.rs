@@ -16,6 +16,7 @@ mod decomposition;
 mod discriminant;
 mod features;
 mod forest;
+mod kernels;
 mod logistic;
 mod metrics;
 mod naive_bayes;
@@ -266,6 +267,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<features::Input>()?;
     m.add_class::<features::Vocabulary>()?;
     m.add_class::<features::Tfidf>()?;
+    m.add_class::<kernels::FeatureMap>()?;
     m.add_class::<baselines::Prior>()?;
     m.add_class::<baselines::Constant>()?;
     m.add_class::<transforms::Scaler>()?;
