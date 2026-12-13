@@ -119,9 +119,11 @@ exports use Chrome or Chromium. [Setup and all commands →](CONTRIBUTING.md)
 
 ### Save and resume training
 
-Enable `--features serde` to checkpoint `RidgeStats`, `StandardScaler` and
-`GaussianNB`. The state contains mergeable statistics so you can resume
-`partial_fit` after loading. For lossless JSON round trips enable
+Enable `--features serde` to checkpoint `RidgeStats`, `StandardScaler`,
+`GaussianNB` or `MiniBatchClusters`. Each supports `partial_fit` after
+loading. Mini-batch clustering saves the random generator and effective
+center weights so reassignment can resume with the same sequence of draws.
+For lossless JSON round trips enable
 `serde_json`’s `float_roundtrip` feature. [Round-trip checks](tests/checkpoints.rs)
 include resumed predictions and rejection of inconsistent shapes and counts.
 
@@ -141,7 +143,7 @@ print(model.predict([[4]]))  # [8.16666667]
 ```
 
 Browse the [Python bindings](https://dmoliveira.github.io/scikit-learn-in-rust/#python-api).
-Dense arrays are copied before releasing the GIL. Use `partial_fit` on `Ridge`,
+Dense arrays are copied before releasing the GIL. Use `partial_fit` on `Ridge`, `MiniBatchKMeans`,
 `StandardScaler`, `MaxAbsScaler`, `MinMaxScaler` or any of the five naive Bayes
 classifiers to bound batch size.
 

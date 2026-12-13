@@ -56,6 +56,7 @@ impl Default for MiniBatchKMeans {
 
 /// Fitted streaming state. Only centers, their effective weights, the seeded
 /// generator and a few counters are required to continue learning.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MiniBatchClusters {
     centers: Matrix,
     counts: Vector,
@@ -72,6 +73,77 @@ pub struct MiniBatchClusters {
     /// With labels disabled `fit` estimates this from the moving average,
     /// while a single `partial_fit` leaves it unset.
     pub inertia: Option<f64>,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for MiniBatchClusters {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct State {
+            centers: Matrix,
+            counts: Vector,
+            rng: Mt19937,
+            batch_size: usize,
+            since: usize,
+            ratio: f64,
+            compute_labels: bool,
+            seen: usize,
+            n_steps: usize,
+            n_iter: Option<usize>,
+            labels: Option<Labels>,
+            inertia: Option<f64>,
+        }
+        let State {
+            centers,
+            counts,
+            rng,
+            batch_size,
+            since,
+            ratio,
+            compute_labels,
+            seen,
+            n_steps,
+            n_iter,
+            labels,
+            inertia,
+        } = State::deserialize(d)?;
+        let k = centers.nrows();
+        if centers.is_empty()
+            || centers.iter().any(|v| !v.is_finite())
+            || k > seen
+            || counts.len() != k
+            || counts.iter().any(|&v| !v.is_finite() || v < 0.)
+            || !counts.iter().any(|&v| v > 0.)
+            || !(1..=seen).contains(&batch_size)
+            || since >= k.saturating_mul(10)
+            || ratio < 0.
+            || !ratio.is_finite()
+            || n_steps == 0
+            || n_iter.is_some_and(|v| v == 0 || v > n_steps)
+            || compute_labels != labels.is_some()
+            || (compute_labels && inertia.is_none())
+            || labels
+                .as_ref()
+                .is_some_and(|a| a.is_empty() || a.len() > seen || a.iter().any(|&j| j >= k))
+            || inertia.is_some_and(|v| !v.is_finite() || v < 0.)
+        {
+            return Err(serde::de::Error::custom("invalid mini-batch cluster state"));
+        }
+        Ok(Self {
+            centers,
+            counts,
+            rng,
+            batch_size,
+            since,
+            ratio,
+            compute_labels,
+            seen,
+            n_steps,
+            n_iter,
+            labels,
+            inertia,
+        })
+    }
 }
 
 impl MiniBatchKMeans {

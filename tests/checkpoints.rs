@@ -1,7 +1,11 @@
 #![cfg(feature = "serde")]
 use serde_json::{from_slice, from_value, json, to_value, to_vec};
 use sklearn_rust::{
-    array, linear_model::RidgeStats, naive_bayes::GaussianNB, preprocessing::StandardScaler,
+    array,
+    cluster::{CentroidInit, MiniBatchClusters, MiniBatchKMeans},
+    linear_model::RidgeStats,
+    naive_bayes::GaussianNB,
+    preprocessing::StandardScaler,
 };
 
 #[test]
@@ -42,5 +46,40 @@ fn reject_inconsistent_checkpoint_shapes_and_counts() -> Result<(), Box<dyn std:
     let mut scale = to_value(StandardScaler::fit(&a)?)?;
     scale["m2"] = to_value(array![-3., 1.])?;
     assert!(from_value::<StandardScaler>(scale).is_err());
+    Ok(())
+}
+
+#[test]
+fn resume_low_count_center_reassignments_with_the_same_random_sequence()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cfg = MiniBatchKMeans {
+        init: CentroidInit::Centers(array![[0.], [10.], [500.]]),
+        seed: 42,
+        reassignment_ratio: 0.9,
+        batch_size: 6,
+        ..MiniBatchKMeans::new(3)
+    };
+    let mut fit = cfg.partial_fit(&array![[0.], [1.], [2.], [3.], [4.], [10.]])?;
+    let saved = to_vec(&fit)?;
+    let mut loaded: MiniBatchClusters = from_slice(&saved)?;
+    for i in 0..13 {
+        let batch = array![[0.], [0.], [1.], [i as f64]];
+        fit.partial_fit(&batch)?;
+        loaded.partial_fit(&batch)?;
+        assert_eq!(fit.centers(), loaded.centers());
+        assert_eq!(fit.counts(), loaded.counts());
+        assert_eq!(fit.labels, loaded.labels);
+    }
+    assert_eq!(to_vec(&fit)?, to_vec(&loaded)?);
+    for (key, bad) in [
+        ("rng", json!([[], 0, null])),
+        ("counts", to_value(array![-2., 0., 1.])?),
+        ("since", json!(30)),
+        ("labels", to_value(array![3usize])?),
+    ] {
+        let mut state: serde_json::Value = from_slice(&saved)?;
+        state[key] = bad;
+        assert!(from_value::<MiniBatchClusters>(state).is_err());
+    }
     Ok(())
 }

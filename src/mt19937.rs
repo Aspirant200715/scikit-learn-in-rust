@@ -89,6 +89,32 @@ impl Mt19937 {
     }
 }
 
+// Preserve the position within a twist (and the spare Gaussian draw) so
+// resuming training consumes the same sequence, without replaying old draws.
+#[cfg(feature = "serde")]
+impl serde::Serialize for Mt19937 {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (&self.state[..], self.pos, self.spare).serialize(s)
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for Mt19937 {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let (words, pos, spare) = <(Vec<u32>, usize, Option<f64>)>::deserialize(d)?;
+        if words.len() != SIZE
+            || words.iter().all(|&v| v == 0)
+            || pos > SIZE
+            || spare.is_some_and(|v| !v.is_finite())
+        {
+            return Err(serde::de::Error::custom("invalid MT19937 state"));
+        }
+        let mut state = [0; SIZE];
+        state.copy_from_slice(&words);
+        Ok(Self { state, pos, spare })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
