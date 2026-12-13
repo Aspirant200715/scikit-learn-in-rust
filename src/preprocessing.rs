@@ -17,6 +17,27 @@ pub struct StandardScaler {
     m2: Vector,
 }
 
+/// Center a train Gram matrix or a test-by-train cross kernel in feature space.
+pub struct KernelCenterer {
+    column_mean: Vector,
+}
+
+impl KernelCenterer {
+    pub fn fit(k: &Matrix) -> Result<Self> {
+        check(k, k.nrows())?;
+        Ok(Self {
+            column_mean: k.mean_axis(Axis(0)).unwrap(),
+        })
+    }
+    pub fn transform(&self, k: &Matrix) -> Result<Matrix> {
+        check(k, self.column_mean.len())?;
+        Ok(
+            k - &self.column_mean - &k.mean_axis(Axis(1)).unwrap().insert_axis(Axis(1))
+                + self.column_mean.mean().unwrap(),
+        )
+    }
+}
+
 impl StandardScaler {
     pub fn fit(x: &Matrix) -> Result<Self> {
         check(x, x.ncols())?;

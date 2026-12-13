@@ -15,6 +15,9 @@ pub type Error = &'static str;
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub mod cluster;
+pub mod feature_extraction;
+pub mod impute;
+pub mod kernel_approximation;
 pub mod linear_model;
 pub mod naive_bayes;
 pub mod neighbors;

@@ -74,9 +74,6 @@ pub mod feature_selection {
         SelectPercentile, SequentialFeatureSelector, VarianceThreshold,
     };
 }
-pub mod impute {
-    pub use ferrolearn_preprocess::{ImputeStrategy, IterativeImputer, KNNImputer, SimpleImputer};
-}
 pub mod decomposition {
     pub use ferrolearn_decomp::*;
 }
@@ -84,10 +81,4 @@ pub mod manifold {
     pub use ferrolearn_decomp::{
         Isomap, LLE as LocallyLinearEmbedding, MDS, SpectralEmbedding, Tsne as TSNE,
     };
-}
-pub mod kernel_approximation {
-    pub use ferrolearn_kernel::{Nystroem, RBFSampler};
-}
-pub mod feature_extraction {
-    pub use ferrolearn_preprocess::{CountVectorizer, TfidfTransformer};
 }

@@ -26,6 +26,8 @@ ndarray = { version = "0.17", features = ["rayon"] }
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 rayon = "1.11"
 rand = "0.9"
+murmur3 = "0.6"
+rustfft = "6"
 ferrolearn-bayes = { version = "0.5", optional = true }
 ferrolearn-cluster = { version = "0.5", optional = true }
 ferrolearn-core = { version = "0.5", optional = true }
