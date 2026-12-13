@@ -243,6 +243,7 @@ pub fn lessons() -> Result<()> {
         const {pairedChecks,crossSvd,canonical}=await import('./paired-data.js');
         const {penaltyChecks,groupFits,validations}=await import('./penalty-data.js');
         const {robustChecks,pursuitFits,angleFits,huberFits,consensusFits}=await import('./robust-data.js');
+        const {validationChecks,planes,deletedFits,marginFits,logitFits,durationFits}=await import('./validation-data.js');
         const specs=[['kmeans',lloyd],['mini-batch',stream],['bisecting',divisions],
                      ['mean-shift',modes],['affinity',exemplars],['ward',wardCuts],
                      ['birch',birchTrees],['optics',prefixes],['hdbscan',strengths],['spectral',partitions],
@@ -251,7 +252,10 @@ pub fn lessons() -> Result<()> {
                      ['pls',crossSvd,pairedChecks],['cca',canonical,pairedChecks],
                      ['multitask',groupFits,penaltyChecks],['elastic-cv',validations,penaltyChecks],
                      ['pursuit',pursuitFits,robustChecks],['lasso-lars',angleFits,robustChecks],
-                     ['huber',huberFits,robustChecks],['ransac',consensusFits,robustChecks]];
+                     ['huber',huberFits,robustChecks],['ransac',consensusFits,robustChecks],
+                     ['ridge',planes,validationChecks],['ridge-cv',deletedFits,validationChecks],
+                     ['ridge-classifier',marginFits,validationChecks],['logistic-cv',logitFits,validationChecks],
+                     ['quantile',durationFits,validationChecks]];
         let max=0;
         for(const [id,fits,checks=clusterChecks] of specs) {
             const model=models.find(m=>m.id===id);

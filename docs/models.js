@@ -10,6 +10,7 @@ import {stressMaps,trail,trailLength,paths,localMaps,islands} from "./manifold-d
 import {crossSvd,canonical} from "./paired-data.js";
 import {groupFits,validations} from "./penalty-data.js";
 import {atoms,pursuitFits,angleFits,readings,huberFits,stations,consensusFits} from "./robust-data.js";
+import {planes,deletedFits,marginFits,logitFits,durationFits} from "./validation-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -40,10 +41,10 @@ function logistic(beta) {
 }
 
 function ridge(alpha) {
-  const slope = .65/(1+alpha), cross = -.35/(1+alpha);
-  const fit = (x,z) => .5 + slope*(x-.5) + cross*(z-.5);
+  const [bias,[slope,cross]] = planes[Math.round(20*alpha)];
+  const fit = (x,z) => bias+slope*x+cross*z;
   return {
-    height:fit, pins:[[.5,.5,"MEAN"],[.9,.1,`FIT ${fmt(fit(.9,.1))}`]],
+    height:fit,probe:fit,pins:[[.5,.5,"MEAN"],[.9,.1,`FIT ${fmt(fit(.9,.1))}`]],
     readout:`Weights: (${fmt(slope)}, ${fmt(cross)})`
   };
 }
@@ -340,6 +341,58 @@ function consensus(threshold) {
     probe,height:(x,z)=>probe(x,z)/28,pitch:.69,
     pins:[[x,z,`REFIT · ${probe(x,z)}`],[.175,.73,`RIVAL · ${probe(.175,.73)}`]],
     readout:`${count} of ${stations.length} in the winning set · ${trials} trials · refitted slope ${fmt(slope)}`
+  };
+}
+
+function deleted(spike) {
+  const [grid,best,alpha,rmse]=deletedFits[Math.round(4*spike)];
+  const probe=interpolate(grid), peak=Math.max(...grid);
+  const dots=Array.from({length:17},(_,i)=>[i/16,best/16]);
+  return {
+    probe,height:(x,z)=>probe(x,z)/peak,pitch:.67,dots,
+    pins:[[13/16,best/16,"ROW 14"],[2/16,best/16,"BEST α"]],
+    readout:`α ${alpha.toPrecision(3)} · held-out RMSE ${rmse.toFixed(3)} · row 14 error ${fmt(probe(13/16,best/16))}`
+  };
+}
+
+function margin(weight) {
+  const [bias,slope,count]=marginFits[Math.round(4*weight)-2];
+  const probe=(x,z)=>bias+slope*((2*x-1)**2+(2*z-1)**2);
+  const radius=Math.sqrt(-bias/slope)/2;
+  const dots=Array.from({length:64},(_,i)=>{
+    const a=i*Math.PI/32;
+    return [.5+radius*Math.cos(a),.5+radius*Math.sin(a)];
+  });
+  return {
+    probe,height:(x,z)=>.5+.47*Math.tanh(2*probe(x,z)),dots,pitch:.79,
+    pins:[[...dots[24],"SCORE 0"],[.5,.5,`+${fmt(bias)}`]],
+    readout:`${count} of 81 predicted positive · radius ${fmt(radius)} · center score ${fmt(bias)}`
+  };
+}
+
+function logitPath(flips) {
+  const [bias,[a,b,c],alpha,loss]=logitFits[flips];
+  const probe=(x,z)=>{
+    const u=2*x-1,v=2*z-1;
+    return 1/(1+Math.exp(-(bias+a*u+b*v+c*u*v)));
+  };
+  return {
+    height:probe,probe,pitch:.7,
+    pins:[[.18,.22],[.82,.22]].map(([x,z])=>[x,z,`P = ${fmt(probe(x,z))}`]),
+    readout:`Selected α ${alpha} · mean validation log loss ${loss.toFixed(3)}`
+  };
+}
+
+function duration(q) {
+  const [bias,[a,b,c,d],covered]=durationFits[Math.round(q*20)-2];
+  const probe=(x,z)=>{
+    const peak=(u,v)=>Math.exp(-((x-u)**2/.019+(z-v)**2/.052));
+    return bias+a*x+b*z+c*peak(.28,.67)+d*peak(.72,.32);
+  };
+  const pins=[[.28,.67,"AM"],[.72,.32,"PM"]].map(([x,z,t])=>[x,z,`${t} ${probe(x,z).toFixed(1)} MIN`]);
+  return {
+    probe,height:(x,z)=>(probe(x,z)-8)/32,pins,pitch:.58,
+    readout:`${covered} of 507 trips at or below forecast · ${(100*covered/507).toFixed(1)}% observed`
   };
 }
 
@@ -823,5 +876,29 @@ export const models = [
     title:"Which line has the most witnesses?",
     text:"From the back corner, slope increases to the right and intercept to the left. Height counts observations within the error limit of each candidate line. Rust samples pairs and refits on the winning set. The refitted line can bring a different number of points within range.",
     label:"Error limit", range:[.03,.45,.03,.12]
+  },
+  {
+    id:"ridge-cv", name:"Ridge leave-one-out", build:deleted,
+    title:"Which reading is hard to predict?",
+    text:"From the back corner, move right through 17 readings and left through 17 ridge penalties on a log scale. Height is the absolute error when the model omits that row, relative to the largest error. Add a spike to row 14. The dots follow the penalty with the lowest mean squared error.",
+    label:"Added to row 14",range:[0,3,.25,1.25]
+  },
+  {
+    id:"ridge-classifier",name:"Ridge classifier",build:margin,
+    title:"How far does a class weight reach?",
+    text:"A ridge classifier sees just one feature: squared distance to the center. Height shows its signed score, compressed at the extremes. The mint ring marks zero. Increase the weight of positive examples to see where the prediction changes sign.",
+    label:"Positive weight",range:[.5,4,.25,1.5]
+  },
+  {
+    id:"logistic-cv",name:"Logistic cross-validation",build:logitPath,
+    title:"How confident should a prediction be?",
+    text:"The two inputs and their product predict a binary label. Rust tries seven penalties in five stratified folds, then refits the winner on all 81 points. Height is the probability of class 1. Flip some labels and watch how the steepness changes.",
+    label:"Flipped labels",range:[0,20,1,4]
+  },
+  {
+    id:"quantile",name:"Quantile regression",build:duration,
+    title:"How early should you leave?",
+    text:"The axes show departure time and trip distance. Height shows predicted travel time on the same scale for every quantile. At 0.50 you see the median. At 0.90 a late arrival costs nine times as much per minute as an early one. Compare the two rush hours.",
+    label:"Quantile",range:[.1,.9,.05,.8]
   }
 ];

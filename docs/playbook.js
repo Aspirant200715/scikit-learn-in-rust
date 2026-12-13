@@ -1210,6 +1210,90 @@ x = [[i] for i in range(7)]
 y = [1,3.2,4.8,7.1,8.9,11,60]
 fit = TheilSenRegressor(tol=1e-9).fit(x, y)
 print(fit.n_subpopulation_, "lines, slope", fit.coef_[0])`
+  },
+  {
+    title: "How well would we predict a row we never saw?",
+    text: "The fifth reading looks high. RidgeCV estimates its squared prediction error as if we had left it out of training. Each column represents a penalty. The winning penalty minimizes the average error over all omitted rows. The fit reuses a single matrix decomposition.",
+    try: "Change 12 to 5. Compare the fifth row’s errors and the selected penalty. For ordered time series, reserve future observations instead of leaving out individual rows.",
+    imports: "linear_model::RidgeCV",
+    rust: `let x = array![[0.],[1.],[2.],[3.],[4.],[5.]];
+let y = array![1.,2.,3.,4.,12.,6.];
+let mut grid = RidgeCV::new([0.1,1.,10.,100.]);
+grid.store_cv_results = true;
+let fit = grid.fit(&x,&y)?;
+let errors = fit.cv_results.as_ref().unwrap();
+println!("α = {}, row 5: {}", fit.alpha[0], errors.index_axis(sklearn_rust::Axis(0),4));`,
+    python: `from sklearn_rust import RidgeCV
+
+x = [[i] for i in range(6)]
+y = [1,2,3,4,12,6]
+fit = RidgeCV(alphas=[.1,1,10,100], store_cv_results=True).fit(x, y)
+print("α =", fit.alpha_, "row 5:", fit.cv_results_[4])`
+  },
+  {
+    title: "Can a linear classifier draw a circle?",
+    text: "Use squared distance from the center as the only feature. Ridge fits targets −1 and +1. A positive score chooses the second class. A single threshold on squared distance becomes a circle in the original plane. The signed score is not a probability.",
+    try: "Replace the first three weights by 1. Compare the scores, especially the one at squared distance 0.65. Can you find the boundary by solving intercept + slope × distance² = 0?",
+    imports: "linear_model::RidgeClassifier",
+    rust: `let x = array![[0.],[0.2],[0.4],[0.8],[1.],[1.5]];
+let y = array![1,1,1,0,0,0];
+let w = array![3.,3.,3.,1.,1.,1.];
+let fit = RidgeClassifier::new(0.5)
+    .fit_with_sample_weight(&x,&y,&w)?;
+let test = array![[0.1],[0.65],[1.2]];
+println!("{}", fit.decision_function(&test)?);`,
+    python: `from sklearn_rust import RidgeClassifier
+
+x = [[0],[.2],[.4],[.8],[1],[1.5]]
+y = [1,1,1,0,0,0]
+w = [3,3,3,1,1,1]
+fit = RidgeClassifier(alpha=.5).fit(x, y, sample_weight=w)
+print(fit.decision_function([[.1],[.65],[1.2]]))`
+  },
+  {
+    title: "Does a correct label mean a good probability?",
+    text: "Predicting 51% or 99% gives the same class. Log loss distinguishes them and charges more for confident errors. Here we compare three penalties on two stratified folds. The largest mean negative log loss wins.",
+    try: "Flip the first label. Inspect the score in each fold, then compare the selected penalty and the two probabilities. Try accuracy as the scoring rule.",
+    imports: "linear_model::{LogisticRegressionCV, LogisticScore}",
+    rust: `let x = array![[-4.],[-2.],[-1.],[-0.5],[0.5],[1.],[2.],[4.]];
+let y = array![0,0,0,1,0,1,1,1];
+let cfg = LogisticRegressionCV {
+    cv: 2, scoring: LogisticScore::NegLogLoss,
+    ..LogisticRegressionCV::new([10.,1.,0.1])
+};
+let fit = cfg.fit(&x,&y)?;
+println!("α = {}, scores {}", fit.alpha, fit.scores);
+println!("{}", fit.predict_proba(&array![[-2.],[2.]])?);`,
+    python: `from sklearn_rust import LogisticRegressionCV
+
+x = [[v] for v in [-4,-2,-1,-.5,.5,1,2,4]]
+y = [0,0,0,1,0,1,1,1]
+fit = LogisticRegressionCV(alphas=[10,1,.1], cv=2, scoring="neg_log_loss").fit(x, y)
+print("α =", fit.alpha_, "scores", fit.scores_)
+print(fit.predict_proba([[-2],[2]]))`
+  },
+  {
+    title: "How many minutes should you allow for a trip?",
+    text: "Three trips at each distance take different times. A median forecast balances the two directions of error. At the 90th percentile a minute of underprediction costs 0.9 and a minute of overprediction costs 0.1. The fitted line moves up to allow for delays.",
+    try: "Compare the two predictions for a 3 km trip. Add a long delay at 4 km and refit. Evaluate both forecasts on new trips using the same pinball loss before deciding which one to use.",
+    imports: "linear_model::QuantileRegressor, metrics::native::mean_pinball_loss",
+    rust: `let x = array![[1.],[1.],[1.],[2.],[2.],[2.],[4.],[4.],[4.]];
+let y = array![6.,7.,9.,8.,10.,14.,12.,16.,24.];
+for q in [0.5,0.9] {
+    let fit = QuantileRegressor::new().with_alpha(0.)
+        .with_quantile(q).fit(&x,&y)?;
+    let loss = mean_pinball_loss(&y,&fit.predict(&x)?,0.9)?;
+    println!("q {q}, minutes {}, loss {loss}", fit.predict(&array![[3.]])?[0]);
+}`,
+    python: `from sklearn_rust import QuantileRegressor
+from sklearn_rust.metrics import mean_pinball_loss
+
+x = [[d] for d in [1,1,1,2,2,2,4,4,4]]
+y = [6,7,9,8,10,14,12,16,24]
+for q in [.5,.9]:
+    fit = QuantileRegressor(quantile=q, alpha=0).fit(x, y)
+    loss = mean_pinball_loss(y, fit.predict(x), alpha=.9)
+    print("q", q, "minutes", fit.predict([[3]])[0], "loss", loss)`
   }
 ];
 

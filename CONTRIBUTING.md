@@ -58,6 +58,9 @@ independent prediction for the label spreading lab at each slider setting.
 reference queries per setting of the KNN imputation lab.
 `examples/uncertainty_surface.rs` exports the Bayesian ridge posterior and
 five independent standard deviation checks per set of training pairs.
+`examples/validation_surfaces.rs` trains the ridge, logistic and quantile
+labs. Its leave-one-out probes refit on the other 16 rows to check the
+deleted residuals independently of the fast solver.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered

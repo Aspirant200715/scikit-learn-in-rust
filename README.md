@@ -30,6 +30,10 @@ on an Apple M5 Pro. [Measurements and limitations →](BENCHMARKS.md)
 Rotate a surface, tune a parameter, then save your view as a PNG or open
 the matching Rust and Python lesson. The Three.js lab also covers
 [ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge),
+[leave-one-out error](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge-cv),
+[ridge classifier margins](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge-classifier),
+[logistic cross-validation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/logistic-cv),
+[travel time quantiles](https://dmoliveira.github.io/scikit-learn-in-rust/#models/quantile),
 [K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kmeans),
 [mini-batch updates](https://dmoliveira.github.io/scikit-learn-in-rust/#models/mini-batch),
 [bisecting K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/bisecting),
