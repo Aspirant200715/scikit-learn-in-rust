@@ -65,6 +65,11 @@ Dense arrays are copied before releasing the GIL. Use `partial_fit` on `Ridge`,
 `StandardScaler`, `MaxAbsScaler`, `MinMaxScaler` or any of the five naive Bayes
 classifiers to bound batch size.
 
+`Lasso` and `ElasticNet` fit dense and CSR data with cyclic coordinate descent.
+Both require `alpha > 0` and report `n_iter_`, `dual_gap_` and `converged_`.
+For `ElasticNet(l1_ratio=0)`, the equivalent ridge penalty is `alpha * n_samples`
+because the two estimators scale the squared error differently.
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -123,9 +128,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 52 | PCA, ridge, KMeans, nearest neighbors, scalers, naive Bayes, sparse coding, TF-IDF |
+| Rust core in this repository | 54 | PCA, ridge, Lasso, ElasticNet, KMeans, nearest neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 151 | Forests, boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 149 | Forests, boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -145,10 +150,11 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 - [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn,
   including [sparse text and held-out handwritten digits](tests/test_text.py).
 - [Lean 4](proofs/) checks identities behind shard merging, clustering, k-NN pruning,
-  voting, [mean and median baselines](proofs/Baselines.lean) and
-  [naive Bayes likelihoods](proofs/NaiveBayes.lean).
+  voting, [mean and median baselines](proofs/Baselines.lean),
+  [naive Bayes likelihoods](proofs/NaiveBayes.lean) and
+  [coordinate minimization](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
-- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse linear models,
+- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers,
   model persistence and additional bindings. Changes land by feature.
 
 ## ❤️ Support

@@ -172,6 +172,24 @@ test = words.transform(["rose bloom", "goal kick"])
 print(fit.predict(test))  # [0 1]`
   },
   {
+    title: "When does Lasso drop a feature?",
+    text: "The line y = 3x + 1 fits these three rows exactly. Lasso penalizes the absolute slope. Here the centered input and target have a cross-product of 6, and the threshold is 3α. When α reaches 2, the slope becomes exactly zero.",
+    try: "Compare the predictions for x = 4 at both penalties. The intercept remains 1. Try the same data with ridge and compare how the slope changes.",
+    imports: "linear_model::Lasso",
+    rust: `let x = array![[-1.], [0.], [1.]];
+let y = array![-2., 1., 4.];
+for alpha in [0.4, 2.0] {
+    let fit = Lasso::new().with_alpha(alpha).fit(&x, &y)?;
+    println!("{:.1}", fit.coef[0]); // 2.4, then 0.0
+}`,
+    python: `from sklearn_rust import Lasso
+
+x, y = [[-1], [0], [1]], [-2, 1, 4]
+for alpha in [0.4, 2.0]:
+    fit = Lasso(alpha).fit(x, y)
+    print(round(fit.coef_[0], 1))  # 2.4, then 0.0`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",
