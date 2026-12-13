@@ -110,6 +110,17 @@ def test_local_outlier_factor_and_novelty_are_distinct(fraction):
     assert_array_equal(model.predict(query), ref.predict(query))
 
 
+@pytest.mark.parametrize("rank", [2, 3, 4])
+def test_nca_automatic_starting_metric(rank):
+    from sklearn.datasets import load_iris
+    x, y = load_iris(return_X_y=True)
+    # Stop before the first update to isolate LDA, PCA and identity initialization.
+    args = dict(n_components=rank, tol=1e9)
+    a = rust.NeighborhoodComponentsAnalysis(**args).fit(x, y).components_
+    b = neighbors.NeighborhoodComponentsAnalysis(**args).fit(x, y).components_
+    assert_allclose(a.T @ a, b.T @ b, atol=1e-10)
+
+
 def test_nca_first_step_and_leave_one_out_objective():
     rng = np.random.default_rng(908)
     x = rng.normal(size=(125, 4))

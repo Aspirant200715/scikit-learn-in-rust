@@ -238,10 +238,10 @@ class LocalOutlierFactor(_KQuery):
 
 
 class NeighborhoodComponentsAnalysis(_Transformer):
-    """Supervised linear embedding with identity, PCA, random or matrix initialization."""
+    """Supervised linear embedding. 'auto' chooses LDA, PCA or identity by rank."""
     _params = ("n_components", "init", "warm_start", "max_iter", "tol", "random_state")
 
-    def __init__(self, n_components=None, *, init="identity", warm_start=False,
+    def __init__(self, n_components=None, *, init="auto", warm_start=False,
                  max_iter=50, tol=1e-5, random_state=0):
         self.n_components = n_components
         self.init = init
@@ -254,22 +254,30 @@ class NeighborhoodComponentsAnalysis(_Transformer):
         x = _array(X)
         if x.ndim != 2 or not x.size:
             raise ValueError("Expected a nonempty feature matrix")
-        _, labels = _Classifier._labels(y)
+        classes, labels = _Classifier._labels(y)
         p = x.shape[1]
         k = p if self.n_components is None else _integer(self.n_components, "n_components", 1)
         if k > p:
             raise ValueError("n_components exceeds the number of features")
         init = self.components_ if self.warm_start and hasattr(self, "components_") else self.init
         if isinstance(init, str):
+            if init == "auto":
+                if k <= len(classes) - 1:
+                    init = "lda"
+                else:
+                    init = "pca" if k < min(x.shape) else "identity"
             if init == "identity":
                 init = np.eye(k, p)
+            elif init == "lda":
+                from .discriminant_analysis import LinearDiscriminantAnalysis
+                init = LinearDiscriminantAnalysis(n_components=k).fit(x, labels).scalings_.T[:k]
             elif init == "pca":
                 from .decomposition import PCA
                 init = PCA(k).fit(x).components_
             elif init == "random":
                 init = np.random.RandomState(self.random_state).standard_normal((k, p))
             else:
-                raise ValueError("Expected init='identity', 'pca', 'random' or a matrix")
+                raise ValueError("Expected init='auto', 'lda', 'identity', 'pca', 'random' or a matrix")
         else:
             init = _array(init)
             if init.ndim != 2 or init.shape[1] != p or (

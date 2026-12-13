@@ -122,9 +122,10 @@ Equal-distance neighbors are ordered by training row, which can affect scores
 when several neighbors tie for the last spot.
 
 For a supervised projection before k-NN, `NeighborhoodComponentsAnalysis` learns
-a linear distance metric with L-BFGS. It defaults to identity initialization
-and also accepts `"pca"`, `"random"` or an initial matrix. Pairwise work is
-quadratic, but training avoids allocating a square distance matrix.
+a linear distance metric with L-BFGS. In Python `init="auto"` starts with
+LDA when the target fits the available class directions; otherwise it
+chooses PCA or the identity. You can also supply a matrix or use `"random"`.
+Pairwise work is quadratic, but training avoids a square distance matrix.
 
 ## 📐 Covariance and sparse precision
 
