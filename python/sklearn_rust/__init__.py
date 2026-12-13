@@ -34,7 +34,7 @@ from .linear_model import (
     Lasso, LassoCV, LassoLars, LassoLarsCV, LassoLarsIC, LinearRegression, LogisticRegression,
     MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskLasso, MultiTaskLassoCV,
     OrthogonalMatchingPursuit, OrthogonalMatchingPursuitCV, PoissonRegressor, RANSACRegressor, Ridge,
-    TheilSenRegressor, TweedieRegressor,
+    RidgeCV, RidgeClassifier, RidgeClassifierCV, TheilSenRegressor, TweedieRegressor,
 )
 from .manifold import ClassicalMDS, Isomap, LocallyLinearEmbedding, MDS, SpectralEmbedding, TSNE
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
@@ -54,6 +54,7 @@ __all__ = [
     "ClassicalMDS", "Isomap", "LocallyLinearEmbedding", "MDS", "TSNE",
     "KNeighborsClassifier", "KNeighborsRegressor",
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
+    "RidgeCV", "RidgeClassifier", "RidgeClassifierCV",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
     "Binarizer", "Normalizer",
     "IterativeImputer", "KNNImputer", "MissingIndicator", "SimpleImputer", "VarianceThreshold",

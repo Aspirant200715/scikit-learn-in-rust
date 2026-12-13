@@ -128,35 +128,132 @@ class TheilSenRegressor(_Linear):
         return self._linear(model, x)
 
 
-class Ridge(LinearRegression):
-    """Positive-alpha streaming ridge. Batch alpha=0 uses least squares."""
-    _params = ("alpha",)
+class Ridge(_Linear):
+    """Weighted ridge; dense single-output batches also support partial_fit."""
+    _params = ("alpha", "fit_intercept")
 
-    def __init__(self, alpha=1.0):
-        super().__init__()
-        self.alpha = alpha
+    def __init__(self, alpha=1.0, *, fit_intercept=True):
+        self.alpha, self.fit_intercept = alpha, fit_intercept
 
-    def fit(self, X, y):
-        if self.alpha == 0:
-            super().fit(X, y)
-            self._stats = None
-            return self
-        x = _array(X)
-        stats = _native.NormalEquations(x, _array(y))
-        self._linear(stats.solve(self.alpha), x)
+    def fit(self, X, y, sample_weight=None):
+        targets, single = _responses(y)
+        if single and self.fit_intercept and self.alpha > 0 and sample_weight is None and not hasattr(X, "tocsr"):
+            x = _array(X)
+            if x.ndim == 2 and x.shape[1] <= max(256, x.shape[0]):
+                return self._start(x, targets[:, 0])
+        x = _features(X)
+        w = None if sample_weight is None else _array(sample_weight)
+        model = _native.ridge(x, targets, single, self.alpha, self.fit_intercept, w)
+        self._stats = None
+        return self._linear(model, x)
+
+    def _start(self, x, y):
+        stats = _native.NormalEquations(x, y)
+        model = stats.solve(self.alpha)
         self._stats = stats
-        return self
+        return self._linear(model, x)
 
     def partial_fit(self, X, y):
-        if not np.isfinite(self.alpha) or self.alpha <= 0:
-            raise ValueError("Streaming ridge requires positive finite alpha")
-        if not hasattr(self, "_model"):
-            return self.fit(X, y)
-        if self._stats is None:
-            raise ValueError("Refit with positive alpha before partial_fit")
+        if not np.isfinite(self.alpha) or self.alpha <= 0 or not self.fit_intercept:
+            raise ValueError("Streaming ridge requires positive finite alpha and an intercept")
+        y = _array(y)
+        if hasattr(X, "tocsr") or y.ndim != 1:
+            raise ValueError("Streaming ridge requires dense data and a target vector")
         x = _array(X)
-        self._stats.update(x, _array(y))
+        if not hasattr(self, "_model"):
+            return self._start(x, y)
+        if self._stats is None:
+            raise ValueError("Start a new estimator with partial_fit to retain streaming statistics")
+        self._stats.update(x, y)
         return self._linear(self._stats.solve(self.alpha), x)
+
+
+class _RidgeGrid:
+    def _grid(self):
+        cv = None if self.cv is None else _integer(self.cv, "cv", 2)
+        alphas = _array(self.alphas)
+        if alphas.ndim != 1:
+            raise ValueError("Expected a vector of penalties")
+        return alphas.tolist(), self.fit_intercept, cv, self.store_cv_results
+
+    def _results(self, results, single=False):
+        alpha, best, self.scores_, errors = results
+        self.alpha_ = alpha.item() if alpha.size == 1 else alpha
+        self.best_score_ = best.item() if best.size == 1 else best
+        if errors is None:
+            self.__dict__.pop("cv_results_", None)
+        else:
+            self.cv_results_ = errors[:, 0, :] if single else errors
+
+
+class RidgeCV(_RidgeGrid, _Linear):
+    """Select a penalty by exact leave-one-out error or contiguous fold R²."""
+    _params = ("alphas", "fit_intercept", "cv", "store_cv_results", "alpha_per_target")
+
+    def __init__(self, alphas=(.1, 1., 10.), *, fit_intercept=True, cv=None,
+                 store_cv_results=False, alpha_per_target=False):
+        self.alphas, self.fit_intercept, self.cv = alphas, fit_intercept, cv
+        self.store_cv_results, self.alpha_per_target = store_cv_results, alpha_per_target
+
+    def fit(self, X, y, sample_weight=None):
+        x = _features(X)
+        targets, single = _responses(y)
+        w = None if sample_weight is None else _array(sample_weight)
+        model, results = _native.ridge_cv(x, targets, single, self._grid(), self.alpha_per_target, w)
+        self._results(results, single)
+        return self._linear(model, x)
+
+
+class _RidgeLabels(_Classifier, _Estimator):
+    def fit(self, X, y, sample_weight=None):
+        x = _features(X)
+        classes, codes = self._labels(y)
+        w = None if sample_weight is None else _array(sample_weight)
+        if w is not None and w.shape != codes.shape:
+            raise ValueError("Expected one sample weight per row")
+        if isinstance(self.class_weight, dict):
+            factors = _array([self.class_weight.get(c, 1.) for c in classes])[codes]
+            w = factors if w is None else w * factors
+        elif self.class_weight not in (None, "balanced"):
+            raise ValueError("Expected None, 'balanced' or a class-weight dictionary")
+        model = self._train(x, codes, self.class_weight == "balanced", w)
+        self.classes_ = classes
+        self.coef_, self.intercept_ = model.weights(), model.intercept()
+        return self._store(model, x)
+
+    def decision_function(self, X):
+        scores = self._fitted().decision(_features(X))
+        return scores[:, 0] if scores.shape[1] == 1 else scores
+
+    def predict(self, X):
+        codes = self._fitted().predict(_features(X))
+        return self.classes_[codes]
+
+
+class RidgeClassifier(_RidgeLabels):
+    """Ridge on signed binary or one-vs-rest targets."""
+    _params = ("alpha", "fit_intercept", "class_weight")
+
+    def __init__(self, alpha=1., *, fit_intercept=True, class_weight=None):
+        self.alpha, self.fit_intercept, self.class_weight = alpha, fit_intercept, class_weight
+
+    def _train(self, x, codes, balanced, w):
+        return _native.Margins(x, codes, self.alpha, self.fit_intercept, balanced, w)
+
+
+class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
+    """Select by deleted squared margin error or stratified fold accuracy."""
+    _params = ("alphas", "fit_intercept", "cv", "class_weight", "store_cv_results")
+
+    def __init__(self, alphas=(.1, 1., 10.), *, fit_intercept=True, cv=None,
+                 class_weight=None, store_cv_results=False):
+        self.alphas, self.fit_intercept, self.cv = alphas, fit_intercept, cv
+        self.class_weight, self.store_cv_results = class_weight, store_cv_results
+
+    def _train(self, x, codes, balanced, w):
+        model, results = _native.Margins.select(x, codes, self._grid(), balanced, w)
+        self._results(results)
+        return model
 
 
 class _Bayesian(_Regressor, _Estimator):

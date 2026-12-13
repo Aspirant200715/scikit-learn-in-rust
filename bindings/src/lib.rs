@@ -32,6 +32,7 @@ mod naive_bayes;
 mod neighbors;
 mod random_projection;
 mod reachability;
+mod ridge;
 mod robust;
 mod selection;
 mod semi_supervised;
@@ -259,6 +260,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(selection::select_columns, m)?)?;
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
+    m.add_class::<ridge::Margins>()?;
+    m.add_function(wrap_pyfunction!(ridge::ridge, m)?)?;
+    m.add_function(wrap_pyfunction!(ridge::ridge_cv, m)?)?;
     m.add_class::<Linear>()?;
     m.add_class::<robust::Responses>()?;
     m.add_function(wrap_pyfunction!(robust::least_squares, m)?)?;

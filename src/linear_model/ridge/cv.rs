@@ -210,6 +210,12 @@ impl RidgeCV {
             }
             let train: Vec<_> = (0..n).filter(|&i| !held_out[i]).collect();
             let truth = data.y.select(Axis(0), &test);
+            let weights =
+                Vector::from_iter(test.iter().map(|&i| data.weights.map_or(1., |w| w[i])));
+            let mass = weights.sum();
+            if !mass.is_finite() || mass <= 0. {
+                return Err("each validation fold needs positive finite weight");
+            }
             let mut pred = Matrix::zeros(truth.dim());
             for (a, &alpha) in self.alphas.iter().enumerate() {
                 let fit = solve(&train, alpha)?;
@@ -224,11 +230,13 @@ impl RidgeCV {
                         .rows()
                         .into_iter()
                         .zip(pred.rows())
-                        .filter(|&(t, p)| winner(t) == winner(p))
-                        .count() as f64
-                        / test.len() as f64
+                        .zip(&weights)
+                        .filter_map(|((t, p), &w)| (winner(t) == winner(p)).then_some(w))
+                        .sum::<f64>()
+                        / mass
                 } else {
-                    RegressionStats::from_batch(&truth, &pred)?.score(RegressionMetric::R2)?
+                    RegressionStats::from_weighted(&truth, &pred, &weights)?
+                        .score(RegressionMetric::R2)?
                 };
                 scores[[a, 0]] += score / count as f64;
             }
