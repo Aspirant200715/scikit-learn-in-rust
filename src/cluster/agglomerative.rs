@@ -87,7 +87,15 @@ impl AgglomerativeClustering {
         } else {
             chain(&distances, self.linkage)?
         };
-        let tree = Dendrogram::from_edges(edges);
+        // The direct single-linkage path reports the existing component
+        // first. Other linkages sort each pair by node ID. This also fixes
+        // the numerical label order when cutting the binary heap.
+        let directed = self.linkage == Linkage::Single
+            && matches!(
+                self.metric,
+                DistanceMetric::Euclidean | DistanceMetric::Manhattan
+            );
+        let tree = Dendrogram::from_edges(edges, directed);
         let n_clusters = tree.count(self.cut);
         let labels = tree.cut(self.cut)?;
         Ok(AgglomerativeClusters {
@@ -217,7 +225,7 @@ fn root(parent: &mut [usize], mut i: usize) -> usize {
 }
 
 impl Dendrogram {
-    pub(super) fn from_edges(mut edges: Vec<Edge>) -> Self {
+    pub(super) fn from_edges(mut edges: Vec<Edge>, directed: bool) -> Self {
         // A chain can finish disjoint branches out of order. Stable sorting
         // preserves the dependency between equal-height child and parent.
         edges.sort_by(|a, b| a.2.total_cmp(&b.2));
@@ -228,8 +236,8 @@ impl Dendrogram {
         for (i, (a, b, d)) in edges.into_iter().enumerate() {
             let u = root(&mut parent, a);
             let v = root(&mut parent, b);
-            children[[i, 0]] = u.min(v);
-            children[[i, 1]] = u.max(v);
+            children[[i, 0]] = if directed { u } else { u.min(v) };
+            children[[i, 1]] = if directed { v } else { u.max(v) };
             parent[u] = n + i;
             parent[v] = n + i;
             distances[i] = d;

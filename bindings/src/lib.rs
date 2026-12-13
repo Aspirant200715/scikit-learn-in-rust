@@ -19,6 +19,7 @@ mod discriminant;
 mod features;
 mod forest;
 mod glm;
+mod hierarchy;
 mod kernels;
 mod logistic;
 mod metrics;
@@ -258,6 +259,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<naive_bayes::Discrete>()?;
     m.add_class::<naive_bayes::Categories>()?;
     m.add_class::<centroid::Centroids>()?;
+    m.add_class::<hierarchy::Hierarchy>()?;
+    m.add_class::<hierarchy::SummaryTree>()?;
     m.add_class::<modes::Modes>()?;
     m.add_class::<modes::Exemplars>()?;
     m.add_function(wrap_pyfunction!(modes::estimate_bandwidth, m)?)?;

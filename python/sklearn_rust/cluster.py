@@ -5,6 +5,17 @@ from . import _native
 from ._base import _array, _Estimator, _features, _integer, _seed, _unpack
 
 
+def _names(model, input_features, size):
+    if input_features is not None and len(input_features) != model.n_features_in_:
+        raise ValueError("Expected one name per feature")
+    prefix = type(model).__name__.lower()
+    return np.asarray([f"{prefix}{i}" for i in range(size)], dtype=object)
+
+
+def _clusters(k):
+    return None if k is None else _integer(k, "n_clusters", 1)
+
+
 class _Centroids(_Estimator):
     _params = ("n_clusters", "init", "max_iter", "random_state", "n_init", "tol")
 
@@ -57,10 +68,7 @@ class _Centroids(_Estimator):
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
-        if input_features is not None and len(input_features) != self.n_features_in_:
-            raise ValueError("Expected one name per feature")
-        prefix = type(self).__name__.lower()
-        return np.asarray([f"{prefix}{i}" for i in range(len(self.cluster_centers_))], dtype=object)
+        return _names(self, input_features, len(self.cluster_centers_))
 
 
 class KMeans(_Centroids):
@@ -219,3 +227,111 @@ class AffinityPropagation(_Estimator):
 
     def predict(self, X):
         return self._fitted().predict(_features(X))
+
+
+class _Hierarchy(_Estimator):
+    _params = ("n_clusters", "metric", "linkage", "distance_threshold", "compute_distances")
+    _columns = False
+
+    def __init__(self, n_clusters=2, *, metric="euclidean", linkage="ward",
+                 distance_threshold=None, compute_distances=False):
+        self.n_clusters, self.metric, self.linkage = n_clusters, metric, linkage
+        self.distance_threshold, self.compute_distances = distance_threshold, compute_distances
+
+    def fit(self, X, y=None):
+        x = _features(X)
+        model = _native.Hierarchy(x, self._columns, self.linkage, self.metric,
+                                  _clusters(self.n_clusters), self.distance_threshold)
+        attrs = model.attributes(self.compute_distances or self.distance_threshold is not None)
+        self.__dict__.pop("distances_", None)
+        for attr in ("labels_", "children_"):
+            attrs[attr] = attrs[attr].view(np.intp)
+        self.__dict__.update(attrs)
+        return self._store(model, x)
+
+    def cut(self, n_clusters=None, *, distance_threshold=None):
+        """Get another partition from this dendrogram without refitting."""
+        return self._fitted().cut(_clusters(n_clusters), distance_threshold).view(np.intp)
+
+
+class AgglomerativeClustering(_Hierarchy):
+    """Build a full dendrogram with Ward, complete, average or single linkage."""
+
+    def fit_predict(self, X, y=None):
+        return self.fit(X).labels_
+
+
+class FeatureAgglomeration(_Hierarchy):
+    """Group columns by linkage and average each group on new samples."""
+    _columns = True
+
+    def fit_transform(self, X, y=None):
+        return self.fit(X).transform(X)
+
+    def transform(self, X):
+        return self._fitted().transform(_features(X))
+
+    def inverse_transform(self, X):
+        x = _array(X)
+        if x.ndim == 1:
+            return self._fitted().inverse_transform(x[None, :])[0]
+        return self._fitted().inverse_transform(x)
+
+    def get_feature_names_out(self, input_features=None):
+        self._fitted()
+        return _names(self, input_features, self.n_clusters_)
+
+
+class Birch(_Estimator):
+    """Grow a tree of subclusters and optionally group its centers with Ward."""
+    _params = ("threshold", "branching_factor", "n_clusters", "compute_labels")
+
+    def __init__(self, *, threshold=.5, branching_factor=50, n_clusters=3, compute_labels=True):
+        self.threshold, self.branching_factor = threshold, branching_factor
+        self.n_clusters, self.compute_labels = n_clusters, compute_labels
+
+    def _train(self, X, online):
+        k = _clusters(self.n_clusters)
+        x = None if X is None else _features(X)
+        if online and hasattr(self, "_model"):
+            model = self._model
+            if (self.threshold, self.branching_factor) != self._tree_settings:
+                raise ValueError("Changing threshold or branching_factor requires a fresh fit")
+            model.update(x, k, self.compute_labels)
+        else:
+            if x is None:
+                raise ValueError("An initial batch is required")
+            limit = _integer(self.branching_factor, "branching_factor", 2)
+            model = _native.SummaryTree(x, self.threshold, limit, k, self.compute_labels)
+            self._tree_settings = (self.threshold, limit)
+        attrs = model.attributes()
+        self.__dict__.pop("labels_", None)
+        for attr in ("labels_", "subcluster_labels_", "subcluster_sizes_"):
+            if attr in attrs:
+                attrs[attr] = attrs[attr].view(np.intp)
+        self.__dict__.update(attrs)
+        return self if x is None else self._store(model, x)
+
+    def fit(self, X, y=None):
+        return self._train(X, False)
+
+    def partial_fit(self, X=None, y=None):
+        """With no batch, perform only the final clustering of the summaries."""
+        return self._train(X, True)
+
+    def predict(self, X):
+        return self._fitted().predict(_features(X)).view(np.intp)
+
+    def transform(self, X):
+        return self._fitted().transform(_features(X))
+
+    def fit_predict(self, X, y=None):
+        self.fit(X)
+        return self.labels_ if self.compute_labels else self.predict(X)
+
+    def fit_transform(self, X, y=None):
+        return self.fit(X).transform(X)
+
+    def get_feature_names_out(self, input_features=None):
+        self._fitted()
+        return _names(self, input_features, len(self.subcluster_centers_))
