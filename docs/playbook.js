@@ -464,6 +464,34 @@ print(fit.transduction_)
 print(round(fit.predict_proba([[.61,.42]])[0,1], 3))  # 0.266`
   },
   {
+    title: "Which words survive a multiple-testing correction?",
+    text: "Each column counts a word in six training documents. Compare the totals in the two classes with a χ² test. At α = 0.05, Bonferroni tests each word against 0.05/3 to control the chance of any false discovery. Benjamini–Hochberg targets the expected fraction of false discoveries among selected words. Learn the mask before looking at the new document.",
+    try: "The second word has p ≈ 0.0253. It misses 0.05/3 but passes the second rank’s 2 × 0.05/3. Change α to 0.03 and predict how many columns each rule will keep. In cross-validation, fit the selector again inside each training fold.",
+    imports: "feature_selection::{chi2, SelectFdr, SelectFwe}",
+    rust: `let x = array![[1.,1.,4.], [2.,2.,5.], [1.,2.,3.],
+               [11.,5.,3.], [12.,4.,4.], [13.,6.,5.]];
+let y = array![0,0,0,1,1,1];
+let test = array![[7.,3.,6.]];
+let alpha = 0.05;
+let strict = SelectFwe(alpha).fit(&x, &y, chi2)?;
+let fdr = SelectFdr(alpha).fit(&x, &y, chi2)?;
+println!("p-values: {}", fdr.pvalues);
+println!("{}", strict.transform(&test)?); // [[7]]
+println!("{}", fdr.transform(&test)?);    // [[7, 3]]`,
+    python: `from sklearn_rust.feature_selection import chi2, SelectFdr, SelectFwe
+
+x = [[1,1,4], [2,2,5], [1,2,3],
+     [11,5,3], [12,4,4], [13,6,5]]
+y = [0,0,0,1,1,1]
+test = [[7,3,6]]
+alpha = .05
+strict = SelectFwe(chi2, alpha=alpha).fit(x, y)
+fdr = SelectFdr(chi2, alpha=alpha).fit(x, y)
+print("p-values:", fdr.pvalues_)
+print(strict.transform(test))  # [[7.]]
+print(fdr.transform(test))     # [[7. 3.]]`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",

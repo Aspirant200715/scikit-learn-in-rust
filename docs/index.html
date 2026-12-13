@@ -113,6 +113,18 @@
       <pre>uv pip install git+https://github.com/dmoliveira/scikit-learn-in-rust.git</pre>
       <p>The optional full Rust catalog requires system OpenBLAS and <code>--features full</code> when adding the dependency. <a href="https://github.com/dmoliveira/scikit-learn-in-rust#-quick-start">Build instructions ↗</a></p>
     </details>
+    <details class="setup" id="csv">
+      <summary>Predict trip times from CSV <span>Rust CLI</span></summary>
+      <p>From a <a href="https://github.com/dmoliveira/scikit-learn-in-rust">checkout of the project</a>, fit ridge regression on four trips, then score three different trips. The CSV headers identify distance and stop count even when their order changes.</p>
+      <pre>cargo ml fit ridge cli/examples/trips.csv target/trips.json --target minutes
+cargo ml score target/trips.json cli/examples/held-out.csv
+cargo ml predict target/trips.json cli/examples/held-out.csv</pre>
+      <p>Predictions are 8, 12 and 4 minutes. Compare them with the observed 8, 13 and 3. How does making two errors of one minute give a mean absolute error of 0.67 minutes?</p>
+      <pre>cargo ml update target/trips.json cli/examples/more-trips.csv
+cargo ml inspect target/trips.json
+cargo ml score target/trips.json cli/examples/held-out.csv</pre>
+      <p>Look for six training rows in the saved model. Compare the new error on the same three test trips. Only the two additional training rows went into the update.</p>
+    </details>
     <div class="lesson-layout">
       <div class="lessons" role="group" aria-label="Lessons">
         <button aria-pressed="true"><small>01</small>Scale without leakage</button>
@@ -137,7 +149,8 @@
         <button aria-pressed="false" data-model="kernel-ridge"><small>20</small>Fit a curved surface</button>
         <button aria-pressed="false" data-model="kernel-pca"><small>21</small>Separate two rings</button>
         <button aria-pressed="false" data-model="label-spreading"><small>22</small>Spread two labels</button>
-        <button aria-pressed="false"><small>23</small>Choose a projection</button>
+        <button aria-pressed="false"><small>23</small>Test many features</button>
+        <button aria-pressed="false"><small>24</small>Choose a projection</button>
       </div>
       <article id="lesson">
         <h3 id="question">Why split before scaling?</h3>
