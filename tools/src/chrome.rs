@@ -32,6 +32,7 @@ pub struct Browser {
     session: Option<Value>,
     seq: u64,
     download: Option<String>,
+    loaded: Option<String>,
 }
 
 fn executable() -> PathBuf {
@@ -111,6 +112,7 @@ impl Browser {
             session: None,
             seq: 0,
             download: None,
+            loaded: None,
         };
         browser.call(
             "Browser.setDownloadBehavior",
@@ -125,6 +127,7 @@ impl Browser {
         browser.session = Some(session["sessionId"].clone());
         browser.call("Page.bringToFront", json!({}))?;
         browser.call("Page.enable", json!({}))?;
+        browser.call("Page.setLifecycleEventsEnabled", json!({"enabled":true}))?;
         browser.call("Runtime.enable", json!({}))?;
         browser.call(
             "Emulation.setEmulatedMedia",
@@ -143,6 +146,11 @@ impl Browser {
             match v["method"].as_str() {
                 Some("Runtime.exceptionThrown") => {
                     bail!("browser exception: {}", v["params"]["exceptionDetails"])
+                }
+                // A fast loopback page can finish while call() is still
+                // waiting for Page.navigate's reply. Remember that event.
+                Some("Page.lifecycleEvent") if v["params"]["name"] == "load" => {
+                    self.loaded = v["params"]["loaderId"].as_str().map(str::to_owned);
                 }
                 Some("Browser.downloadProgress") if v["params"]["state"] == "completed" => {
                     self.download = v["params"]["guid"].as_str().map(str::to_owned);
@@ -190,12 +198,14 @@ impl Browser {
             status["errorText"].is_null(),
             "failed to load {url}: {status}"
         );
-        let deadline = Instant::now() + TIMEOUT;
-        while self
-            .receive(deadline)
-            .with_context(|| format!("loading {url}"))?["method"]
-            != "Page.loadEventFired"
-        {}
+        // Fragment-only navigations reuse the document and have no loader.
+        if let Some(loader) = status["loaderId"].as_str() {
+            let deadline = Instant::now() + TIMEOUT;
+            while self.loaded.as_deref() != Some(loader) {
+                self.receive(deadline)
+                    .with_context(|| format!("loading {url}"))?;
+            }
+        }
         self.eval("await document.fonts.ready; await frame()")?;
         Ok(())
     }
