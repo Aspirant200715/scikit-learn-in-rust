@@ -8,6 +8,7 @@ __all__ = [
     "GaussianNB", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
+    "Binarizer", "Normalizer",
 ]
 
 
@@ -42,6 +43,44 @@ class _Estimator:
 class _Transformer(_Estimator):
     def fit_transform(self, X, y=None):
         return self.fit(X, y).transform(X)
+
+
+class _Stateless(_Transformer):
+    def fit(self, X, y=None):
+        x = _array(X)
+        if x.ndim != 2 or not x.size or not np.isfinite(x).all():
+            raise ValueError("Expected a nonempty finite feature matrix")
+        return self._store(True, x)
+
+    def transform(self, X):
+        x = _array(X)
+        if x.ndim != 2 or x.shape[1] != getattr(self, "n_features_in_", x.shape[1]):
+            raise ValueError("Expected a matrix with matching feature count")
+        return _native.row_transform(x, *self._settings())
+
+
+class Binarizer(_Stateless):
+    """Return one for values strictly greater than the threshold."""
+    _params = ("threshold",)
+
+    def __init__(self, *, threshold=0.0):
+        self.threshold = threshold
+
+    def _settings(self):
+        return "binary", self.threshold
+
+
+class Normalizer(_Stateless):
+    """Normalize each row independently; leave zero rows unchanged."""
+    _params = ("norm",)
+
+    def __init__(self, norm="l2"):
+        self.norm = norm
+
+    def _settings(self):
+        if self.norm not in ("l1", "l2", "max"):
+            raise ValueError("norm must be 'l1', 'l2' or 'max'")
+        return self.norm, 0.0
 
 
 class StandardScaler(_Transformer):

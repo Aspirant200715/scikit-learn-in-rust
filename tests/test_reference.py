@@ -112,6 +112,17 @@ def test_nearest_centroid(data):
         model.fit(x, np.zeros(len(x)))
 
 
+@pytest.mark.parametrize("norm", ["l1", "l2", "max"])
+def test_row_transforms(norm):
+    x = np.array([[0, 0, 0], [-2, 0, 3], [1, 1, 2]], dtype=float)
+    assert_allclose(rust.Normalizer(norm).fit_transform(x),
+                    preprocessing.Normalizer(norm).fit_transform(x))
+    assert_array_equal(rust.Binarizer(threshold=1).transform(x),
+                       preprocessing.Binarizer(threshold=1).transform(x))
+    with pytest.raises(ValueError):
+        rust.Normalizer(norm).fit(x).transform([[1]])
+
+
 @pytest.mark.parametrize("weights", ["uniform", "distance"])
 def test_neighbors_match_brute_search(data, weights):
     x, y, query = data

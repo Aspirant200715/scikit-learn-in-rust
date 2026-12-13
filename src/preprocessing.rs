@@ -9,10 +9,68 @@ pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustScaler};
 pub use ferrolearn_preprocess as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{
-    Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder,
-    MultiLabelBinarizer, Normalizer, OneHotEncoder, OrdinalEncoder, PolynomialFeatures,
-    PowerTransformer, QuantileTransformer, SplineTransformer, TargetEncoder,
+    FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
+    OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
+    SplineTransformer, TargetEncoder,
 };
+
+#[derive(Clone, Copy)]
+pub enum Norm {
+    L1,
+    L2,
+    Max,
+}
+
+/// Unit-length rows. The all-zero vector is left unchanged.
+pub struct Normalizer(pub Norm);
+impl Normalizer {
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        let mut out = x.clone();
+        self.transform_inplace(&mut out)?;
+        Ok(out)
+    }
+
+    pub fn transform_inplace(&self, x: &mut Matrix) -> Result<()> {
+        check(x, x.ncols())?;
+        x.axis_iter_mut(Axis(0))
+            .into_par_iter()
+            .with_min_len(256)
+            .for_each(|mut row| {
+                let largest = row.iter().fold(0.0_f64, |a, v| a.max(v.abs()));
+                if largest == 0. {
+                    return;
+                }
+                // Normalize in two stages so squaring extreme magnitudes stays finite.
+                row /= largest;
+                let norm = match self.0 {
+                    Norm::L1 => row.iter().map(|v| v.abs()).sum(),
+                    Norm::L2 => row.dot(&row).sqrt(),
+                    Norm::Max => return,
+                };
+                row /= norm;
+            });
+        Ok(())
+    }
+}
+
+/// A value exactly at the threshold maps to zero.
+pub struct Binarizer(pub f64);
+impl Binarizer {
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        let mut out = x.clone();
+        self.transform_inplace(&mut out)?;
+        Ok(out)
+    }
+
+    pub fn transform_inplace(&self, x: &mut Matrix) -> Result<()> {
+        check(x, x.ncols())?;
+        if !self.0.is_finite() {
+            return Err("threshold must be finite");
+        }
+        x.mapv_inplace(|v| f64::from(v > self.0));
+        Ok(())
+    }
+}
 
 /// Linear interpolation between neighboring order statistics.
 pub(crate) fn quantile(sorted: &[f64], q: f64) -> f64 {

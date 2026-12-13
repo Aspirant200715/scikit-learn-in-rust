@@ -1,6 +1,23 @@
 use sklearn_rust::{preprocessing::*, *};
 
 #[test]
+fn normalize_extremes_without_overflow() -> Result<()> {
+    let v = array![[3e300, 4e300], [3e-300, 4e-300], [0., 0.]];
+    let normalized = Normalizer(Norm::L2).transform(&v)?;
+    assert!(
+        (normalized - array![[0.6, 0.8], [0.6, 0.8], [0., 0.]])
+            .mapv(f64::abs)
+            .sum()
+            < 1e-12
+    );
+    assert_eq!(
+        Binarizer(1.).transform(&array![[-1., 1., 2.]])?,
+        array![[0., 0., 1.]]
+    );
+    Ok(())
+}
+
+#[test]
 fn extrema_merge_and_round_trip_outside_training_range() -> Result<()> {
     let x = array![[-1., 0.], [1., 0.]];
     let mut range = MinMaxScaler::fit(&x)?;

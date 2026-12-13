@@ -1,7 +1,28 @@
 use super::{X, invalid};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
-use sklearn_rust::preprocessing::{MaxAbsScaler, MinMaxScaler, RobustScaler};
+use sklearn_rust::preprocessing::{
+    Binarizer, MaxAbsScaler, MinMaxScaler, Norm, Normalizer, RobustScaler,
+};
+
+#[pyfunction]
+pub fn row_transform<'py>(
+    py: Python<'py>,
+    x: X<'_>,
+    mode: &str,
+    threshold: f64,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let mut x = x.as_array().to_owned();
+    py.detach(|| match mode {
+        "binary" => Binarizer(threshold).transform_inplace(&mut x),
+        "l1" => Normalizer(Norm::L1).transform_inplace(&mut x),
+        "l2" => Normalizer(Norm::L2).transform_inplace(&mut x),
+        "max" => Normalizer(Norm::Max).transform_inplace(&mut x),
+        _ => Err("invalid norm"),
+    })
+    .map_err(invalid)?;
+    Ok(x.into_pyarray(py))
+}
 
 #[pyclass]
 pub struct Scaler(Kind);
