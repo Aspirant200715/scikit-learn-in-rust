@@ -259,6 +259,29 @@ struct Direction {
 }
 
 impl LarsOptions {
+    // Sparse coding needs only the final active entries, not a full
+    // regularization path for each row.
+    pub(crate) fn coefficients(
+        self,
+        x: &Matrix,
+        y: &Vector,
+        lasso: bool,
+        alpha: f64,
+    ) -> Result<Vector> {
+        let data = Design::new(x.into(), y, self.fit_intercept, 0..0)?;
+        let mut last = Vec::new();
+        self.walk(&data, lasso, alpha, |_, ids, weights, _| {
+            last.clear();
+            last.extend(ids.iter().copied().zip(weights.iter().copied()));
+            Ok(())
+        })?;
+        let mut out = Vector::zeros(x.ncols());
+        for (i, w) in last {
+            out[i] = w;
+        }
+        Ok(out)
+    }
+
     /// Trace a LAR (`lasso = false`) or Lasso path down to `alpha`.
     pub fn path(self, x: Features<'_>, y: &Vector, lasso: bool, alpha: f64) -> Result<LarsPath> {
         let data = Design::new(x, y, self.fit_intercept, 0..0)?;

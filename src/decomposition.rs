@@ -1,13 +1,16 @@
 //! Principal components, sparse codes and online dictionary updates.
 use crate::{Axis, Matrix, Result, Vector, check};
-use ndarray::ArrayView1;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
+mod coding;
+mod dictionary;
 mod kernel;
 mod latent;
 mod nonnegative;
 mod projection;
 mod topics;
+pub use coding::{CodingAlgorithm, SparseCoding};
+pub use dictionary::{DictionaryLearning, DictionaryMethod, LearnedDictionary};
 pub use kernel::{KernelPCA, KernelProjection};
 pub use latent::{
     FactorAnalysis, FactorModel, FactorRotation, FactorSolver, FastICA, IcaAlgorithm, IcaContrast,
@@ -29,41 +32,17 @@ pub struct SparseCoder {
 }
 
 impl SparseCoder {
-    // Minimize 1/2 ||x - zD||² + alpha ||z||₁. Maintain the residual in place.
-    fn encode(&self, row: ArrayView1<f64>) -> Vector {
-        let mut residual = row.to_owned();
-        let mut z = Vector::zeros(self.dictionary.nrows());
-        for _ in 0..100 {
-            let mut delta = 0.0_f64;
-            for (j, atom) in self.dictionary.rows().into_iter().enumerate() {
-                let norm = atom.dot(&atom);
-                if norm == 0. {
-                    continue;
-                }
-                let raw = atom.dot(&residual) + z[j] * norm;
-                let next = raw.signum() * (raw.abs() - self.alpha).max(0.) / norm;
-                residual.scaled_add(z[j] - next, &atom);
-                delta = delta.max((z[j] - next).abs());
-                z[j] = next;
-            }
-            if delta < 1e-8 {
-                break;
-            }
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        SparseCoding {
+            algorithm: CodingAlgorithm::LassoCd,
+            alpha: Some(self.alpha),
+            ..Default::default()
         }
-        z
+        .transform(x, &self.dictionary)
     }
 
-    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.dictionary.ncols())?;
-        check(&self.dictionary, x.ncols())?;
-        if !self.alpha.is_finite() || self.alpha < 0. {
-            return Err("invalid sparsity penalty");
-        }
-        let mut codes = Matrix::zeros((x.nrows(), self.dictionary.nrows()));
-        for (mut z, row) in codes.rows_mut().into_iter().zip(x.rows()) {
-            z.assign(&self.encode(row));
-        }
-        Ok(codes)
+    pub fn inverse_transform(&self, codes: &Matrix) -> Result<Matrix> {
+        SparseCoding::default().inverse_transform(codes, &self.dictionary)
     }
 }
 

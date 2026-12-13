@@ -42,6 +42,20 @@ theorem zero_below_threshold (a b t x : Int)
   · simpa using hi
   · simp [magnitude]
 
+-- Dictionary learning: for a unit-ball atom w, a ≥ 0 is its code
+-- energy and b its partial correlation. Projection gives b=(a+t)w
+-- with t≥0 only on the boundary. Compare any feasible replacement v.
+-- ww and vv are squared lengths, vw the inner product, bw and bv
+-- the two pairings with b. Clear common positive denominators.
+theorem dictionary_atom (a t ww vv vw bw bv : Int)
+    (energy : 0 ≤ a) (multiplier : 0 ≤ t) (distance : 0 ≤ vv - 2*vw + ww)
+    (feasible : vv ≤ 1) (boundary : t*(1-ww) = 0)
+    (at_w : bw = (a+t)*ww) (at_v : bv = (a+t)*vw) :
+    a*ww - 2*bw ≤ a*vv - 2*bv := by
+  have := Int.mul_nonneg (show 0 ≤ a+t by omega) distance
+  have := Int.mul_nonneg multiplier (show 0 ≤ 1-vv by omega)
+  grind
+
 -- One NMF coordinate with curvature a and partial correlation b net
 -- of the L1 penalty. Its projected derivative is zero iff the gradient
 -- is nonnegative and complementary to the current nonnegative weight.

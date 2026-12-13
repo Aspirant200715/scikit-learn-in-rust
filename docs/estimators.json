@@ -28,7 +28,7 @@
   {"module": "cross_decomposition", "name": "PLSCanonical", "source": "core", "python": true},
   {"module": "cross_decomposition", "name": "PLSRegression", "source": "core", "python": true},
   {"module": "cross_decomposition", "name": "PLSSVD", "source": "core", "python": true},
-  {"module": "decomposition", "name": "DictionaryLearning", "source": "ferrolearn"},
+  {"module": "decomposition", "name": "DictionaryLearning", "source": "core"},
   {"module": "decomposition", "name": "FactorAnalysis", "source": "core", "python": true},
   {"module": "decomposition", "name": "FastICA", "source": "core", "python": true},
   {"module": "decomposition", "name": "IncrementalPCA", "source": "core", "python": true},

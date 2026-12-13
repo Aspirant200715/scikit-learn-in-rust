@@ -736,6 +736,7 @@ topic-by-term arrays and the random stream between calls.
 | `FactorAnalysis` | Estimate common factors and a separate noise variance for each feature | Compare latent dimensions by held-out log likelihood |
 | `NMF` | Alternate nonnegative updates of sample weights and dictionary rows | Explain counts as sums of parts |
 | `MiniBatchNMF` | Discount earlier dictionary updates as new batches arrive | Learn topics from a stream of document counts |
+| `DictionaryLearning` | Alternate L1 coding with unit-ball atom updates | Explain each observation with a few reusable patterns |
 | `GaussianRandomProjection` | Seeded Gaussian axes with variance `1/k` | Reuse a fixed map across batches without a decomposition |
 | `SparseRandomProjection` | Signed weights with default density `1/√p` | Wide CSR inputs where a dense map would be expensive |
 
@@ -772,6 +773,13 @@ For KL loss, `NMF.transform` charges the L1 penalty once per weight.
 This differs from scikit-learn 1.10, which adds it to a cached sum again
 on each iteration. The [reference checks](tests/test_nmf.py) compare the
 one-component result with its exact solution.
+
+`DictionaryLearning::new(8).fit_transform(&x)` returns a dictionary and
+the training codes used to update it. For new rows `transform` defaults
+to orthogonal matching pursuit. `SparseCoding` also offers least-angle
+regression, two Lasso solvers and soft thresholding. Enable `split_sign`
+to keep positive and negative activations in separate columns.
+[Coding and reconstruction checks →](tests/dictionary.rs)
 
 `SpectralEmbedding` places nearby rows together using the low-frequency
 modes of a graph Laplacian. It embeds the training set as a whole. Use
@@ -958,8 +966,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 156 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 51 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 157 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 50 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
