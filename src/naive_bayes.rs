@@ -3,11 +3,27 @@ use crate::{Axis, Labels, Matrix, Result, argmax, check, classes, preprocessing:
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
+mod categorical;
 mod discrete;
+pub use categorical::{CategoricalModel, CategoricalNB};
 pub use discrete::{BernoulliNB, ComplementNB, DiscreteModel, MultinomialNB};
 
 #[cfg(feature = "full")]
-pub use ferrolearn_bayes::{self as backend, CategoricalNB};
+pub use ferrolearn_bayes as backend;
+
+fn normalize_log(mut scores: ndarray::ArrayViewMut1<f64>) -> Result<()> {
+    let best = scores[argmax(scores.view())];
+    if !best.is_finite() {
+        return Err("score overflow; rescale counts");
+    }
+    scores -= best;
+    let z = scores.iter().map(|v| v.exp()).sum::<f64>().ln();
+    if !z.is_finite() {
+        return Err("invalid class scores");
+    }
+    scores -= z;
+    Ok(())
+}
 
 #[derive(Clone)]
 pub struct GaussianNB {

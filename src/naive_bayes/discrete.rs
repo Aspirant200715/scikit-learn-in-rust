@@ -277,17 +277,7 @@ impl DiscreteModel {
                         }
                     }
                 });
-                let best = row[argmax(row.view())];
-                if !best.is_finite() {
-                    return Err("score overflow; rescale counts");
-                }
-                row -= best;
-                let z = row.iter().map(|v| v.exp()).sum::<f64>().ln();
-                if !z.is_finite() {
-                    return Err("invalid class scores");
-                }
-                row -= z;
-                Ok(())
+                super::normalize_log(row)
             })?;
         Ok(out)
     }

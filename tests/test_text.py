@@ -114,3 +114,23 @@ def test_log_probabilities_survive_probability_underflow():
     logp = model.predict_log_proba(query)
     assert np.isfinite(logp).all() and logp[0, 0] < -1e6
     assert_array_equal(model.predict_proba(query), [[0., 1.]])
+
+
+@pytest.mark.parametrize("prior", [False, True])
+def test_categorical_minimum_sizes_and_new_categories(prior):
+    x = np.array([[0, 0], [0, 3], [2, 2], [1, 2], [1, 2]])
+    y = np.array(["sun", "sun", "rain", "rain", "snow"])
+    query = [[4, 2], [3, 0], [0, 0], [2, 3]]
+    params = dict(alpha=0.7, fit_prior=prior, min_categories=[5, 2])
+    ref = naive_bayes.CategoricalNB(**params).fit(x, y)
+    model = rust.CategoricalNB(**params).partial_fit(x[:1], y[:1], classes=np.unique(y))
+    model.partial_fit(x[1:], y[1:])
+    assert_array_equal(model.n_categories_, ref.n_categories_)
+    assert_allclose(model.predict_log_proba(query), ref.predict_log_proba(query))
+    assert_array_equal(model.predict(query), ref.predict(query))
+    with pytest.raises(ValueError):
+        model.predict([[5, 0]])
+    for invalid in [[[-1, 0]], [[0.5, 1]], [[0, np.nan]]]:
+        with pytest.raises(ValueError):
+            model.partial_fit(invalid, ["sun"])
+    assert_allclose(model.predict_proba(query), ref.predict_proba(query))

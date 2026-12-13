@@ -5,7 +5,7 @@ import numpy as np
 from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
-from .naive_bayes import BernoulliNB, ComplementNB, MultinomialNB
+from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 
 __all__ = [
     "GaussianNB", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
@@ -15,7 +15,7 @@ __all__ = [
     "SimpleImputer", "VarianceThreshold",
     "DummyClassifier", "DummyRegressor",
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
-    "BernoulliNB", "ComplementNB", "MultinomialNB",
+    "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",
 ]
 
 

@@ -2,14 +2,14 @@
 import numpy as np
 
 from . import _native
-from ._base import _Classifier, _Estimator, _features
+from ._base import _array, _Classifier, _Estimator, _features
 
 
-class _DiscreteNB(_Classifier, _Estimator):
+class _IncrementalNB(_Classifier, _Estimator):
     def _start(self, X, labels, codes):
-        x = _features(X)
+        x = self._input(X)
         settings = self._settings()
-        model = _native.Discrete(x, codes, len(labels), settings)
+        model = self._factory(x, codes, len(labels), settings)
         self.classes_, self._trained = labels, settings
         return self._store(model, x)
 
@@ -33,7 +33,7 @@ class _DiscreteNB(_Classifier, _Estimator):
         codes = np.searchsorted(labels, y).astype(np.uintp, copy=False)
         if not hasattr(self, "_model"):
             return self._start(X, labels, codes)
-        self._model.update(_features(X), codes)
+        self._model.update(self._input(X), codes)
         return self
 
     @property
@@ -44,6 +44,46 @@ class _DiscreteNB(_Classifier, _Estimator):
     def class_log_prior_(self):
         return np.asarray(self._fitted().class_log_prior())
 
+    def predict_log_proba(self, X):
+        return self._fitted().probabilities(self._input(X), True)
+
+    def predict_proba(self, X):
+        return self._fitted().probabilities(self._input(X), False)
+
+    def predict(self, X):
+        codes = self.predict_log_proba(X).argmax(axis=1)
+        return self.classes_[codes]
+
+
+class CategoricalNB(_IncrementalNB):
+    """Dense nonnegative integer category codes, one code per feature."""
+    _input = staticmethod(_array)
+    _factory = _native.Categories
+    _params = ("alpha", "fit_prior", "min_categories")
+
+    def __init__(self, *, alpha=1.0, fit_prior=True, min_categories=None):
+        self.alpha = alpha
+        self.fit_prior = fit_prior
+        self.min_categories = min_categories
+
+    def _settings(self):
+        sizes = ()
+        if self.min_categories is not None:
+            n = np.atleast_1d(self.min_categories)
+            if n.ndim != 1 or n.dtype.kind not in "iu" or not n.size or np.any(n < 0):
+                raise ValueError("Expected nonnegative integer category counts")
+            sizes = tuple(n.tolist())
+        return self.alpha, self.fit_prior, sizes
+
+    @property
+    def n_categories_(self):
+        return np.asarray(self._fitted().n_categories(), dtype=np.intp)
+
+
+class _DiscreteNB(_IncrementalNB):
+    _input = staticmethod(_features)
+    _factory = _native.Discrete
+
     @property
     def feature_count_(self):
         return self._fitted().feature_count()
@@ -51,16 +91,6 @@ class _DiscreteNB(_Classifier, _Estimator):
     @property
     def feature_log_prob_(self):
         return self._fitted().feature_log_prob()
-
-    def predict_log_proba(self, X):
-        return self._fitted().probabilities(_features(X), True)
-
-    def predict_proba(self, X):
-        return self._fitted().probabilities(_features(X), False)
-
-    def predict(self, X):
-        codes = self.predict_log_proba(X).argmax(axis=1)
-        return self.classes_[codes]
 
 
 class BernoulliNB(_DiscreteNB):

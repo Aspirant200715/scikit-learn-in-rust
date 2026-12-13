@@ -210,6 +210,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Linear>()?;
     m.add_class::<Bayes>()?;
     m.add_class::<naive_bayes::Discrete>()?;
+    m.add_class::<naive_bayes::Categories>()?;
     m.add_class::<Centroids>()?;
     m.add_class::<neighbors::NeighborVotes>()?;
     m.add_class::<neighbors::ClassMeans>()?;

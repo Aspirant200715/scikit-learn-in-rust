@@ -1,6 +1,23 @@
 use sklearn_rust::{csr::Features, naive_bayes::*, *};
 
 #[test]
+fn categorical_gaps_are_smoothed_without_a_dense_code_table() -> Result<()> {
+    let mut model = CategoricalNB::default().fit(&array![[0.], [1e9]], &array![2, 99])?;
+    assert_eq!(model.n_categories(), &[1_000_000_001]);
+    assert_eq!(model.predict_proba(&array![[5.]])?, array![[0.5, 0.5]]);
+    assert!(model.predict(&array![[1e9 + 1.]]).is_err());
+    assert!(
+        model
+            .partial_fit(&array![[1e9 + 1.], [-1.]], &array![2, 99])
+            .is_err()
+    );
+    assert_eq!(model.class_count(), &array![1., 1.]);
+    model.partial_fit(&array![[1e9 + 1.]], &array![2])?;
+    assert_eq!(model.predict(&array![[1e9 + 1.]])?, array![2]);
+    Ok(())
+}
+
+#[test]
 fn mixed_batches_and_unseen_classes() -> Result<()> {
     let x = array![[2., 0., 1.], [0., 4., 1.], [0., 1., 0.]];
     let y = array![99, 5, 5];
