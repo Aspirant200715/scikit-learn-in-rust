@@ -13,6 +13,7 @@ mod baselines;
 mod boosting;
 mod covariance;
 mod decomposition;
+mod discriminant;
 mod features;
 mod forest;
 mod logistic;
@@ -261,6 +262,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<covariance::Moments>()?;
     m.add_class::<covariance::Covariance>()?;
     m.add_class::<decomposition::Axes>()?;
+    m.add_class::<discriminant::GaussianRule>()?;
     m.add_class::<features::Input>()?;
     m.add_class::<features::Vocabulary>()?;
     m.add_class::<features::Tfidf>()?;

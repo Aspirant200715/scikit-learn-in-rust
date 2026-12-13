@@ -10,6 +10,7 @@ from .covariance import (
     MinCovDet, OAS, ShrunkCovariance,
 )
 from .decomposition import IncrementalPCA, PCA, TruncatedSVD
+from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from .ensemble import (
     ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier,
     GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor,
@@ -44,6 +45,7 @@ __all__ = [
     "EmpiricalCovariance", "LedoitWolf", "OAS", "ShrunkCovariance",
     "GraphicalLasso", "GraphicalLassoCV",
     "MinCovDet", "EllipticEnvelope",
+    "LinearDiscriminantAnalysis", "QuadraticDiscriminantAnalysis",
 ]
 
 
