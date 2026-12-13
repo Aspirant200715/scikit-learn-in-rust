@@ -64,3 +64,23 @@ training a two-class multinomial model and predicting three held-out labels.
 The dense number is an allocation calculation, not a measured comparison.
 Vocabulary size, document length and class count all matter: the classifier
 still stores dense counts and weights for each class × feature.
+
+## A million local density estimates
+
+```sh
+cargo build --locked --release --example local_outliers
+/usr/bin/time -l target/release/examples/local_outliers  # macOS; use -v on Linux
+```
+
+The [LOF example](examples/local_outliers.rs) generates a million seeded
+uniform points in two dimensions, builds an exact KD-tree, fits Local
+Outlier Factor at `k=20` and checks two novelty predictions. One local run
+on the machine above took **1.39 seconds** with **62,652,416 bytes (59.75 MiB)
+peak RSS**, including data generation. This is a single-process measurement
+with default Rayon threading.
+
+The implementation queries each training row three times: first for its
+k-th distance, then for its density, then to compare it to nearby densities.
+Retained statistics are linear in row count. Keeping all 20 million edges
+as `usize`/`f64` pairs would alone occupy 305 MiB on this machine. Very wide
+or duplicate-heavy datasets may still require quadratic distance work.
