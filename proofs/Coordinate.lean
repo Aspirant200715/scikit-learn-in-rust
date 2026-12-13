@@ -125,4 +125,11 @@ theorem deflation_gap (energy cross loading total : Int) :
       (energy*loading-cross)^2 := by
   grind
 
+-- CCA: removing the weight component from a least-squares solution
+-- subtracts a multiple of t = A w. Projecting the fitted response off t
+-- cancels that change. Here norm = tᵀt and dot = tᵀ A x.
+theorem deflated_pseudoinverse (a t norm dot shift : Int) :
+    norm*(a - shift*t) - t*(dot - shift*norm) = norm*a - t*dot := by
+  grind
+
 end Coordinate

@@ -335,7 +335,25 @@ struct Pair {
     iterations: Option<usize>,
 }
 
-fn nipals(x: &Matrix, y: &Matrix, mode: Mode, opts: PlsOptions) -> Result<Option<Pair>> {
+// If t = A w with w in the row space of A, removing t from every
+// column of A adds exactly span(w) to its null space. A⁺b still solves
+// the deflated least-squares problem; remove its w component to obtain
+// the minimum-norm solution. This avoids decomposing successively more
+// singular residuals and costs only one pass over A⁺ per component.
+fn deflate_inverse(inverse: &mut Matrix, w: &Vector) {
+    let along = w.dot(inverse) / w.dot(w);
+    for (mut row, &v) in inverse.rows_mut().into_iter().zip(w) {
+        row.scaled_add(-v, &along);
+    }
+}
+
+fn nipals(
+    x: &Matrix,
+    y: &Matrix,
+    mode: Mode,
+    opts: PlsOptions,
+    inverses: Option<&(Matrix, Matrix)>,
+) -> Result<Option<Pair>> {
     let Some(col) = y
         .columns()
         .into_iter()
@@ -345,14 +363,8 @@ fn nipals(x: &Matrix, y: &Matrix, mode: Mode, opts: PlsOptions) -> Result<Option
     };
     let mut score = col.to_owned();
     let mut previous = None::<Vector>;
-    let inverses = if mode == Mode::Correlation {
-        // CCA uses the original mode-B relative singular-value threshold.
-        Some((pinv(x, 1e6)?, pinv(y, 1e6)?))
-    } else {
-        None
-    };
     for it in 1..=opts.max_iter {
-        let mut left = if let Some((a, _)) = &inverses {
+        let mut left = if let Some((a, _)) = inverses {
             a.dot(&score)
         } else {
             x.t().dot(&score) / score.dot(&score)
@@ -367,7 +379,7 @@ fn nipals(x: &Matrix, y: &Matrix, mode: Mode, opts: PlsOptions) -> Result<Option
         if energy == 0. {
             return Ok(None);
         }
-        let mut right = if let Some((_, b)) = &inverses {
+        let mut right = if let Some((_, b)) = inverses {
             b.dot(&t)
         } else {
             y.t().dot(&t) / energy
@@ -414,6 +426,12 @@ fn solve(
     let (ys, mut b) = BlockScale::prepare(y, opts.scale)?;
     let mut x = PlsBlock::new(xs, n, k);
     let mut y = PlsBlock::new(ys, n, k);
+    // CCA uses the original mode-B relative singular-value threshold.
+    let mut inverses = if mode == Mode::Correlation {
+        Some((pinv(&a, 1e6)?, pinv(&b, 1e6)?))
+    } else {
+        None
+    };
     let mut iterations = vec![];
     for h in 0..k {
         for mut col in b.columns_mut() {
@@ -423,7 +441,7 @@ fn solve(
         }
         let mut pair = match algorithm {
             PlsAlgorithm::Nipals => {
-                let Some(pair) = nipals(&a, &b, mode, opts)? else {
+                let Some(pair) = nipals(&a, &b, mode, opts, inverses.as_ref())? else {
                     break;
                 };
                 pair
@@ -452,6 +470,12 @@ fn solve(
         }
         if let Some(it) = pair.iterations {
             iterations.push(it);
+        }
+        if h + 1 < k
+            && let Some((hx, hy)) = &mut inverses
+        {
+            deflate_inverse(hx, &pair.left);
+            deflate_inverse(hy, &pair.right);
         }
         x.deflate(&mut a, h, &pair.left, &t, &t);
         y.deflate(

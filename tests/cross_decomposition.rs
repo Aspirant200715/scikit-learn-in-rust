@@ -98,6 +98,36 @@ fn correlation_finds_a_shared_signal_with_redundant_predictors() -> Result<()> {
 }
 
 #[test]
+fn canonical_correlations_survive_multiple_deflations() -> Result<()> {
+    // Orthogonal harmonics and independent noise in each response give
+    // known canonical correlations. Mixing columns changes the weights only.
+    let r = [0.98_f64, 0.8, 0.6, 0.35];
+    let phase = |i: usize, j: usize| std::f64::consts::TAU * (i * (j + 1)) as f64 / 89.;
+    let x = Matrix::from_shape_fn((89, 4), |(i, j)| phase(i, j).cos());
+    let y = Matrix::from_shape_fn((89, 4), |(i, j)| {
+        r[j] * x[[i, j]] + (1. - r[j] * r[j]).sqrt() * phase(i, j).sin()
+    });
+    let mix = array![
+        [3., -1., 2., 4.],
+        [1., 2., 3., 1.],
+        [1., 1., 2., 2.],
+        [2., 4., -2., 1.]
+    ];
+    let mut cfg = CCA::new(4);
+    cfg.options.tol = 1e-23;
+    let m = cfg.fit(&x.dot(&mix), &y.dot(&mix.t()))?;
+    for (j, &expected) in r.iter().enumerate() {
+        let a = m.x.scores.column(j);
+        let b = m.y.scores.column(j);
+        let actual = a.dot(&b) / (a.dot(&a) * b.dot(&b)).sqrt();
+        assert!((actual - expected).abs() < 1e-11, "axis {j}: {actual}");
+        let cosine = a.dot(&x.column(j)) / (a.dot(&a) * x.column(j).dot(&x.column(j))).sqrt();
+        assert!((cosine.abs() - 1.).abs() < 1e-11, "axis {j}: {cosine}");
+    }
+    Ok(())
+}
+
+#[test]
 fn paired_svd_diagonalizes_the_cross_product() -> Result<()> {
     let (x, y) = paired(63);
     let fit = PLSSVD {
