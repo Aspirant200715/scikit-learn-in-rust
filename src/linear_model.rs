@@ -1,6 +1,8 @@
 //! Dense least squares and additive, centered ridge statistics.
 use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
 use nalgebra::{DMatrix, DVector};
+use ndarray::{ArrayView1, ArrayView2};
+use rayon::prelude::*;
 
 mod robust;
 pub use robust::TheilSenRegressor;
@@ -133,14 +135,40 @@ pub struct RidgeStats {
 
 impl RidgeStats {
     pub fn from_batch(x: &Matrix, y: &Vector) -> Result<Self> {
-        supervised(x, y)?;
+        if x.is_empty() || x.nrows() != y.len() {
+            return Err("expected non-empty X and one target per sample");
+        }
+        // Bound the number of p² intermediates. Wide matrices stay on one worker.
+        let rows = 4096.max(x.nrows().div_ceil(64));
+        if x.nrows() <= rows * 2 || x.ncols() > 256 {
+            return Self::shard(x.view(), y.view());
+        }
+        let parts = x
+            .axis_chunks_iter(Axis(0), rows)
+            .into_par_iter()
+            .zip(y.axis_chunks_iter(Axis(0), rows).into_par_iter())
+            .map(|(a, b)| Self::shard(a, b))
+            .collect::<Result<Vec<_>>>()?;
+        // Merge in input order regardless of the number of Rayon workers.
+        let mut parts = parts.into_iter();
+        let mut stats = parts.next().unwrap();
+        for part in parts {
+            stats.merge(&part)?;
+        }
+        Ok(stats)
+    }
+
+    fn shard(x: ArrayView2<f64>, y: ArrayView1<f64>) -> Result<Self> {
+        if x.iter().chain(&y).any(|v| !v.is_finite()) {
+            return Err("X and y must be finite");
+        }
         let mx = x.mean_axis(Axis(0)).unwrap();
         let my = y.mean().unwrap();
-        let xc = x - &mx;
+        let xc = &x - &mx;
         Ok(Self {
             count: x.nrows(),
             gram: xc.t().dot(&xc),
-            rhs: xc.t().dot(&(y - my)),
+            rhs: xc.t().dot(&(&y - my)),
             mx,
             my,
         })

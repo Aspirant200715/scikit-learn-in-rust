@@ -1,6 +1,33 @@
 use sklearn_rust::{linear_model::*, preprocessing::StandardScaler, *};
 
 #[test]
+fn parallel_shards_match_an_uneven_stream() -> Result<()> {
+    let mut x = Matrix::from_shape_fn((16_391, 4), |(i, j)| ((i * (j + 1)) as f64).sin());
+    let y = x.dot(&array![1., 2., 3., 4.]) + 8.;
+    let batch = RidgeStats::from_batch(&x, &y)?.solve(1.)?;
+    let mut state = None;
+    for (a, b) in x
+        .axis_chunks_iter(Axis(0), 1000)
+        .zip(y.axis_chunks_iter(Axis(0), 1000))
+    {
+        let stats = RidgeStats::from_batch(&a.to_owned(), &b.to_owned())?;
+        match state {
+            None => state = Some(stats),
+            Some(ref mut s) => s.merge(&stats)?,
+        }
+    }
+    assert!(
+        (batch.coef - state.unwrap().solve(1.)?.coef)
+            .mapv(f64::abs)
+            .sum()
+            < 1e-10
+    );
+    x[[16_390, 0]] = f64::NAN;
+    assert!(RidgeStats::from_batch(&x, &y).is_err());
+    Ok(())
+}
+
+#[test]
 fn shards_match_batch_with_offset_and_constant_column() -> Result<()> {
     let x = array![[1001., 5.], [1002., 5.], [1003., 5.], [1004., 5.]];
     let y = array![5., 8., 11., 14.];
