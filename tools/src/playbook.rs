@@ -240,11 +240,13 @@ pub fn lessons() -> Result<()> {
         const {clusterChecks,lloyd,stream,divisions,modes,exemplars,wardCuts,birchTrees,
                prefixes,strengths,partitions}=await import('./cluster-data.js');
         const {mapChecks,stressMaps,paths,localMaps,islands}=await import('./manifold-data.js');
+        const {pairedChecks,crossSvd,canonical}=await import('./paired-data.js');
         const specs=[['kmeans',lloyd],['mini-batch',stream],['bisecting',divisions],
                      ['mean-shift',modes],['affinity',exemplars],['ward',wardCuts],
                      ['birch',birchTrees],['optics',prefixes],['hdbscan',strengths],['spectral',partitions],
                      ['mds',stressMaps,mapChecks],['isomap',paths,mapChecks],
-                     ['lle',localMaps,mapChecks],['tsne',islands,mapChecks]];
+                     ['lle',localMaps,mapChecks],['tsne',islands,mapChecks],
+                     ['pls',crossSvd,pairedChecks],['cca',canonical,pairedChecks]];
         let max=0;
         for(const [id,fits,checks=clusterChecks] of specs) {
             const model=models.find(m=>m.id===id);
@@ -265,7 +267,7 @@ pub fn lessons() -> Result<()> {
         return max;")?;
     ensure!(
         error.as_f64().is_some_and(|v| v <= 1.),
-        "cluster or manifold probes exceeded tolerance by a factor of {error}"
+        "surface probes exceeded tolerance by a factor of {error}"
     );
     for width in [1280, 390] {
         check_viewer(&mut browser, width)?;

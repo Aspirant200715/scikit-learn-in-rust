@@ -1011,6 +1011,62 @@ t = .18 * np.arange(60)
 x = np.column_stack([np.cos(t), np.sin(t), t/4])
 z = TSNE(2, perplexity=8, max_iter=500).fit_transform(x)
 print("Trustworthiness:", trustworthiness(x, z, n_neighbors=5))`
+  },
+  {
+    title: "Which pair of readings moves together the most?",
+    text: "Two instruments record two signals each. Their first channels agree perfectly. The second channels agree less closely, but have a larger range. With scaling off, PLSSVD picks the pair of unit directions with the largest sample covariance.",
+    try: "Set scale to true. Dividing each channel by its own standard deviation changes which signal comes first. In the 3D lab, find the gain where the leading pair switches.",
+    imports: "cross_decomposition::PLSSVD",
+    rust: `let x = array![[1.,2.], [1.,-2.], [-1.,2.], [-1.,-2.]];
+let y = array![[1.,3.], [1.,-3.], [-1.,-1.], [-1.,1.]];
+let fit = PLSSVD { n_components: 2, scale: false }.fit(&x,&y)?;
+let a = fit.transform(&x)?;
+let b = fit.transform_targets(&y)?;
+println!("Covariances: {}", a.t().dot(&b) / 3.);`,
+    python: `from sklearn_rust import PLSSVD
+
+x = [[1,2], [1,-2], [-1,2], [-1,-2]]
+y = [[1,3], [1,-3], [-1,-1], [-1,1]]
+a, b = PLSSVD(2, scale=False).fit_transform(x, y)
+print("Covariances:", a.T @ b / 3)`
+  },
+  {
+    title: "Which signals agree after correcting for scale?",
+    text: "Use the same four observations as in the covariance lesson. Canonical correlation analysis (CCA) scores each pair relative to its own variation. The two identical channels have a correlation of 1, even though their covariance is smaller.",
+    try: "Multiply the second column of both instruments by 10. Compare the leading correlation with the covariance in the previous lesson. Test on fresh pairs before treating a high training correlation as evidence.",
+    imports: "cross_decomposition::CCA",
+    rust: `let x = array![[1.,2.], [1.,-2.], [-1.,2.], [-1.,-2.]];
+let y = array![[1.,3.], [1.,-3.], [-1.,-1.], [-1.,1.]];
+let mut cfg = CCA::new(2);
+cfg.options.scale = false;
+let fit = cfg.fit(&x,&y)?;
+let a = fit.x.scores.column(0);
+let b = fit.y.scores.column(0);
+let r = a.dot(&b) / (a.dot(&a)*b.dot(&b)).sqrt();
+println!("First correlation: {r:.3}");`,
+    python: `import numpy as np
+from sklearn_rust import CCA
+
+x = [[1,2], [1,-2], [-1,2], [-1,-2]]
+y = [[1,3], [1,-3], [-1,-1], [-1,1]]
+a, b = CCA(2, scale=False).fit_transform(x, y)
+print("First correlation:", np.corrcoef(a[:,0], b[:,0])[0,1])`
+  },
+  {
+    title: "Can two sensor readings predict two lab measurements?",
+    text: "Each input row describes a liquid sample. PLS regression finds a predictor score and subtracts what it explains from both the sensor readings and the lab results. The next score learns from the residuals. Only sensor readings are needed at prediction time.",
+    try: "Fit one component and compare the prediction with the two-component answer of 2.75 and 3.5. PLSCanonical uses a separate target score when removing the first component.",
+    imports: "cross_decomposition::PLSRegression",
+    rust: `let x = array![[0.,0.], [1.,0.], [0.,1.], [1.,1.]];
+let y = array![[1.,2.], [3.,3.], [2.,5.], [4.,6.]];
+let fit = PLSRegression::new(2).fit(&x,&y)?;
+println!("{}", fit.predict(&array![[0.75,0.25]])?);`,
+    python: `from sklearn_rust import PLSRegression
+
+x = [[0,0], [1,0], [0,1], [1,1]]
+y = [[1,2], [3,3], [2,5], [4,6]]
+fit = PLSRegression(2).fit(x, y)
+print(fit.predict([[.75,.25]]))`
   }
 ];
 

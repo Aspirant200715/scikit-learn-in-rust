@@ -7,6 +7,7 @@ import {sketches} from "./projection-data.js";
 import {sites,lloyd,stream,divisions,modes,exemplars,wardCuts,birchTrees,visitOrder,
         coreRadius,prefixes,arcSamples,strengths,orbit,partitions} from "./cluster-data.js";
 import {stressMaps,trail,trailLength,paths,localMaps,islands} from "./manifold-data.js";
+import {crossSvd,canonical} from "./paired-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -221,6 +222,27 @@ function tsne(perplexity) {
     height:(x,z)=>1-Math.exp(-.18*probe(x,z)),probe,dots:sites,pitch:.53,
     pins:ends(sites,i=>`ROW ${i+1}`),
     readout:`Trustworthiness at 5 neighbors ${score.toFixed(3)} · KL divergence ${loss.toFixed(3)}`
+  };
+}
+
+// Each horizontal axis sweeps one unit vector through half a turn.
+// Reversing either vector changes the sign, but not the height.
+function paired(gain,correlation) {
+  const data=correlation?canonical:crossSvd;
+  const [xx,xy,yy,axes]=data[Math.round(10*gain)-6];
+  const moment=([a,b,c,d],u,v,s,t)=>u*(a*s+b*t)+v*(c*s+d*t);
+  function probe(x,z) {
+    const u=Math.cos(Math.PI*x), v=Math.sin(Math.PI*x);
+    const s=Math.cos(Math.PI*z), t=Math.sin(Math.PI*z);
+    const cov=Math.abs(moment(xy,u,v,s,t));
+    return correlation ? cov/Math.sqrt(moment(xx,u,v,u,v)*moment(yy,s,t,s,t)) : cov;
+  }
+  const label=x=>x<.5?"A":"B";
+  const [x,,best]=axes[0];
+  return {
+    probe,height:(x,z)=>(probe(x,z)/best)**2,pitch:.58,
+    pins:axes.map(([x,z,value])=>[x,z,`${label(x)} · ${fmt(value)}`]),
+    readout:`First pair: signal ${label(x)} · ${correlation?"correlation":"covariance"} ${fmt(best)}`
   };
 }
 
@@ -677,5 +699,17 @@ export const models = [
     title:"Which neighbors survive the map?",
     text:"Each dot is a five-feature row mapped to two dimensions. Hills show where dots gather, with each fit scaled to the frame. Perplexity sets the effective neighborhood size. Look for a high trustworthiness score: it falls when distant rows become close neighbors on the map.",
     label:"Perplexity", range:[4,28,2,12]
+  },
+  {
+    id:"pls", name:"Partial least squares · SVD", build:g=>paired(g,false),
+    title:"Can a louder signal win?",
+    text:"Two instruments measure the same 64 samples. Signal A has correlation 0.96, B only 0.52. Turn up B on both instruments. Each axis rotates one instrument’s projection by half a turn. Height is squared covariance relative to the peak. Rust fits PLSSVD without standardizing the columns.",
+    label:"Signal B gain", range:[.6,2.4,.1,1.6]
+  },
+  {
+    id:"cca", name:"Canonical correlation", build:g=>paired(g,true),
+    title:"Can you turn up a correlation?",
+    text:"Try the same instruments as in partial least squares. Each axis rotates a projection. CCA divides covariance by both score deviations. Height is squared correlation relative to the peak. Amplify B and watch the ridges change shape while A keeps the highest correlation.",
+    label:"Signal B gain", range:[.6,2.4,.1,1.6]
   }
 ];

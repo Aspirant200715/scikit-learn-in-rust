@@ -44,6 +44,8 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [Isomap shortcuts](https://dmoliveira.github.io/scikit-learn-in-rust/#models/isomap),
 [local interpolation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lle),
 [t-SNE neighborhoods](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tsne),
+[partial least squares](https://dmoliveira.github.io/scikit-learn-in-rust/#models/pls),
+[canonical correlation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/cca),
 [k-NN](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn),
 [Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso),
 [decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree),
@@ -651,6 +653,12 @@ fn main() -> sklearn_rust::Result<()> {
 score. `PLSCanonical` uses a separate score for each block. `CCA` looks for
 correlated scores, while `PLSSVD` takes a single SVD of the cross-product.
 All four center the training columns and scale by sample deviation by default.
+
+Compare [covariance](https://dmoliveira.github.io/scikit-learn-in-rust/#models/pls)
+with [correlation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/cca)
+on the same paired signals. In the [Rust simulation](examples/paired_surfaces.rs),
+amplifying the noisier signal changes the leading PLS direction while the
+strongest canonical correlation stays at 0.96.
 
 When both blocks are wider than the sample count, the SVD solver reduces
 the problem to a sample-sized matrix with two thin QR factorizations.
