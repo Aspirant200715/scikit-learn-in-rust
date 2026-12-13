@@ -286,6 +286,27 @@ also accepts sparse input and densifies one batch at a time. The
 [projection lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection)
 shows how centering changes the axis that gets retained.
 
+## 🧩 Encode categories
+
+`LabelEncoder` learns a sorted target vocabulary. `LabelBinarizer` uses
+one column for binary targets, while `MultiLabelBinarizer` treats each
+row as a set. For input features, use `OrdinalEncoder` for integer codes
+or `OneHotEncoder` for one indicator block per column. These Rust types
+accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
+include a sparse round trip with 10,000 categories.
+
+```rust
+use sklearn_rust::{array, preprocessing::{DropCategory, OneHotEncoder}};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![["tea", "M"], ["coffee", "S"], ["tea", "L"]];
+    let encoder = OneHotEncoder::fit_with_options(&x, DropCategory::IfBinary, true)?;
+    let test = encoder.transform_sparse(&array![["tea", "XL"]])?;
+    assert_eq!(test.to_dense(), array![[1., 0., 0., 0.]]); // unknown size
+    Ok(())
+}
+```
+
 ## 📈 Monotone regression
 
 `isotonic::IsotonicRegression` pools adjacent violations of a rising or
@@ -338,9 +359,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 93 | Isotonic regression, feature selection, semi-supervised classification, kernel ridge, kernel PCA, LDA, QDA, covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 98 | Categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 110 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 105 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

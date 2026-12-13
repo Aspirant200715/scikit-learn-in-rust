@@ -1,17 +1,20 @@
-//! Population standardization with parallel batch reduction.
+//! Feature transformations, categorical encodings and incremental scaling.
 use crate::{Axis, Matrix, Result, Vector, check};
 use rayon::prelude::*;
 
 mod scaling;
 pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustScaler};
+mod labels;
+pub use labels::{LabelBinarizer, LabelEncoder, MultiLabelBinarizer};
+mod categorical;
+pub use categorical::{DropCategory, OneHotEncoder, OrdinalEncoder};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{
-    FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
-    OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
-    SplineTransformer, TargetEncoder,
+    FunctionTransformer, KBinsDiscretizer, PolynomialFeatures, PowerTransformer,
+    QuantileTransformer, SplineTransformer, TargetEncoder,
 };
 
 #[derive(Clone, Copy)]
