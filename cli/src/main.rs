@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use data::Data;
 use model::{Checkpoint, Model};
 use serde_json::json;
+use sklearn_rust::metrics::native::{RegressionMetric, RegressionStats};
 use std::{io, path::PathBuf};
 
 mod data;
@@ -67,48 +68,6 @@ enum Action {
     Inspect { checkpoint: PathBuf },
 }
 
-#[derive(Default)]
-struct RegressionScore {
-    n: usize,
-    mean: f64,
-    m2: f64,
-    absolute: f64,
-    squared: f64,
-}
-impl RegressionScore {
-    fn push(&mut self, y: f64, p: f64) {
-        self.n += 1;
-        let d = y - self.mean;
-        self.mean += d / self.n as f64;
-        self.m2 += d * (y - self.mean);
-        self.absolute += (p - y).abs();
-        self.squared += (p - y).powi(2);
-    }
-    fn report(&self) -> Result<()> {
-        ensure!(
-            self.m2.is_finite() && self.squared.is_finite(),
-            "score overflow; rescale targets"
-        );
-        let n = self.n as f64;
-        let r2 = (self.n >= 2).then(|| {
-            if self.m2 == 0. {
-                f64::from(self.squared == 0.)
-            } else {
-                1. - self.squared / self.m2
-            }
-        });
-        ensure!(
-            r2.is_none_or(f64::is_finite),
-            "R² overflow; rescale targets"
-        );
-        println!(
-            "{}",
-            json!({"rows":self.n,"mae":self.absolute/n,"rmse":(self.squared/n).sqrt(),"r2":r2})
-        );
-        Ok(())
-    }
-}
-
 fn evaluate(ckpt: Checkpoint, mut data: Data, score: bool, proba: bool) -> Result<()> {
     let mut csv = csv::Writer::from_writer(io::stdout().lock());
     match ckpt.model {
@@ -118,7 +77,7 @@ fn evaluate(ckpt: Checkpoint, mut data: Data, score: bool, proba: bool) -> Resul
             if !score {
                 csv.write_record(["prediction"])?;
             }
-            let mut errors = RegressionScore::default();
+            let mut errors = RegressionStats::default();
             while let Some(batch) = data.next_batch()? {
                 let predicted = fit.predict(&batch.x).map_err(anyhow::Error::msg)?;
                 ensure!(
@@ -126,9 +85,9 @@ fn evaluate(ckpt: Checkpoint, mut data: Data, score: bool, proba: bool) -> Resul
                     "prediction overflow"
                 );
                 if score {
-                    for (y, p) in batch.numeric()?.into_iter().zip(predicted) {
-                        errors.push(y, p);
-                    }
+                    let metrics = RegressionStats::from_vectors(&batch.numeric()?, &predicted)
+                        .map_err(anyhow::Error::msg)?;
+                    errors.merge(&metrics).map_err(anyhow::Error::msg)?;
                 } else {
                     for p in predicted {
                         csv.serialize((p,))?;
@@ -136,7 +95,15 @@ fn evaluate(ckpt: Checkpoint, mut data: Data, score: bool, proba: bool) -> Resul
                 }
             }
             if score {
-                errors.report()?;
+                let value = |metric| errors.score(metric).map_err(anyhow::Error::msg);
+                let r2 = (errors.count() >= 2)
+                    .then(|| value(RegressionMetric::R2))
+                    .transpose()?;
+                println!(
+                    "{}",
+                    json!({"rows":errors.count(),"mae":value(RegressionMetric::Mae)?,
+                    "rmse":value(RegressionMetric::Rmse)?,"r2":r2})
+                );
             }
         }
         Model::GaussianNb { classes, stats } => {

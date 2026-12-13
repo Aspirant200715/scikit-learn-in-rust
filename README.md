@@ -746,6 +746,12 @@ cargo run --locked --example baseline
 provide accuracy, balanced accuracy, one-vs-rest F1, MAE, MSE, RMSE, R²,
 Poisson, Gamma and Tweedie deviances, and the Tweedie D² score.
 
+`RegressionStats` computes MAE, MSE, RMSE, MAPE, R² and explained variance
+with one summary per target. Merge weighted batches before scoring: averaging
+batch R² values would lose the variation between batches. RMSE takes the
+square root for each target before averaging. The CSV scoring command uses
+the same Rust summaries.
+
 ## 🧭 Algorithm coverage
 
 The MVP compiles a Rust import for **every entry** in scikit-learn 1.10.0's

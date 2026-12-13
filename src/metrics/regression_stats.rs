@@ -1,0 +1,274 @@
+//! Mergeable weighted errors. Store one summary per output, independent of row count.
+use crate::{Axis, Matrix, Result, Vector};
+use ndarray::ArrayView2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegressionMetric {
+    Mae,
+    Mse,
+    Rmse,
+    /// Relative error as a fraction, using machine epsilon for zero targets.
+    Mape,
+    R2,
+    ExplainedVariance,
+}
+
+// Keep the mean relative to the first nonzero-weight value. A large
+// constant offset then cancels before any small increments are added.
+#[derive(Clone, Copy, Debug, Default)]
+struct Moments {
+    base: f64,
+    offset: f64,
+    scatter: f64,
+}
+
+impl Moments {
+    fn merge(&mut self, other: Self, fraction: f64, correction: f64) {
+        let d = (other.base - self.base) + (other.offset - self.offset);
+        self.offset += fraction * d;
+        self.scatter += other.scatter + correction * d * d;
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Output {
+    truth: Moments,
+    error: Moments,
+    absolute: f64,
+    squared: f64,
+    relative: f64,
+}
+
+impl Output {
+    fn observation(y: f64, p: f64, w: f64) -> Self {
+        let d = y - p;
+        Self {
+            truth: Moments {
+                base: y,
+                ..Default::default()
+            },
+            error: Moments {
+                base: d,
+                ..Default::default()
+            },
+            absolute: w * d.abs(),
+            squared: w * d * d,
+            relative: (w * d.abs()) / y.abs().max(f64::EPSILON),
+        }
+    }
+    fn merge(&mut self, other: Self, fraction: f64, correction: f64) {
+        self.truth.merge(other.truth, fraction, correction);
+        self.error.merge(other.error, fraction, correction);
+        self.absolute += other.absolute;
+        self.squared += other.squared;
+        self.relative += other.relative;
+    }
+}
+
+/// Weighted per-target metrics for dense regression batches. Clone or merge
+/// this state rather than concatenating predictions. A default state is empty.
+#[derive(Clone, Debug, Default)]
+pub struct RegressionStats {
+    rows: usize,
+    mass: f64,
+    outputs: Vec<Output>,
+}
+
+impl RegressionStats {
+    pub fn from_batch(y: &Matrix, predicted: &Matrix) -> Result<Self> {
+        Self::from_views(y.view(), predicted.view(), None)
+    }
+
+    pub fn from_weighted(y: &Matrix, predicted: &Matrix, weight: &Vector) -> Result<Self> {
+        Self::from_views(y.view(), predicted.view(), Some(weight))
+    }
+
+    pub fn from_vectors(y: &Vector, predicted: &Vector) -> Result<Self> {
+        Self::from_views(
+            y.view().insert_axis(Axis(1)),
+            predicted.view().insert_axis(Axis(1)),
+            None,
+        )
+    }
+
+    fn from_views(
+        y: ArrayView2<'_, f64>,
+        p: ArrayView2<'_, f64>,
+        w: Option<&Vector>,
+    ) -> Result<Self> {
+        if y.is_empty() || y.dim() != p.dim() || w.is_some_and(|a| a.len() != y.nrows()) {
+            return Err("expected matching nonempty regression arrays and one weight per row");
+        }
+        let mut state = Self {
+            rows: y.nrows(),
+            mass: 0.,
+            outputs: vec![Output::default(); y.ncols()],
+        };
+        for (i, (a, b)) in y.rows().into_iter().zip(p.rows()).enumerate() {
+            let weight = w.map_or(1., |weights| weights[i]);
+            if weight < 0. || !weight.is_finite() {
+                return Err("expected finite nonnegative weights");
+            }
+            let mass = state.mass + weight;
+            let fraction = if weight == 0. { 0. } else { weight / mass };
+            for ((&v, &u), out) in a.iter().zip(b).zip(&mut state.outputs) {
+                if !v.is_finite() || !u.is_finite() {
+                    return Err("expected finite observations and predictions");
+                }
+                if weight == 0. {
+                    continue;
+                }
+                let row = Output::observation(v, u, weight);
+                if state.mass == 0. {
+                    *out = row;
+                } else {
+                    out.merge(row, fraction, state.mass * fraction);
+                }
+            }
+            state.mass = mass;
+        }
+        if !state.mass.is_finite() {
+            return Err("sample weight overflow");
+        }
+        Ok(state)
+    }
+
+    pub fn count(&self) -> usize {
+        self.rows
+    }
+    pub fn weight_sum(&self) -> f64 {
+        self.mass
+    }
+
+    pub fn partial_fit(&mut self, y: &Matrix, predicted: &Matrix) -> Result<()> {
+        self.merge(&Self::from_batch(y, predicted)?)
+    }
+
+    /// A batch with zero weight contributes to the row count but not the
+    /// scores. The combined state must have positive mass before scoring.
+    pub fn partial_fit_with_sample_weight(
+        &mut self,
+        y: &Matrix,
+        predicted: &Matrix,
+        weight: &Vector,
+    ) -> Result<()> {
+        self.merge(&Self::from_weighted(y, predicted, weight)?)
+    }
+
+    pub fn merge(&mut self, other: &Self) -> Result<()> {
+        if other.rows == 0 {
+            return Ok(());
+        }
+        if self.rows != 0 && other.outputs.len() != self.outputs.len() {
+            return Err("inconsistent target count");
+        }
+        let rows = self
+            .rows
+            .checked_add(other.rows)
+            .ok_or("sample count overflow")?;
+        let mass = self.mass + other.mass;
+        if !mass.is_finite() {
+            return Err("sample weight overflow");
+        }
+        if self.mass == 0. {
+            self.outputs.clone_from(&other.outputs);
+        } else if other.mass > 0. {
+            let fraction = other.mass / mass;
+            for (a, &b) in self.outputs.iter_mut().zip(&other.outputs) {
+                a.merge(b, fraction, self.mass * fraction);
+            }
+        }
+        self.rows = rows;
+        self.mass = mass;
+        Ok(())
+    }
+
+    /// Compute each output independently. For a constant target `force_finite`
+    /// maps the undefined perfect score to 1 and a nonzero numerator to 0.
+    pub fn raw_values(&self, metric: RegressionMetric, force_finite: bool) -> Result<Vector> {
+        use RegressionMetric::*;
+        if self.mass == 0. {
+            return Err("scores require positive sample mass");
+        }
+        if metric == R2 && self.rows < 2 {
+            return Ok(Vector::from_elem(self.outputs.len(), f64::NAN));
+        }
+        let mut scores = Vector::zeros(self.outputs.len());
+        for (value, out) in scores.iter_mut().zip(&self.outputs) {
+            *value = match metric {
+                Mae => out.absolute / self.mass,
+                Mse => out.squared / self.mass,
+                Rmse => (out.squared / self.mass).sqrt(),
+                Mape => out.relative / self.mass,
+                R2 | ExplainedVariance => {
+                    let loss = if metric == R2 {
+                        out.squared
+                    } else {
+                        out.error.scatter
+                    };
+                    let total = out.truth.scatter;
+                    if !loss.is_finite() || !total.is_finite() {
+                        return Err("regression scatter overflow");
+                    }
+                    if total == 0. && force_finite {
+                        f64::from(loss == 0.)
+                    } else {
+                        1. - loss / total
+                    }
+                }
+            };
+            if !value.is_finite() && (force_finite || !matches!(metric, R2 | ExplainedVariance)) {
+                return Err("regression score overflow; rescale targets");
+            }
+        }
+        Ok(scores)
+    }
+
+    /// Uniform mean. In particular, RMSE takes the square root *before*
+    /// averaging over outputs.
+    pub fn score(&self, metric: RegressionMetric) -> Result<f64> {
+        self.average(metric, true, None)
+    }
+
+    pub fn average(
+        &self,
+        metric: RegressionMetric,
+        force_finite: bool,
+        output_weights: Option<&Vector>,
+    ) -> Result<f64> {
+        let values = self.raw_values(metric, force_finite)?;
+        let Some(w) = output_weights else {
+            return Ok(values.mean().unwrap());
+        };
+        let sum = w.sum();
+        if w.len() != values.len() || !sum.is_finite() || sum <= 0. || w.iter().any(|v| *v < 0.) {
+            return Err("expected nonnegative output weights with positive finite mass");
+        }
+        Ok(values.dot(&(w / sum)))
+    }
+
+    pub fn variance_weighted(&self, metric: RegressionMetric, force_finite: bool) -> Result<f64> {
+        if !matches!(
+            metric,
+            RegressionMetric::R2 | RegressionMetric::ExplainedVariance
+        ) {
+            return Err("variance weighting requires R2 or explained variance");
+        }
+        let weights = Vector::from_iter(self.outputs.iter().map(|o| o.truth.scatter));
+        self.average(
+            metric,
+            force_finite,
+            weights.iter().any(|&v| v > 0.).then_some(&weights),
+        )
+    }
+}
+
+pub fn r2_score(y: &Vector, predicted: &Vector) -> Result<f64> {
+    RegressionStats::from_vectors(y, predicted)?.score(RegressionMetric::R2)
+}
+pub fn explained_variance_score(y: &Vector, predicted: &Vector) -> Result<f64> {
+    RegressionStats::from_vectors(y, predicted)?.score(RegressionMetric::ExplainedVariance)
+}
+pub fn mean_absolute_percentage_error(y: &Vector, predicted: &Vector) -> Result<f64> {
+    RegressionStats::from_vectors(y, predicted)?.score(RegressionMetric::Mape)
+}

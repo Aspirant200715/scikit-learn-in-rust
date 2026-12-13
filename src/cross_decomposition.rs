@@ -1,7 +1,10 @@
 //! Paired projections of two observed blocks with the same sample order.
 //! The deflation solvers retain factors, so prediction never needs a
 //! features × targets coefficient matrix.
-use crate::{Axis, Matrix, Result, Vector, check, metrics::native::r2_score};
+use crate::{
+    Axis, Matrix, Result, Vector, check,
+    metrics::native::{RegressionMetric, RegressionStats},
+};
 use nalgebra::DMatrix;
 use ndarray::ArrayViewMut1;
 
@@ -204,15 +207,7 @@ impl PlsModel {
     }
     /// Mean R² across targets, giving each output equal weight.
     pub fn score(&self, x: &Matrix, y: &Matrix) -> Result<f64> {
-        if y.dim() != (x.nrows(), self.y.scaling.mean.len()) {
-            return Err("expected one row per observation and the fitted target count");
-        }
-        let predictions = self.predict(x)?;
-        let mut total = 0.;
-        for (obs, pred) in y.columns().into_iter().zip(predictions.columns()) {
-            total += r2_score(&obs.to_owned(), &pred.to_owned())?;
-        }
-        Ok(total / y.ncols() as f64)
+        RegressionStats::from_batch(y, &self.predict(x)?)?.score(RegressionMetric::R2)
     }
     /// Explicit slopes in original units, targets × features. Apply them
     /// to X minus its training mean, then add the target training mean.

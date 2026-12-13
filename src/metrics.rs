@@ -1,7 +1,8 @@
-//! Pairwise kernels and single-output scores. `native` is available in both configurations.
+//! Pairwise kernels, classification and regression scores. `native` is available in both configurations.
 //! `full` also retains the original FerroLearn metric signatures at module level.
 pub(crate) mod deviance;
 pub mod pairwise;
+mod regression_stats;
 #[cfg(feature = "full")]
 pub use ferrolearn_metrics::*;
 #[cfg(not(feature = "full"))]
@@ -11,6 +12,10 @@ pub mod native {
     pub use super::deviance::{
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
         mean_poisson_deviance, mean_tweedie_deviance, mean_tweedie_deviance_with_sample_weight,
+    };
+    pub use super::regression_stats::{
+        RegressionMetric, RegressionStats, explained_variance_score,
+        mean_absolute_percentage_error, r2_score,
     };
     use crate::{Labels, Result, Vector};
     use std::collections::BTreeMap;
@@ -85,24 +90,5 @@ pub mod native {
 
     pub fn root_mean_squared_error(actual: &Vector, predicted: &Vector) -> Result<f64> {
         mean_squared_error(actual, predicted).map(f64::sqrt)
-    }
-
-    /// Constant targets score 1 for an exact prediction and 0 otherwise.
-    pub fn r2_score(actual: &Vector, predicted: &Vector) -> Result<f64> {
-        regression(actual, predicted)?;
-        if actual.len() < 2 {
-            return Ok(f64::NAN);
-        }
-        let mean = actual.mean().unwrap();
-        let total: f64 = actual.iter().map(|v| (v - mean).powi(2)).sum();
-        let error: f64 = actual
-            .iter()
-            .zip(predicted)
-            .map(|(a, b)| (a - b).powi(2))
-            .sum();
-        if total == 0. || actual.iter().all(|v| *v == actual[0]) {
-            return Ok(f64::from(error == 0.));
-        }
-        Ok(1. - error / total)
     }
 }

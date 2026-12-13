@@ -88,6 +88,12 @@ pub struct MultiTaskFit {
 }
 
 impl MultiTaskFit {
+    /// Mean of the individual targets' coefficients of determination.
+    pub fn score<'a>(&self, x: impl Into<Features<'a>>, y: &Matrix) -> Result<f64> {
+        use crate::metrics::native::{RegressionMetric, RegressionStats};
+        RegressionStats::from_batch(y, &self.predict(x)?)?.score(RegressionMetric::R2)
+    }
+
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let x = x.into();
         if x.shape().1 != self.coef.ncols() {

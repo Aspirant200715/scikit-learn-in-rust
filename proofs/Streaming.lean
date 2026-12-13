@@ -196,4 +196,22 @@ theorem shrinkage_trace (a b p trace : Int) :
     (b-a)*trace*p + p*a*trace = b*p*trace := by
   grind
 
+-- A residual e with weight w contributes w(e-b)^2 to centered error.
+-- If b is the weighted mean residual, centering removes exactly the
+-- squared bias times the mass. This is the gap between the numerators
+-- of R² and explained variance.
+theorem residual_bias (rows : List (Int × Int)) (b : Int)
+    (mean : (rows.map (fun r => r.1*r.2)).sum = (rows.map Prod.fst).sum*b) :
+    (rows.map (fun r => r.1*r.2^2)).sum =
+      (rows.map (fun r => r.1*(r.2-b)^2)).sum + (rows.map Prod.fst).sum*b^2 := by
+  suffices (rows.map (fun r => r.1*(r.2-b)^2)).sum =
+      (rows.map (fun r => r.1*r.2^2)).sum - 2*b*(rows.map (fun r => r.1*r.2)).sum +
+        (rows.map Prod.fst).sum*b^2 by grind
+  clear mean
+  induction rows with
+  | nil => simp
+  | cons head tail ih =>
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
 end Streaming
