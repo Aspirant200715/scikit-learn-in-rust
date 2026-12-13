@@ -1,3 +1,4 @@
+use sklearn_rust::cluster::{AffinityPropagation, Preference};
 use sklearn_rust::{
     cluster::{
         BisectingKMeans, BisectingStrategy, CentroidInit, DBSCAN, KMeans, MeanShift,
@@ -259,5 +260,57 @@ fn bandwidth_includes_the_query_and_grid_rounds_half_to_even() -> Result<()> {
     let repeated = MeanShift::default().fit(&Matrix::zeros((213, 3)))?;
     assert_eq!(repeated.bandwidth, 0.);
     assert_eq!(repeated.centers().dim(), (1, 3));
+    Ok(())
+}
+
+#[test]
+fn affinity_exemplars_are_real_rows_with_consistent_precomputed_labels() -> Result<()> {
+    let x = array![
+        [0., 1.],
+        [1., 1.],
+        [2., 1.],
+        [10., 0.],
+        [10., 1.],
+        [10., 2.]
+    ];
+    let cfg = AffinityPropagation {
+        preference: Preference::Shared(-9.),
+        seed: 3,
+        ..AffinityPropagation::new()
+    };
+    let sparse = Features::from(&x).to_csr()?;
+    let model = cfg.fit(&sparse)?;
+    assert!(model.converged);
+    assert_eq!(model.center_indices, vec![1, 4]);
+    assert_eq!(model.labels, array![0, 0, 0, 1, 1, 1]);
+    assert_eq!(model.predict(&array![[8., 1.], [1., 0.]])?, array![1, 0]);
+    assert!(matches!(model.centers(), Some(Features::Sparse(_))));
+    let s = Matrix::from_shape_fn((6, 6), |(i, j)| {
+        -(&x.row(i) - &x.row(j)).mapv(|v| v * v).sum()
+    });
+    let from_s = cfg.fit_precomputed(&s)?;
+    assert_eq!(from_s.center_indices, model.center_indices);
+    assert_eq!(from_s.iterations, model.iterations);
+    assert_eq!(from_s.labels, model.labels);
+    assert!(from_s.predict(&x).is_err());
+    Ok(())
+}
+
+#[test]
+fn affinity_handles_ties_and_absent_exemplars() -> Result<()> {
+    let x = Matrix::ones((4, 2));
+    let mut cfg = AffinityPropagation::default();
+    assert_eq!(cfg.fit(&x)?.center_indices, vec![0]);
+    cfg.preference = Preference::Shared(1.);
+    assert_eq!(cfg.fit(&x)?.center_indices, vec![0, 1, 2, 3]);
+    cfg.preference = Preference::Shared(-1e5);
+    cfg.max_iter = 1;
+    let model = cfg.fit(&array![[0.], [2.], [5.]])?;
+    assert!(!model.converged);
+    assert!(model.center_indices.is_empty());
+    assert_eq!(model.predict(&array![[2.]])?, array![-1]);
+    assert!(cfg.fit_precomputed(&x).is_err());
+    cfg.preference = Preference::PerSample(array![1., 2.]);
+    assert!(cfg.fit(&x).is_err());
     Ok(())
 }

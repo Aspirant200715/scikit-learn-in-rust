@@ -83,6 +83,12 @@ theorem shift_step (n total squares old mean radius adjusted : Int)
   have bound := centroid_step n total squares old mean hn hm
   omega
 
+-- Affinity propagation: the support column includes the diagonal self-vote
+-- and positive votes. Excluding one row recovers the off-diagonal message.
+theorem availability (self vote other : Int) :
+    min 0 (self + max 0 vote + other - max 0 vote) = min 0 (self + other) := by
+  omega
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by
