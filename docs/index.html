@@ -83,6 +83,7 @@
         <button aria-pressed="false"><small>07</small>Weight nearby votes</button>
         <button aria-pressed="false"><small>08</small>Fill gaps &amp; select</button>
         <button aria-pressed="false"><small>09</small>Beat a baseline</button>
+        <button aria-pressed="false"><small>10</small>Classify short texts</button>
       </div>
       <article id="lesson">
         <h3 id="question">Why split before scaling?</h3>
@@ -160,6 +161,7 @@
         </tbody>
       </table>
       <p class="hint">16 features · 250k rows for scaling and ridge, 10k for density. Ridge and density use 512 queries.</p>
+      <p class="hint">Sparse text: the <a class="textlink" href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/sparse_text.rs">Rust demo ↗</a> stored 300,000 values across 100,000 documents and 50,003 terms. Peak RSS was 26.47 MiB on the same Mac.</p>
     </div>
   </section>
   <aside class="wrap support" id="support">

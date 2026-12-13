@@ -47,7 +47,8 @@ fn main() -> sklearn_rust::Result<()> {
 ## 🐍 Python
 
 From the clone, run `python -m pip install .` inside a virtual environment.
-This builds the Rust extension locally. NumPy is the only runtime dependency.
+This builds the Rust extension locally. NumPy is the only required runtime
+dependency. Install `python -m pip install '.[sparse]'` for SciPy sparse arrays.
 
 ```python
 from sklearn_rust import Ridge
@@ -60,7 +61,31 @@ print(model.predict([[4]]))  # [8.16666667]
 
 Browse the [Python bindings](https://dmoliveira.github.io/scikit-learn-in-rust/#python-api).
 Dense arrays are copied before releasing the GIL. Use `partial_fit` on `Ridge`,
-`StandardScaler`, `MaxAbsScaler`, `MinMaxScaler` or `GaussianNB` to bound batch size.
+`StandardScaler`, `MaxAbsScaler`, `MinMaxScaler` or any of the five naive Bayes
+classifiers to bound batch size.
+
+## 🗂️ Sparse text classification
+
+Fit the vocabulary on the training documents and reuse it for predictions:
+
+```python
+from sklearn_rust import MultinomialNB, TfidfVectorizer
+
+words = TfidfVectorizer(sparse_output=True)  # requires the sparse extra
+x = words.fit_transform(["rose soil", "garden rose", "score goal", "goal ball"])
+model = MultinomialNB().fit(x, ["plant", "plant", "sport", "sport"])
+print(model.predict(words.transform(["rose bloom", "goal kick"])))
+# ['plant' 'sport']
+```
+
+`CountVectorizer`, `TfidfTransformer` and `TfidfVectorizer` return dense arrays
+by default. With `sparse_output=True` they return SciPy CSR matrices.
+`TfidfTransformer`, `BernoulliNB`, `MultinomialNB` and `ComplementNB` accept
+sparse inputs directly. Discrete Bayes models use positive scalar smoothing.
+`CategoricalNB` accepts dense nonnegative integer codes.
+
+The [Rust example](examples/sparse_text.rs) trained on 100,000 documents
+with 50,003 terms at [26.47 MiB peak RSS](BENCHMARKS.md#a-wide-text-vocabulary).
 
 ## 📏 Evaluate a model
 
@@ -84,9 +109,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 43 | Ridge, KMeans, nearest neighbors, scalers, imputation, sparse coding, TF-IDF |
+| Rust core in this repository | 49 | Ridge, KMeans, nearest neighbors, scalers, naive Bayes, sparse coding, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 160 | Forests, boosting, SVMs, PCA, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 154 | Forests, boosting, SVMs, PCA, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -103,11 +128,13 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 
 ## 🔬 Validation and next steps
 
-- [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn.
+- [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn,
+  including [sparse text and held-out handwritten digits](tests/test_text.py).
 - [Lean 4](proofs/) checks identities behind shard merging, clustering, k-NN pruning,
-  voting and [mean and median baselines](proofs/Baselines.lean).
+  voting, [mean and median baselines](proofs/Baselines.lean) and
+  [naive Bayes likelihoods](proofs/NaiveBayes.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
-- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse Python input,
+- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse linear models,
   model persistence and additional bindings. Changes land by feature.
 
 ## ❤️ Support

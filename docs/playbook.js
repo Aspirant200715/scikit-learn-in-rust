@@ -150,6 +150,26 @@ test, truth = [[6], [7]], [13, 15]
 for model in [DummyRegressor(strategy="median"), Ridge()]:
     pred = model.fit(x, y).predict(test)
     print(round(mean_absolute_error(truth, pred), 2))`
+  },
+  {
+    title: "Which words carry the prediction?",
+    text: "TF-IDF discounts words that occur in many training documents. Multinomial naive Bayes learns word weights for each class. The words “bloom” and “kick” never appeared in training, so only “rose” and “goal” contribute to these predictions.",
+    try: "Query “bloom kick” alone and inspect the probabilities. With no known words the model falls back to its class priors. For large corpora use transform_sparse in Rust or sparse_output=True with SciPy in Python.",
+    imports: "feature_extraction::TfidfVectorizer, naive_bayes::MultinomialNB",
+    rust: `let docs = ["rose soil", "garden rose", "score goal", "goal ball"];
+let words = TfidfVectorizer::fit(&docs)?;
+let x = words.transform_sparse(&docs)?;
+let fit = MultinomialNB::default().fit(&x, &array![0, 0, 1, 1])?;
+let test = words.transform_sparse(&["rose bloom", "goal kick"])?;
+println!("{:?}", fit.predict(&test)?); // [0, 1]`,
+    python: `from sklearn_rust import MultinomialNB, TfidfVectorizer
+
+docs = ["rose soil", "garden rose", "score goal", "goal ball"]
+words = TfidfVectorizer()
+x = words.fit_transform(docs)
+fit = MultinomialNB().fit(x, [0, 0, 1, 1])
+test = words.transform(["rose bloom", "goal kick"])
+print(fit.predict(test))  # [0 1]`
   }
 ];
 
