@@ -5,6 +5,7 @@ use rayon::prelude::*;
 mod exact;
 mod outlier;
 mod search;
+pub(crate) use exact::weighted;
 pub use exact::{
     FittedKNeighborsClassifier, FittedKNeighborsRegressor, FittedRadiusNeighborsClassifier,
     FittedRadiusNeighborsRegressor, KNeighborsClassifier, KNeighborsRegressor,
@@ -12,6 +13,7 @@ pub use exact::{
 };
 pub use outlier::{FittedLocalOutlierFactor, LocalOutlierFactor};
 pub use search::{Index, NearestNeighbors};
+pub(crate) use search::{finish_neighbors, push_neighbor};
 
 /// The optional backend retains its KD-tree, ball-tree and generic estimators.
 #[cfg(feature = "full")]

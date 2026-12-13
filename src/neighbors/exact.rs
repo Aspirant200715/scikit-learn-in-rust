@@ -146,7 +146,7 @@ radius_options!(
 
 // Scale inverse distances by the smallest one to keep all weights in [0, 1].
 // With exact matches, only those rows receive weight, including duplicates.
-fn weighted(
+pub(crate) fn weighted(
     edges: &[(usize, f64)],
     weights: Weights,
 ) -> impl Iterator<Item = (usize, f64)> + Clone {

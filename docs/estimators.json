@@ -86,7 +86,7 @@
   {"module": "gaussian_process", "name": "GaussianProcessClassifier", "source": "ferrolearn"},
   {"module": "gaussian_process", "name": "GaussianProcessRegressor", "source": "ferrolearn"},
   {"module": "impute", "name": "IterativeImputer", "source": "ferrolearn"},
-  {"module": "impute", "name": "KNNImputer", "source": "ferrolearn"},
+  {"module": "impute", "name": "KNNImputer", "source": "core"},
   {"module": "impute", "name": "MissingIndicator", "source": "core"},
   {"module": "impute", "name": "SimpleImputer", "source": "core", "python": true},
   {"module": "isotonic", "name": "IsotonicRegression", "source": "core"},

@@ -99,4 +99,11 @@ theorem soft_clamp_delta (left right seed a unit : Int) :
     a*(left-right) := by
   grind
 
+-- In a missing-data distance, the total number of features p is common
+-- to every donor. After clearing the positive overlap counts m and n,
+-- only the observed sums of squares per shared coordinate decide order.
+theorem shared_distance_order (a b m n p : Nat) (hp : 0 < p) :
+    (p*a)*n ≤ (p*b)*m ↔ a*n ≤ b*m := by
+  rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_le_mul_left_iff hp]
+
 end Neighbors

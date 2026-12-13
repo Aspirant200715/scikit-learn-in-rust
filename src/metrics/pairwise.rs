@@ -7,6 +7,58 @@ use crate::{
 use ndarray::linalg::general_mat_mul;
 use rayon::prelude::*;
 
+/// Euclidean distances over jointly observed entries, scaled by the square
+/// root of (total columns / shared columns). A pair sharing no data gives NaN.
+pub fn nan_euclidean_distances(x: &Matrix, y: &Matrix) -> Result<Matrix> {
+    if x.is_empty()
+        || y.is_empty()
+        || x.ncols() != y.ncols()
+        || x.iter().chain(y).any(|v| v.is_infinite())
+    {
+        return Err("expected matching nonempty features with finite values or NaN");
+    }
+    let mut out = Matrix::zeros((x.nrows(), y.nrows()));
+    out.axis_iter_mut(Axis(0))
+        .into_par_iter()
+        .enumerate()
+        .try_for_each(|(i, mut row)| {
+            for (v, b) in row.iter_mut().zip(y.rows()) {
+                *v = nan_distance(x.row(i), b)?.unwrap_or(f64::NAN);
+            }
+            Ok(())
+        })?;
+    Ok(out)
+}
+
+pub(crate) fn nan_distance(
+    a: ndarray::ArrayView1<'_, f64>,
+    b: ndarray::ArrayView1<'_, f64>,
+) -> Result<Option<f64>> {
+    let deltas = a
+        .iter()
+        .zip(&b)
+        .filter_map(|(&u, &v)| (!u.is_nan() && !v.is_nan()).then_some(u - v));
+    let (mut shared, mut sum, mut nonzero) = (0usize, 0., false);
+    for d in deltas.clone() {
+        shared += 1;
+        sum += d * d;
+        nonzero |= d != 0.;
+    }
+    if shared == 0 {
+        return Ok(None);
+    }
+    let norm = if sum.is_normal() || !nonzero {
+        sum.sqrt()
+    } else {
+        deltas.fold(0., f64::hypot)
+    };
+    let distance = norm * (a.len() as f64 / shared as f64).sqrt();
+    if !distance.is_finite() {
+        return Err("distance overflow; rescale observed features");
+    }
+    Ok(Some(distance))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kernel {
     Linear,

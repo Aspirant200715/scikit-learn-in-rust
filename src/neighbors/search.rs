@@ -73,6 +73,26 @@ fn order(a: &Edge, b: &Edge) -> std::cmp::Ordering {
     a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))
 }
 
+// Partition every k additional candidates instead of maintaining a sorted
+// list. The new upper bound is also useful to prune KD-tree branches.
+pub(crate) fn push_neighbor(edges: &mut Vec<Edge>, edge: Edge, k: usize) -> Option<f64> {
+    edges.push(edge);
+    if edges.len() != k.saturating_mul(2) {
+        return None;
+    }
+    let cutoff = edges.select_nth_unstable_by(k - 1, order).1.1;
+    edges.truncate(k);
+    Some(cutoff)
+}
+
+pub(crate) fn finish_neighbors(edges: &mut Vec<Edge>, k: usize) {
+    if edges.len() > k {
+        edges.select_nth_unstable_by(k, order);
+        edges.truncate(k);
+    }
+    edges.sort_unstable_by(order);
+}
+
 struct Search<'a, 'b> {
     train: &'a Matrix,
     row: ArrayView1<'a, f64>,
@@ -91,12 +111,10 @@ impl Search<'_, '_> {
         if !d.is_finite() {
             return Err("distance overflow; rescale input features");
         }
-        if d <= self.cutoff {
-            self.edges.push((i, d));
-            if self.edges.len() == self.k.saturating_mul(2) {
-                self.cutoff = self.edges.select_nth_unstable_by(self.k - 1, order).1.1;
-                self.edges.truncate(self.k);
-            }
+        if d <= self.cutoff
+            && let Some(bound) = push_neighbor(self.edges, (i, d), self.k)
+        {
+            self.cutoff = bound;
         }
         Ok(())
     }
@@ -188,11 +206,7 @@ impl Index {
         } else {
             search.descend(&self.order, 0)?;
         }
-        if edges.len() > k {
-            edges.select_nth_unstable_by(k, order);
-            edges.truncate(k);
-        }
-        edges.sort_unstable_by(order);
+        finish_neighbors(edges, k);
         Ok(())
     }
     pub(crate) fn search(&self, row: ArrayView1<f64>, edges: &mut Vec<Edge>) -> Result<()> {

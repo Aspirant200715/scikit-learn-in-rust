@@ -1,6 +1,9 @@
+//! Impute NaNs using training statistics or neighboring observations.
 use crate::{Matrix, Result, Vector, preprocessing::quantile};
+mod knn;
 #[cfg(feature = "full")]
-pub use ferrolearn_preprocess::{ImputeStrategy, IterativeImputer, KNNImputer, imputer as backend};
+pub use ferrolearn_preprocess::{ImputeStrategy, IterativeImputer, imputer as backend};
+pub use knn::{KNNImputer, NeighborImputation};
 
 #[derive(Clone, Copy)]
 pub enum Strategy {
@@ -94,25 +97,35 @@ impl Imputation {
 pub struct MissingIndicator {
     width: usize,
     columns: Vec<usize>,
+    error_on_new: bool,
 }
 
 impl MissingIndicator {
     pub fn fit(x: &Matrix) -> Result<Self> {
+        Self::fit_with_options(x, false, true)
+    }
+    pub fn fit_with_options(x: &Matrix, all_features: bool, error_on_new: bool) -> Result<Self> {
         validate(x)?;
         let columns = (0..x.ncols())
-            .filter(|&j| x.column(j).iter().any(|v| v.is_nan()))
+            .filter(|&j| all_features || x.column(j).iter().any(|v| v.is_nan()))
             .collect();
         Ok(Self {
             width: x.ncols(),
             columns,
+            error_on_new,
         })
     }
+    pub fn features(&self) -> &[usize] {
+        &self.columns
+    }
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        validate(x)?;
         if x.ncols() != self.width
-            || Self::fit(x)?
-                .columns
-                .iter()
-                .any(|j| self.columns.binary_search(j).is_err())
+            || (self.error_on_new
+                && (0..self.width).any(|j| {
+                    self.columns.binary_search(&j).is_err()
+                        && x.column(j).iter().any(|v| v.is_nan())
+                }))
         {
             return Err("unexpected columns or new missing values");
         }
