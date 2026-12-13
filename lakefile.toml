@@ -1,0 +1,7 @@
+name = "sklearnProofs"
+defaultTargets = ["Streaming"]
+
+[[lean_lib]]
+name = "Streaming"
+srcDir = "proofs"
+leanOptions = { warningAsError = true }

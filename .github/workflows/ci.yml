@@ -58,7 +58,6 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           auto-config: false
-          build: false
+          build: true
           test: false
           use-github-cache: false
-      - run: lean -DwarningAsError=true proofs/Streaming.lean
