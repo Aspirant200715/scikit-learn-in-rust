@@ -20,6 +20,30 @@ fn pca_variance_selection_and_whitening() -> Result<()> {
 }
 
 #[test]
+fn uncentered_svd_follows_offset_not_centered_variation() -> Result<()> {
+    let x = array![[10., -2.], [10., 0.], [10., 2.]];
+    let csr = csr::Features::from(&x).to_csr()?;
+    let pca = PCA::new(1).fit_matrix(&x)?;
+    assert!((pca.components()[[0, 1]] - 1.).abs() < 1e-12);
+    let svd = TruncatedSVD::new(1).fit_matrix(&csr)?;
+    assert!((svd.components()[[0, 0]] - 1.).abs() < 1e-12);
+    assert!(svd.explained_variance()[0] < 1e-20);
+    assert!(
+        (svd.transform(&csr)? - svd.transform(&x)?)
+            .mapv(f64::abs)
+            .sum()
+            < 1e-12
+    );
+    assert!(
+        (pca.transform(&csr)? - pca.transform(&x)?)
+            .mapv(f64::abs)
+            .sum()
+            < 1e-12
+    );
+    Ok(())
+}
+
+#[test]
 fn recover_blocks_and_pairwise_distances() -> Result<()> {
     let x = array![
         [8., 9., 1., 1.],

@@ -1,5 +1,9 @@
-use crate::{Axis, Matrix, Result, Vector, check};
+use crate::{Axis, Matrix, Result, Vector, check, csr::Features};
 use nalgebra::DMatrix;
+use rayon::prelude::*;
+
+mod truncated;
+pub use truncated::TruncatedSVD;
 
 /// Dense principal component analysis using a full, centered SVD.
 ///
@@ -34,6 +38,7 @@ pub struct Projection {
     explained_variance_ratio: Vector,
     noise_variance: f64,
     whiten: bool,
+    centered: bool,
 }
 
 // Request right vectors only. No n_samples × n_samples covariance matrix.
@@ -149,6 +154,7 @@ impl PCA {
             explained_variance,
             noise_variance,
             whiten: self.whiten,
+            centered: true,
         })
     }
 }
@@ -174,12 +180,43 @@ impl Projection {
         self.noise_variance
     }
 
-    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.components.ncols())?;
-        let mut z = (x - &self.mean).dot(&self.components.t());
+    /// Apply the projection to dense or compressed rows. Sparse inputs are
+    /// centered in the projected space to avoid materializing dense features.
+    pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let x = x.into();
+        if x.shape().1 != self.components.ncols() {
+            return Err("feature count mismatch");
+        }
+        let mut z = match x {
+            Features::Dense(x) => {
+                check(x, self.components.ncols())?;
+                if self.centered {
+                    (x - &self.mean).dot(&self.components.t())
+                } else {
+                    x.dot(&self.components.t())
+                }
+            }
+            Features::Sparse(x) => {
+                let mut z = Matrix::zeros((x.shape().0, self.components.nrows()));
+                z.axis_iter_mut(Axis(0))
+                    .into_par_iter()
+                    .with_min_len(128)
+                    .enumerate()
+                    .for_each(|(i, mut row)| {
+                        for (j, v) in x.row(i) {
+                            row.scaled_add(v, &self.components.column(j));
+                        }
+                    });
+                if self.centered {
+                    z -= &self.components.dot(&self.mean);
+                }
+                z
+            }
+        };
         if self.whiten {
             z /= &self.explained_variance.mapv(|v| v.sqrt().max(f64::EPSILON));
         }
+        check(&z, self.components.nrows())?;
         Ok(z)
     }
     pub fn inverse_transform(&self, z: &Matrix) -> Result<Matrix> {
@@ -189,7 +226,10 @@ impl Projection {
         } else {
             z.dot(&self.components)
         };
-        x += &self.mean;
+        if self.centered {
+            x += &self.mean;
+        }
+        check(&x, self.components.ncols())?;
         Ok(x)
     }
 }
