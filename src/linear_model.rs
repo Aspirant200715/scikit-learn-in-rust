@@ -1,9 +1,13 @@
-//! Dense least squares and additive, centered ridge statistics.
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
+//! Least squares, additive ridge statistics and sparse coordinate descent.
+use crate::{
+    Axis, Labels, Matrix, Result, Vector, argmax, check, classes, csr::Features, supervised,
+};
 use nalgebra::{DMatrix, DVector};
 use ndarray::{ArrayView1, ArrayView2};
 use rayon::prelude::*;
 
+mod coordinate;
+pub use coordinate::{CoordinateFit, ElasticNet, Lasso};
 mod robust;
 pub use robust::TheilSenRegressor;
 #[cfg(feature = "full")]
@@ -12,9 +16,11 @@ mod selection;
 pub use selection::{LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV};
 
 #[cfg(feature = "full")]
+pub use ferrolearn_linear as backend;
+#[cfg(feature = "full")]
 pub use ferrolearn_linear::{
-    ARDRegression, BayesianRidge, ElasticNet, ElasticNetCV, GammaRegressor, HuberRegressor, Lars,
-    Lasso, LassoCV, LassoLars, LogisticRegression, LogisticRegressionCV, MultiTaskElasticNet,
+    ARDRegression, BayesianRidge, ElasticNetCV, GammaRegressor, HuberRegressor, Lars, LassoCV,
+    LassoLars, LogisticRegression, LogisticRegressionCV, MultiTaskElasticNet,
     MultiTaskElasticNetCV, MultiTaskLasso, MultiTaskLassoCV, OrthogonalMatchingPursuit,
     PoissonRegressor, QuantileRegressor, RANSACRegressor, RidgeCV, RidgeClassifier,
     RidgeClassifierCV, SGDClassifier, SGDOneClassSVM, SGDRegressor, TweedieRegressor, sgd,
@@ -27,9 +33,20 @@ pub struct LinearModel {
 }
 
 impl LinearModel {
-    pub fn predict(&self, x: &Matrix) -> Result<Vector> {
-        check(x, self.coef.len())?;
-        Ok(x.dot(&self.coef) + self.intercept)
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        let x = x.into();
+        if x.shape().1 != self.coef.len() {
+            return Err("feature count mismatch");
+        }
+        match x {
+            Features::Dense(x) => {
+                check(x, self.coef.len())?;
+                Ok(x.dot(&self.coef) + self.intercept)
+            }
+            Features::Sparse(x) => Ok(Vector::from_shape_fn(x.shape().0, |i| {
+                x.row(i).map(|(j, v)| self.coef[j] * v).sum::<f64>() + self.intercept
+            })),
+        }
     }
 }
 

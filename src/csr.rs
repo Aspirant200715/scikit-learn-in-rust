@@ -58,6 +58,34 @@ impl CsrMatrix {
         self.values.len()
     }
 
+    /// Regroup stored entries by column in linear time, retaining row order.
+    pub fn transpose(&self) -> Self {
+        let mut offsets = vec![0; self.width + 1];
+        for &j in &self.indices {
+            offsets[j + 1] += 1;
+        }
+        for j in 0..self.width {
+            offsets[j + 1] += offsets[j];
+        }
+        let mut next = offsets[..self.width].to_vec();
+        let mut indices = vec![0; self.nnz()];
+        let mut values = vec![0.; self.nnz()];
+        for i in 0..self.shape().0 {
+            for (j, v) in self.row(i) {
+                let pos = next[j];
+                indices[pos] = i;
+                values[pos] = v;
+                next[j] += 1;
+            }
+        }
+        Self {
+            width: self.shape().0,
+            offsets,
+            indices,
+            values,
+        }
+    }
+
     pub fn row(&self, i: usize) -> impl Iterator<Item = (usize, f64)> + '_ {
         let range = self.offsets[i]..self.offsets[i + 1];
         self.indices[range.clone()]
