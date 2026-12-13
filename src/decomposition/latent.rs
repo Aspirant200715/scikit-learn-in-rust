@@ -8,7 +8,7 @@ mod ica;
 pub use factor::{FactorAnalysis, FactorModel, FactorRotation, FactorSolver};
 pub use ica::{FastICA, IcaAlgorithm, IcaContrast, IcaSolver, IcaWhiten, IndependentSources};
 
-fn mean(x: &Matrix) -> Result<Vector> {
+pub(super) fn mean(x: &Matrix) -> Result<Vector> {
     check(x, x.ncols())?;
     let origin = x.row(0);
     let mut offset = Vector::zeros(x.ncols());
@@ -24,7 +24,7 @@ fn mean(x: &Matrix) -> Result<Vector> {
     Ok(center)
 }
 
-fn project(x: Features<'_>, center: &Vector, coef: &Matrix) -> Result<Matrix> {
+pub(super) fn project(x: Features<'_>, center: &Vector, coef: &Matrix) -> Result<Matrix> {
     let (n, p) = x.shape();
     if p != center.len() {
         return Err("feature count mismatch");

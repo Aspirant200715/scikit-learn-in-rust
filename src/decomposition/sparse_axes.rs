@@ -1,0 +1,190 @@
+//! Sparse loadings from dictionary learning on transposed centered observations.
+use super::{DictionaryLearning, DictionaryMethod, MiniBatchDictionaryLearning, latent};
+use crate::{Matrix, Result, Vector, check, csr::Features};
+use nalgebra::DMatrix;
+
+/// Fit sparse, generally nonorthogonal axes. `alpha` controls sparsity
+/// of loadings; `ridge_alpha` regularizes scores of new observations.
+///
+/// ```
+/// use sklearn_rust::{array, decomposition::SparsePCA};
+/// let x = array![[1.,2.,0.],[-1.,-2.,0.],[0.,0.,3.],[0.,0.,-3.]];
+/// let fit = SparsePCA::new(2).fit(&x)?;
+/// let scores = fit.transform(&x)?;
+/// assert_eq!(fit.inverse_transform(&scores)?.dim(), x.dim());
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct SparsePCA {
+    pub n_components: Option<usize>,
+    pub alpha: f64,
+    pub ridge_alpha: f64,
+    pub max_iter: usize,
+    pub tol: f64,
+    pub method: DictionaryMethod,
+    pub seed: u32,
+}
+
+impl Default for SparsePCA {
+    fn default() -> Self {
+        Self {
+            n_components: None,
+            alpha: 1.,
+            ridge_alpha: 0.01,
+            max_iter: 1000,
+            tol: 1e-8,
+            method: DictionaryMethod::Lars,
+            seed: 0,
+        }
+    }
+}
+
+pub struct MiniBatchSparsePCA(pub MiniBatchDictionaryLearning);
+
+pub struct SparseAxes {
+    pub components: Matrix,
+    mean: Vector,
+}
+
+pub struct SparseProjection {
+    axes: SparseAxes,
+    encoder: Matrix,
+    /// Joint dictionary objective after each update.
+    pub errors: Vec<f64>,
+}
+
+impl SparseAxes {
+    fn new(mut components: Matrix, mean: Vector) -> Result<Self> {
+        for mut row in components.rows_mut() {
+            let norm = row.dot(&row).sqrt();
+            if !norm.is_finite() {
+                return Err("sparse loading overflow");
+            }
+            if norm > 0. {
+                let peak = row
+                    .iter()
+                    .copied()
+                    .fold(0_f64, |a, b| if b.abs() > a.abs() { b } else { a });
+                row /= norm.copysign(peak);
+            }
+        }
+        Ok(Self { components, mean })
+    }
+
+    // D = U S Vᵀ. The ridge encoder U diag(s/(s²+λ)) Vᵀ works for
+    // dependent or inactive components, including the λ=0 pseudoinverse.
+    fn encoder(&self, ridge: f64) -> Result<Matrix> {
+        let (k, p) = self.components.dim();
+        check(&self.components, self.mean.len())?;
+        let svd = DMatrix::from_fn(k, p, |i, j| self.components[[i, j]])
+            .try_svd(true, true, 5. * f64::EPSILON, 10_000)
+            .ok_or("sparse projection SVD failed")?;
+        let mut u = svd.u.unwrap();
+        let cutoff = f64::EPSILON * k.max(p) as f64 * svd.singular_values.max();
+        for (j, &s) in svd.singular_values.iter().enumerate() {
+            let weight = if ridge == 0. && s <= cutoff {
+                0.
+            } else {
+                s / (s * s + ridge)
+            };
+            u.column_mut(j).scale_mut(weight);
+        }
+        let encoder = u * svd.v_t.unwrap();
+        let out = Matrix::from_shape_fn((k, p), |(i, j)| encoder[(i, j)]);
+        check(&out, p)?;
+        Ok(out)
+    }
+
+    pub fn mean(&self) -> &Vector {
+        &self.mean
+    }
+
+    pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        latent::project(x.into(), &self.mean, &self.encoder(0.01)?)
+    }
+
+    pub fn inverse_transform(&self, z: &Matrix) -> Result<Matrix> {
+        check(z, self.components.nrows())?;
+        check(&self.components, self.mean.len())?;
+        let mut out = z.dot(&self.components);
+        out += &self.mean;
+        check(&out, self.mean.len())?;
+        Ok(out)
+    }
+}
+
+impl SparsePCA {
+    pub fn new(k: usize) -> Self {
+        Self {
+            n_components: Some(k),
+            ..Default::default()
+        }
+    }
+
+    pub fn fit(&self, x: &Matrix) -> Result<SparseProjection> {
+        self.fit_with_init(x, None)
+    }
+
+    /// Optional initial scores (samples × components) and loadings
+    /// (components × features) for the centered observations.
+    pub fn fit_with_init(
+        &self,
+        x: &Matrix,
+        init: Option<(&Matrix, &Matrix)>,
+    ) -> Result<SparseProjection> {
+        if !self.ridge_alpha.is_finite() || self.ridge_alpha < 0. {
+            return Err("expected a finite nonnegative ridge penalty");
+        }
+        let mean = latent::mean(x)?;
+        let cfg = DictionaryLearning {
+            n_components: Some(self.n_components.unwrap_or(x.ncols())),
+            alpha: self.alpha,
+            max_iter: self.max_iter,
+            tol: self.tol,
+            method: self.method,
+            seed: self.seed,
+            ..Default::default()
+        };
+        let data = (x - &mean).reversed_axes();
+        let pair = init.map(|(u, v)| (v.t().to_owned(), u.t().to_owned()));
+        let (model, code) =
+            cfg.fit_transform_with_init(&data, pair.as_ref().map(|(z, d)| (z, d)))?;
+        let axes = SparseAxes::new(code.reversed_axes(), mean)?;
+        let encoder = axes.encoder(self.ridge_alpha)?;
+        Ok(SparseProjection {
+            axes,
+            encoder,
+            errors: model.errors,
+        })
+    }
+}
+
+impl SparseProjection {
+    pub fn n_iter(&self) -> usize {
+        self.errors.len()
+    }
+    pub fn mean(&self) -> &Vector {
+        self.axes.mean()
+    }
+    pub fn components(&self) -> &Matrix {
+        &self.axes.components
+    }
+
+    /// Apply the fitted ridge encoder with implicit centering on CSR input.
+    pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        latent::project(x.into(), self.mean(), &self.encoder)
+    }
+
+    pub fn inverse_transform(&self, z: &Matrix) -> Result<Matrix> {
+        self.axes.inverse_transform(z)
+    }
+}
+
+impl MiniBatchSparsePCA {
+    pub fn fit(&self, x: &Matrix) -> Result<SparseAxes> {
+        let mean = latent::mean(x)?;
+        let data = (x - &mean).reversed_axes();
+        let components = self.0.fit(&data)?.transform(&data)?.reversed_axes();
+        SparseAxes::new(components, mean)
+    }
+}

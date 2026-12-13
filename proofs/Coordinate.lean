@@ -115,6 +115,14 @@ theorem inverse_diagonal (variance cross theta scale : Int)
     variance*theta - cross*theta = scale := by
   rw [← Int.sub_mul, reciprocal]
 
+-- Sparse PCA scores in a singular direction. A solution of the ridge
+-- equation minimizes squared reconstruction error plus λ times score².
+-- This includes a zero singular value and the unregularized limit.
+theorem sparse_score_gap (s y l z t : Int) (solve : (s*s+l)*z = s*y) :
+    (y-s*t)^2 + l*t^2 - ((y-s*z)^2 + l*z^2) = (s*s+l)*(t-z)^2 := by
+  have := congrArg (fun a => 2*(t-z)*a) solve
+  grind
+
 -- Bayesian ridge in one singular direction: the fitted response
 -- alpha*s²*y/(lambda+alpha*s²) and residual lambda*y/(lambda+alpha*s²)
 -- are orthogonal-coordinate contributions. Clear the common denominator.

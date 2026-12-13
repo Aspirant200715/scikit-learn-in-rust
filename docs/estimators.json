@@ -40,7 +40,7 @@
   {"module": "decomposition", "name": "NMF", "source": "core", "python": true},
   {"module": "decomposition", "name": "PCA", "source": "core", "python": true},
   {"module": "decomposition", "name": "SparseCoder", "source": "core"},
-  {"module": "decomposition", "name": "SparsePCA", "source": "ferrolearn"},
+  {"module": "decomposition", "name": "SparsePCA", "source": "core"},
   {"module": "decomposition", "name": "TruncatedSVD", "source": "core", "python": true},
   {"module": "discriminant_analysis", "name": "LinearDiscriminantAnalysis", "source": "core", "python": true},
   {"module": "discriminant_analysis", "name": "QuadraticDiscriminantAnalysis", "source": "core", "python": true},

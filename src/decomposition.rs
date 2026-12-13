@@ -1,5 +1,5 @@
 //! Principal components, sparse codes and online dictionary updates.
-use crate::{Axis, Matrix, Result, Vector, check};
+use crate::{Axis, Matrix, Result, check};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 mod coding;
@@ -8,6 +8,7 @@ mod kernel;
 mod latent;
 mod nonnegative;
 mod projection;
+mod sparse_axes;
 mod topics;
 pub use coding::{CodingAlgorithm, SparseCoding};
 pub use dictionary::{DictionaryLearning, DictionaryMethod, LearnedDictionary};
@@ -19,6 +20,7 @@ pub use latent::{
 pub use nonnegative::{MiniBatchNMF, NMF, NmfInit, NmfModel, NmfOptions, NmfSolver, OnlineNmf};
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
+pub use sparse_axes::{MiniBatchSparsePCA, SparseAxes, SparsePCA, SparseProjection};
 pub use topics::{LatentDirichletAllocation, TopicLearning, TopicModel};
 
 #[cfg(feature = "full")]
@@ -105,43 +107,5 @@ impl MiniBatchDictionaryLearning {
             }
         }
         Ok(coder)
-    }
-}
-
-/// Sparse PCA is dictionary learning on the transposed, centered observations.
-pub struct MiniBatchSparsePCA(pub MiniBatchDictionaryLearning);
-pub struct SparseAxes {
-    pub components: Matrix,
-    mean: Vector,
-}
-
-impl MiniBatchSparsePCA {
-    pub fn fit(&self, x: &Matrix) -> Result<SparseAxes> {
-        check(x, x.ncols())?;
-        let mean = x.mean_axis(Axis(0)).unwrap();
-        let data = (x - &mean).reversed_axes();
-        let mut components = self.0.fit(&data)?.transform(&data)?.reversed_axes();
-        for mut axis in components.rows_mut() {
-            let norm = axis.dot(&axis).sqrt();
-            if norm > 0. {
-                axis /= norm;
-            }
-        }
-        Ok(SparseAxes { components, mean })
-    }
-}
-impl SparseAxes {
-    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.mean.len())?;
-        let a = &self.components;
-        let mut gram = a.dot(&a.t());
-        gram.diag_mut().mapv_inplace(|v| v + 0.01);
-        let k = a.nrows();
-        let inv = nalgebra::DMatrix::from_fn(k, k, |i, j| gram[[i, j]])
-            .try_inverse()
-            .ok_or("singular axes")?;
-        Ok((x - &self.mean)
-            .dot(&a.t())
-            .dot(&Matrix::from_shape_fn((k, k), |(i, j)| inv[(i, j)])))
     }
 }
