@@ -1,8 +1,13 @@
-//! Sparse codes via coordinate descent and online dictionary updates.
+//! Principal components, sparse codes and online dictionary updates.
 use crate::{Axis, Matrix, Result, Vector, check};
 use ndarray::ArrayView1;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
+mod projection;
+pub use projection::{PCA, Projection};
+
+#[cfg(feature = "full")]
+pub use ferrolearn_decomp as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_decomp::*;
 

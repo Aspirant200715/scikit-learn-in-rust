@@ -1,6 +1,25 @@
 use sklearn_rust::{cluster::*, decomposition::*, manifold::ClassicalMDS, *};
 
 #[test]
+fn pca_variance_selection_and_whitening() -> Result<()> {
+    let train = array![[7., 0.], [13., 0.], [10., 1.], [10., -1.]];
+    let fit = PCA::with_variance_ratio(0.85)
+        .with_whiten(true)
+        .fit_matrix(&train)?;
+    assert_eq!(fit.components().dim(), (1, 2));
+    assert!((fit.explained_variance_ratio()[0] - 0.9).abs() < 1e-12);
+    assert!((fit.noise_variance() - 2. / 3.).abs() < 1e-12);
+    let z = fit.transform(&train)?;
+    assert!((z.column(0).dot(&z.column(0)) - 3.).abs() < 1e-12);
+    let test = array![[17., 4.]];
+    let recon = fit.inverse_transform(&fit.transform(&test)?)?;
+    assert!((recon - array![[17., 0.]]).mapv(f64::abs).sum() < 1e-12);
+    assert!(PCA::new(3).fit_matrix(&train).is_err());
+    assert!(fit.inverse_transform(&test).is_err());
+    Ok(())
+}
+
+#[test]
 fn recover_blocks_and_pairwise_distances() -> Result<()> {
     let x = array![
         [8., 9., 1., 1.],
