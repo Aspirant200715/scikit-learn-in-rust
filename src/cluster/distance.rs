@@ -20,7 +20,7 @@ pub enum DistanceMetric {
     Precomputed,
 }
 
-pub(super) struct Distances<'a> {
+pub(crate) struct Distances<'a> {
     x: Features<'a>,
     metric: DistanceMetric,
     norms: Vec<f64>,

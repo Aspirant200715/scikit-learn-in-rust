@@ -556,6 +556,14 @@ Large sparse graphs with few requested modes use a restarted Krylov basis
 and check the eigenpair residuals. Small graphs and dense kernels use a
 full symmetric eigendecomposition.
 
+`ClassicalMDS(k).fit(&distances)` double-centers squared distances and
+returns principal coordinates and their eigenvalues. Start from dense or
+CSR features with `fit_with_metric`. `MDS::new(k)` refines a classical
+map by minimizing stress. For ordinal data set `metric_mds: false`:
+the Rust solver sorts the nonzero dissimilarities once, pools ties, and
+fits a monotone curve each iteration. Choose `MdsInit::Random` for seeded
+restarts. Both scaling methods store a full sample-by-sample distance matrix.
+
 Use `SparseRandomProjection::new(k)` to choose the width, or `Default::default()`
 to use the Johnson–Lindenstrauss bound. A fitted sparse map's `transform_sparse`
 keeps inputs and outputs in CSR. Its column index stores only sampled weights;
@@ -663,9 +671,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 120 | All 14 clustering paths, spectral embedding, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| Rust core in this repository | 121 | All 14 clustering paths, multidimensional scaling, spectral embedding, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 83 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 82 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

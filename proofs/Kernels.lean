@@ -68,4 +68,19 @@ theorem projection_energy (axes d k input moment : Int)
   have := congrArg (fun v => axes*v) per_axis
   grind
 
+-- Double-centering a squared Euclidean dissimilarity yields -2 times
+-- the centered inner product. m and q are the first and second moments.
+theorem classical_scaling (x y m q : Int) :
+    (x-y)^2 - (x^2 - 2*x*m + q) - (y^2 - 2*y*m + q) + 2*(q-m^2) =
+      -2*(x-m)*(y-m) := by
+  grind
+
+-- For one SMACOF edge, p is the separation projected on the previous
+-- unit direction. It cannot exceed the new distance d. The quadratic
+-- majorizer touches the stress at p = d and dominates it elsewhere.
+theorem stress_bound (d p delta : Int) (hp : p ≤ d) (h : 0 ≤ delta) :
+    (d-delta)^2 ≤ d^2 + delta^2 - 2*p*delta := by
+  have := Int.mul_le_mul_of_nonneg_right hp h
+  grind
+
 end Kernels
