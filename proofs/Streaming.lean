@@ -28,6 +28,21 @@ theorem centered_merge (a b x y u v : Int) :
       a*b*(y-x)*(v-u) := by
   grind
 
+-- Interpolate a feature value x between two distinct quantile landmarks
+-- a and b, with reference ranks lo and hi. Interpolation on the inverse
+-- map recovers x after clearing both spans.
+theorem quantile_roundtrip (a b lo hi x : Int) :
+    let rank := (b-x)*lo + (x-a)*hi
+    ((b-a)*hi-rank)*a + (rank-(b-a)*lo)*b = (b-a)*(hi-lo)*x := by
+  dsimp
+  grind
+
+-- For repeated landmarks, reversing the rank order reflects the
+-- midpoint about one half, expressed here in double-rank units.
+theorem quantile_tie (lo hi last : Nat) (h : lo ≤ hi) (top : hi ≤ last) :
+    (lo+hi) + ((last-hi)+(last-lo)) = 2*last := by
+  omega
+
 -- The correction to a diagonal (variance) cannot be negative.
 theorem variance_correction (a b x y : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) :
     0 ≤ a*b*(y-x)*(y-x) := by

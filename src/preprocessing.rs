@@ -4,6 +4,8 @@ use rayon::prelude::*;
 
 mod scaling;
 pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustScaler};
+mod quantiles;
+pub use quantiles::{QuantileMap, QuantileOutput, QuantileTransformer};
 mod labels;
 pub use labels::{LabelBinarizer, LabelEncoder, MultiLabelBinarizer};
 mod categorical;
@@ -17,7 +19,7 @@ pub use function::{FittedFunction, FunctionTransformer};
 pub use ferrolearn_preprocess as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{
-    KBinsDiscretizer, PowerTransformer, QuantileTransformer, SplineTransformer, TargetEncoder,
+    KBinsDiscretizer, PowerTransformer, SplineTransformer, TargetEncoder,
 };
 
 #[derive(Clone, Copy)]

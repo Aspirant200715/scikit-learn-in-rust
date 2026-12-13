@@ -886,6 +886,19 @@ in order and replays them on new rows. Use `fit_with_linear` to supply a
 different linear estimator, or `n_nearest_features` to sample predictors
 by absolute correlation. The latter builds a square correlation matrix.
 
+## 📊 Transform skewed features
+
+`QuantileTransformer::new(101)` estimates 101 landmarks per feature.
+It maps values to training ranks or, with `QuantileOutput::Normal`, to
+normal scores. Repeated interior landmarks share a midpoint rank. Values
+past the training range are clipped, so `inverse_transform` cannot recover
+how far beyond the range they were.
+
+Dense fits accept sample weights and skip NaNs. On CSR data,
+`transform_sparse` changes stored entries only. By default a fit counts
+implicit zeros without expanding them; use `ignore_implicit_zeros` to
+estimate ranks just from stored values. [Sparse and weighted checks →](tests/quantile_map.rs)
+
 ## 🧩 Encode categories
 
 `LabelEncoder` learns a sorted target vocabulary. `LabelBinarizer` uses
@@ -975,8 +988,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 158 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 49 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 159 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 48 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
