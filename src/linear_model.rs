@@ -6,6 +6,12 @@ use nalgebra::{DMatrix, DVector};
 use ndarray::{ArrayView1, ArrayView2};
 use rayon::prelude::*;
 
+mod active;
+mod pursuit;
+pub use pursuit::{
+    OrthogonalMatchingPursuit, OrthogonalMatchingPursuitCV, PursuitFit, PursuitPath,
+    PursuitSelection,
+};
 mod coordinate;
 pub use coordinate::{
     AlphaGrid, CoordinateFit, CoordinateSelection, ElasticNet, ElasticNetCV, Lasso, LassoCV,
@@ -23,15 +29,14 @@ pub use robust::TheilSenRegressor;
 #[cfg(feature = "full")]
 mod selection;
 #[cfg(feature = "full")]
-pub use selection::{LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV};
+pub use selection::{LarsCV, LassoLarsCV, LassoLarsIC};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::{
-    HuberRegressor, Lars, LassoLars, LogisticRegressionCV, OrthogonalMatchingPursuit,
-    QuantileRegressor, RANSACRegressor, RidgeCV, RidgeClassifier, RidgeClassifierCV, SGDClassifier,
-    SGDOneClassSVM, SGDRegressor, sgd,
+    HuberRegressor, Lars, LassoLars, LogisticRegressionCV, QuantileRegressor, RANSACRegressor,
+    RidgeCV, RidgeClassifier, RidgeClassifierCV, SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd,
 };
 
 #[derive(Clone, Debug)]

@@ -95,6 +95,13 @@ impl CsrMatrix {
             .zip(self.values[range].iter().copied())
     }
 
+    pub(crate) fn value(&self, i: usize, j: usize) -> f64 {
+        let start = self.offsets[i];
+        self.indices[start..self.offsets[i + 1]]
+            .binary_search(&j)
+            .map_or(0., |k| self.values[start + k])
+    }
+
     pub(crate) fn row_mut(&mut self, i: usize) -> (&[usize], &mut [f64]) {
         let range = self.offsets[i]..self.offsets[i + 1];
         (&self.indices[range.clone()], &mut self.values[range])

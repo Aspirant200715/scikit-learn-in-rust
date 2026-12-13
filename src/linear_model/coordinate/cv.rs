@@ -192,8 +192,7 @@ impl Validation<'_> {
 
     fn fold(&self, f: usize, paths: &[PenaltyPath]) -> Result<Vec<f64>> {
         let (n, k) = (self.y.nrows(), self.options.cv);
-        let start = f * (n / k) + f.min(n % k);
-        let end = start + n / k + usize::from(f < n % k);
+        let Range { start, end } = crate::validation_range(n, k, f);
         let mut solver = {
             let ids: Vec<_> = (0..start).chain(end..n).collect();
             let x = Basis::select(self.x, Some(&ids))?;

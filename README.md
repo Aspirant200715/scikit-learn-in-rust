@@ -228,6 +228,21 @@ Each fold fits its own intercept and reuses the previous solution at the
 next penalty. `parallel_folds` bounds simultaneous fold workspaces (default
 two). Inspect `fit.paths` for the held-out error at every setting.
 
+### Choose a fixed feature budget
+
+`OrthogonalMatchingPursuit` adds the feature most correlated with the
+current residual, then refits the selected slopes by thin QR. Scale the
+features first if their units are arbitrary. Set `with_n_nonzero_coefs(k)`
+for a budget or `with_tol(t)` for a residual sum-of-squares threshold.
+For dense and CSR inputs, fitting uses O(nk + k² + p) extra memory for
+n rows, p features and k selected columns. `path()` stores slopes only
+for the selected columns at each step.
+
+`OrthogonalMatchingPursuitCV::default().select(&x, &y, Some(8), true)?`
+compares up to eight features. It applies each training projection to
+held-out rows and reports one validation error per fold and budget.
+[Independent refit and wide CSR checks →](tests/pursuit.rs)
+
 ## 📉 Regression with uncertainty
 
 `BayesianRidge` learns the noise precision α and one coefficient precision
@@ -770,9 +785,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 134 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
-| Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 69 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 136 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, orthogonal matching pursuit, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| Local selection with FerroLearn solvers | 3 | LarsCV, LassoLarsCV, LassoLarsIC |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 68 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

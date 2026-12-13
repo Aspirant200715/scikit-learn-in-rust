@@ -96,6 +96,13 @@ fn argmax(scores: ndarray::ArrayView1<f64>) -> usize {
     (1..scores.len()).fold(0, |best, j| if scores[j] > scores[best] { j } else { best })
 }
 
+// Contiguous K-fold validation. Remainder rows go to the first few folds.
+fn validation_range(n: usize, count: usize, fold: usize) -> std::ops::Range<usize> {
+    debug_assert!(fold < count && count <= n);
+    let start = fold * (n / count) + fold.min(n % count);
+    start..start + n / count + usize::from(fold < n % count)
+}
+
 fn folds(n: usize, count: usize) -> Result<Vec<(Vec<usize>, Vec<usize>)>> {
     if count < 2 || count > n {
         return Err("require 2 <= folds <= n_samples");

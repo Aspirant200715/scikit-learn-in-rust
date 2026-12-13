@@ -160,4 +160,23 @@ theorem sparse_residual_update (rows : List (Int × Int)) (delta mean mass : Int
     simp only [List.map_cons, List.sum_cons]
     grind
 
+-- OMP appends a new orthogonal direction q. With the denominator
+-- cleared, taking the projection step reduces residual energy by the
+-- squared correlation divided by the energy of q. Each pair is (q,r).
+theorem pursuit_energy (rows : List (Int × Int)) (energy cross : Int)
+    (e : (rows.map (fun r => r.1^2)).sum = energy)
+    (c : (rows.map (fun r => r.1*r.2)).sum = cross) :
+    (rows.map (fun r => (energy*r.2 - cross*r.1)^2)).sum =
+      energy^2 * (rows.map (fun r => r.2^2)).sum - energy*cross^2 := by
+  suffices (rows.map (fun r => (energy*r.2 - cross*r.1)^2)).sum =
+      energy^2 * (rows.map (fun r => r.2^2)).sum -
+      2*energy*cross * (rows.map (fun r => r.1*r.2)).sum +
+      cross^2 * (rows.map (fun r => r.1^2)).sum by grind
+  clear e c
+  induction rows with
+  | nil => simp
+  | cons head tail ih =>
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
 end Coordinate

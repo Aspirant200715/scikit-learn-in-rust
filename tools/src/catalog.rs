@@ -3,12 +3,7 @@ use serde::Deserialize;
 use std::{collections::BTreeSet, fs, path::Path};
 
 const INDEX: &str = "docs/estimators.json";
-const COMPOSED: [&str; 4] = [
-    "LarsCV",
-    "LassoLarsCV",
-    "LassoLarsIC",
-    "OrthogonalMatchingPursuitCV",
-];
+const COMPOSED: [&str; 3] = ["LarsCV", "LassoLarsCV", "LassoLarsIC"];
 
 #[derive(Deserialize)]
 pub struct Entry {

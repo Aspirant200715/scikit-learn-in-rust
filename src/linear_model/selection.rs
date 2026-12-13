@@ -1,4 +1,4 @@
-use super::{Lars, LassoLars, LinearModel, OrthogonalMatchingPursuit};
+use super::{Lars, LassoLars, LinearModel};
 use crate::{Axis, Fit, Matrix, Result, Vector, folds, supervised};
 use ferrolearn_core::HasCoefficients;
 
@@ -38,9 +38,6 @@ fn select<P: Copy>(
 pub struct LarsCV {
     pub cv: usize,
 }
-pub struct OrthogonalMatchingPursuitCV {
-    pub cv: usize,
-}
 pub struct LassoLarsCV {
     pub cv: usize,
     pub alphas: Vec<f64>,
@@ -67,18 +64,6 @@ impl LarsCV {
                 .fit(a, b)
                 .map(coefficients)
                 .map_err(|_| "LARS fit failed")
-        })
-    }
-}
-
-impl OrthogonalMatchingPursuitCV {
-    pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<LinearModel> {
-        select(x, y, self.cv, &counts(x, self.cv)?, |a, b, k| {
-            OrthogonalMatchingPursuit::new()
-                .with_n_nonzero_coefs(k)
-                .fit(a, b)
-                .map(coefficients)
-                .map_err(|_| "OMP fit failed")
         })
     }
 }
