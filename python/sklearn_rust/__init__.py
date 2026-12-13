@@ -16,6 +16,9 @@ from .ensemble import (
     GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor,
 )
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
+from .feature_selection import (
+    GenericUnivariateSelect, SelectFdr, SelectFpr, SelectFwe, SelectKBest, SelectPercentile,
+)
 from .kernel_approximation import (
     AdditiveChi2Sampler, KernelCenterer, Nystroem, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
 )
@@ -36,6 +39,7 @@ __all__ = [
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
     "Binarizer", "Normalizer",
     "SimpleImputer", "VarianceThreshold",
+    "GenericUnivariateSelect", "SelectFdr", "SelectFpr", "SelectFwe", "SelectKBest", "SelectPercentile",
     "DummyClassifier", "DummyRegressor",
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
     "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",

@@ -21,6 +21,7 @@ mod logistic;
 mod metrics;
 mod naive_bayes;
 mod neighbors;
+mod selection;
 mod semi_supervised;
 mod transforms;
 mod tree;
@@ -277,6 +278,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<transforms::Scaler>()?;
     m.add_class::<transforms::Impute>()?;
     m.add_class::<transforms::Variance>()?;
+    m.add_function(wrap_pyfunction!(selection::class_scores, m)?)?;
+    m.add_function(wrap_pyfunction!(selection::regression_scores, m)?)?;
+    m.add_function(wrap_pyfunction!(selection::select_columns, m)?)?;
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
