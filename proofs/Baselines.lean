@@ -20,13 +20,16 @@ theorem split_gain_square (a b l r : Int) :
   unfold splitGain
   grind
 
-theorem split_gain_nonneg (a b l r : Int) : 0 ≤ splitGain a b l r := by
-  rw [split_gain_square]
-  by_cases h : 0 ≤ b*l-a*r
+private theorem square_nonneg (v : Int) : 0 ≤ v*v := by
+  by_cases h : 0 ≤ v
   · exact Int.mul_nonneg h h
-  · have neg : 0 ≤ -(b*l-a*r) := by omega
+  · have neg : 0 ≤ -v := by omega
     have := Int.mul_nonneg neg neg
     grind
+
+theorem split_gain_nonneg (a b l r : Int) : 0 ≤ splitGain a b l r := by
+  rw [split_gain_square]
+  exact square_nonneg _
 
 theorem gini_gain_nonneg (a b : Int) (bins : List (Int × Int)) :
     0 ≤ (bins.map (fun p => splitGain a b p.1 p.2)).sum := by
@@ -35,6 +38,28 @@ theorem gini_gain_nonneg (a b : Int) (bins : List (Int × Int)) :
   | cons p ps ih =>
     simp only [List.map_cons, List.sum_cons]
     exact Int.add_nonneg (split_gain_nonneg _ _ _ _) ih
+
+-- Adding a tree increases n·Σe² − (Σe)² by the sum of squared
+-- differences between its error and those of the earlier trees.
+private theorem disagreement (x : Int) (es : List Int) :
+    0 ≤ (es.length : Int)*x*x - 2*x*es.sum + (es.map (fun e => e*e)).sum := by
+  induction es with
+  | nil => simp
+  | cons y ys ih =>
+    have := square_nonneg (x-y)
+    simp only [List.length_cons, Int.natCast_add, Int.natCast_one, List.sum_cons, List.map_cons]
+    grind
+
+-- The forest's squared error is at most the mean of the individual
+-- squared errors, pointwise. Multiply through by n² to avoid division.
+theorem forest_mean_bound (errors : List Int) :
+    errors.sum*errors.sum ≤ (errors.length : Int)*(errors.map (fun e => e*e)).sum := by
+  induction errors with
+  | nil => simp
+  | cons x xs ih =>
+    have := disagreement x xs
+    simp only [List.length_cons, Int.natCast_add, Int.natCast_one, List.sum_cons, List.map_cons]
+    grind
 
 -- Pair the smallest target with the largest, and so on. Any median m
 -- lies in every resulting interval, including for an even number of rows.
