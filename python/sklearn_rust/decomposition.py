@@ -102,6 +102,117 @@ class FactorAnalysis(_Latent):
         return float(self.score_samples(X).mean())
 
 
+def _dictionary_options(model, method, left, right):
+    k = model.n_components
+    settings = (None if k is None else _integer(k, "n_components", 1), model.alpha,
+                _integer(model.max_iter, "max_iter", 0), model.tol, method, _seed(model.random_state))
+    if (left is None) != (right is None):
+        raise ValueError("Supply both initial factors together")
+    return settings, None if left is None else (_array(left), _array(right))
+
+
+class _Coding(_Transformer):
+    _params = ("transform_algorithm", "transform_n_nonzero_coefs", "transform_alpha",
+               "split_sign", "positive_code", "transform_max_iter")
+
+    def _options(self):
+        budget = self.transform_n_nonzero_coefs
+        if budget is not None:
+            budget = _integer(budget, "transform_n_nonzero_coefs", 1)
+        alpha = self.transform_alpha if self.transform_alpha is not None else getattr(self, "alpha", None)
+        return (self.transform_algorithm, budget, alpha, self.split_sign, self.positive_code,
+                _integer(self.transform_max_iter, "transform_max_iter", 1))
+
+    def _atoms(self):
+        if not hasattr(self, "components_"):
+            raise ValueError("Call fit first")
+        return self.components_
+
+    def transform(self, X, y=None):
+        return _native.sparse_code(_array(X), self._atoms(), self._options(), False)
+
+    def inverse_transform(self, X):
+        return _native.sparse_code(_array(X), self._atoms(), self._options(), True)
+
+    def get_feature_names_out(self, input_features=None):
+        prefix = type(self).__name__.lower()
+        count = len(self._atoms()) * (2 if self.split_sign else 1)
+        return np.array([f"{prefix}{i}" for i in range(count)], dtype=object)
+
+
+class SparseCoder(_Coding):
+    """Encode rows against a fixed dictionary; no fitting is required."""
+    _params = ("dictionary",) + _Coding._params
+
+    def __init__(self, dictionary, *, transform_algorithm="omp", transform_n_nonzero_coefs=None,
+                 transform_alpha=None, split_sign=False, positive_code=False, transform_max_iter=1000):
+        self.dictionary = dictionary
+        self.transform_algorithm, self.transform_alpha = transform_algorithm, transform_alpha
+        self.transform_n_nonzero_coefs = transform_n_nonzero_coefs
+        self.split_sign, self.positive_code = split_sign, positive_code
+        self.transform_max_iter = transform_max_iter
+
+    def _atoms(self):
+        return _array(self.dictionary)
+
+    def fit(self, X, y=None):
+        x, d = _array(X), self._atoms()
+        if (x.ndim != 2 or d.ndim != 2 or not x.size or not d.size or x.shape[1] != d.shape[1]
+                or not np.isfinite(x).all() or not np.isfinite(d).all()):
+            raise ValueError("Expected finite observations and atoms with matching widths")
+        self.n_features_in_, self.n_components_ = x.shape[1], d.shape[0]
+        return self
+
+
+class DictionaryLearning(_Coding):
+    """Alternate L1 coding and constrained updates to a learned dictionary."""
+    _params = ("n_components", "alpha", "max_iter", "tol", "fit_algorithm", "code_init",
+               "dict_init", "random_state", "positive_dict") + _Coding._params
+
+    def __init__(self, n_components=None, *, alpha=1., max_iter=1000, tol=1e-8,
+                 fit_algorithm="lars", transform_algorithm="omp", transform_n_nonzero_coefs=None,
+                 transform_alpha=None, code_init=None, dict_init=None, split_sign=False,
+                 random_state=None, positive_code=False, positive_dict=False, transform_max_iter=1000):
+        self.n_components, self.alpha, self.max_iter, self.tol = n_components, alpha, max_iter, tol
+        self.fit_algorithm, self.transform_algorithm = fit_algorithm, transform_algorithm
+        self.transform_n_nonzero_coefs, self.transform_alpha = transform_n_nonzero_coefs, transform_alpha
+        self.code_init, self.dict_init = code_init, dict_init
+        self.split_sign, self.random_state = split_sign, random_state
+        self.positive_code, self.positive_dict = positive_code, positive_dict
+        self.transform_max_iter = transform_max_iter
+
+    def fit_transform(self, X, y=None):
+        x = _array(X)
+        settings, pair = _dictionary_options(self, self.fit_algorithm, self.code_init, self.dict_init)
+        self.components_, z, self.error_ = _native.learn_dictionary(
+            x, settings, self._options(), self.positive_dict, pair)
+        self.n_features_in_, self.n_iter_ = x.shape[1], len(self.error_)
+        return z
+
+    def fit(self, X, y=None):
+        self.fit_transform(X)
+        return self
+
+
+class SparsePCA(_Components):
+    """Learn sparse loadings and project new rows with a cached ridge encoder."""
+    _params = ("n_components", "alpha", "ridge_alpha", "max_iter", "tol", "method",
+               "U_init", "V_init", "random_state")
+
+    def __init__(self, n_components=None, *, alpha=1., ridge_alpha=.01, max_iter=1000,
+                 tol=1e-8, method="lars", U_init=None, V_init=None, random_state=None):
+        self.n_components, self.alpha, self.ridge_alpha = n_components, alpha, ridge_alpha
+        self.max_iter, self.tol, self.method = max_iter, tol, method
+        self.U_init, self.V_init, self.random_state = U_init, V_init, random_state
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        settings, pair = _dictionary_options(self, self.method, self.U_init, self.V_init)
+        model = _native.SparseAxes(x, settings, self.ridge_alpha, pair)
+        self.__dict__.update(model.attributes())
+        return self._store(model, x)
+
+
 class LatentDirichletAllocation(_Transformer):
     """Variational Bayes topics for dense and sparse document counts."""
     _params = ("n_components", "doc_topic_prior", "topic_word_prior", "learning_method",

@@ -18,6 +18,7 @@ mod coordinate;
 mod covariance;
 mod cross_decomposition;
 mod decomposition;
+mod dictionary;
 mod discriminant;
 mod features;
 mod forest;
@@ -240,6 +241,9 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<covariance::Covariance>()?;
     m.add_class::<cross_decomposition::Paired>()?;
     m.add_class::<decomposition::Axes>()?;
+    m.add_class::<dictionary::SparseAxes>()?;
+    m.add_function(wrap_pyfunction!(dictionary::learn_dictionary, m)?)?;
+    m.add_function(wrap_pyfunction!(dictionary::sparse_code, m)?)?;
     m.add_class::<latent::Latent>()?;
     m.add_class::<nonnegative::Nonnegative>()?;
     m.add_class::<topics::Topics>()?;

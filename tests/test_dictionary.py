@@ -1,0 +1,98 @@
+"""Compare learned atoms, sparse codes and projections with scikit-learn."""
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+from scipy.sparse import csr_array
+from sklearn import decomposition as sk
+from sklearn.base import clone
+
+from sklearn_rust import DictionaryLearning, SparseCoder, SparsePCA
+
+
+def signals(n, p):
+    rng = np.random.default_rng(781)
+    return rng.normal(size=(n, 3)) @ rng.normal(size=(3, p)) + rng.normal(0, .17, (n, p))
+
+
+@pytest.mark.parametrize("algorithm", ["omp", "lars", "lasso_lars", "lasso_cd", "threshold"])
+@pytest.mark.parametrize("split", [False, True])
+def test_fixed_dictionary_and_split_reconstruction(algorithm, split):
+    x = signals(52, 13)
+    d = np.random.default_rng(7153).normal(size=(8, 13))
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    options = dict(transform_algorithm=algorithm, transform_n_nonzero_coefs=3,
+                   transform_alpha=.21, split_sign=split)
+    model = clone(SparseCoder(d, **options))
+    ref = sk.SparseCoder(d, **options)
+    # Training is optional for fixed atoms.
+    z = model.transform(x)
+    expected = ref.transform(x)
+    assert_allclose(z, expected, atol=2e-6)
+    assert_allclose(model.inverse_transform(z), ref.inverse_transform(expected), atol=2e-6)
+    assert_allclose(model.fit_transform(x), z)
+    assert len(model.get_feature_names_out()) == z.shape[1]
+
+
+@pytest.mark.parametrize("method", ["lars", "cd"])
+@pytest.mark.parametrize("shape,k", [((38, 7), 4), ((17, 48), 3), ((7, 13), 10)])
+@pytest.mark.parametrize("epochs", [0, 6])
+def test_seeded_svd_and_atom_replacement(shape, k, epochs, method):
+    x = signals(*shape)
+    cfg = dict(n_components=k, alpha=.39, max_iter=epochs, fit_algorithm=method,
+               transform_n_nonzero_coefs=2, random_state=89)
+    model, ref = clone(DictionaryLearning(**cfg)), sk.DictionaryLearning(**cfg)
+    z, expected = model.fit_transform(x), ref.fit_transform(x)
+    assert model.n_iter_ == ref.n_iter_
+    assert_allclose(model.error_, ref.error_, atol=1e-6)
+    assert_allclose(model.components_, ref.components_, atol=1e-6)
+    assert_allclose(z, expected, atol=4e-6)
+    assert_allclose(model.inverse_transform(z), ref.inverse_transform(expected), atol=4e-6)
+    if epochs:
+        query = signals(9, shape[1])
+        assert_allclose(model.transform(query), ref.transform(query), atol=1e-5)
+
+
+@pytest.mark.parametrize("positive", [False, True])
+def test_warm_start_and_positive_codes(positive):
+    rng = np.random.default_rng(527)
+    x = np.abs(signals(33, 17))
+    z, d = rng.random((33, 4)), rng.random((4, 17))
+    cfg = dict(n_components=4, fit_algorithm="cd", transform_algorithm="lasso_cd", alpha=.75,
+               positive_dict=positive, positive_code=positive, max_iter=4, random_state=16,
+               code_init=z, dict_init=d)
+    model = DictionaryLearning(**cfg).fit(x)
+    ref = sk.DictionaryLearning(**cfg).fit(x)
+    assert_allclose(model.error_, ref.error_, rtol=1e-6)
+    assert_allclose(model.components_, ref.components_, atol=1e-6)
+    assert_allclose(model.transform(x[:5]), ref.transform(x[:5]), atol=1e-5)
+
+
+@pytest.mark.parametrize("method", ["lars", "cd"])
+@pytest.mark.parametrize("ridge", [0., .01, 3.])
+@pytest.mark.parametrize("warm", [False, True])
+def test_sparse_axes_scores_and_out_of_sample_reconstruction(method, ridge, warm):
+    x = signals(64, 11) + np.arange(11)
+    rng = np.random.default_rng(372)
+    init = dict(U_init=rng.normal(size=(64, 3)), V_init=rng.normal(size=(3, 11))) if warm else {}
+    cfg = dict(n_components=3, method=method, alpha=.7, ridge_alpha=ridge,
+               max_iter=7, random_state=14, **init)
+    model, ref = clone(SparsePCA(**cfg)), sk.SparsePCA(**cfg)
+    assert_allclose(model.fit_transform(x), ref.fit_transform(x), atol=3e-6)
+    assert model.n_iter_ == ref.n_iter_
+    assert_allclose(model.error_, ref.error_, rtol=1e-7)
+    assert_allclose(model.mean_, ref.mean_)
+    assert_allclose(model.components_, ref.components_, atol=1e-6)
+    query = x[:8, ::-1]
+    z, expected = model.transform(csr_array(query)), ref.transform(query)
+    assert_allclose(z, expected, atol=1e-5)
+    assert_allclose(model.inverse_transform(z), ref.inverse_transform(expected), atol=1e-5)
+
+
+def test_invalid_initializations_and_control_combinations():
+    x = signals(12, 4)
+    for model in [DictionaryLearning(positive_code=True), DictionaryLearning(dict_init=x),
+                  SparsePCA(ridge_alpha=-.1), SparsePCA(method="bad"),
+                  SparsePCA(3, U_init=x, V_init=x), SparseCoder(x, transform_algorithm="bad"),
+                  SparseCoder(x, transform_n_nonzero_coefs=13)]:
+        with pytest.raises(ValueError):
+            model.fit_transform(x)
