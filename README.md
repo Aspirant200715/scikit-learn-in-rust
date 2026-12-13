@@ -899,6 +899,12 @@ Dense fits accept sample weights and skip NaNs. On CSR data,
 implicit zeros without expanding them; use `ignore_implicit_zeros` to
 estimate ranks just from stored values. [Sparse and weighted checks →](tests/quantile_map.rs)
 
+`PowerTransformer` estimates a smooth transformation by maximum likelihood
+for each column. Its default Yeo–Johnson method accepts negative numbers
+and zero. For strictly positive features, use `PowerMethod::BoxCox`.
+Both methods skip missing observations, preserve NaNs and standardize the
+result by default. [Likelihood and inverse checks →](tests/power.rs)
+
 ## 🧩 Encode categories
 
 `LabelEncoder` learns a sorted target vocabulary. `LabelBinarizer` uses
@@ -988,8 +994,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 159 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 48 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 160 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 47 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

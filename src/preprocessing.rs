@@ -6,6 +6,8 @@ mod scaling;
 pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustScaler};
 mod quantiles;
 pub use quantiles::{QuantileMap, QuantileOutput, QuantileTransformer};
+mod power;
+pub use power::{PowerMap, PowerMethod, PowerTransformer};
 mod labels;
 pub use labels::{LabelBinarizer, LabelEncoder, MultiLabelBinarizer};
 mod categorical;
@@ -18,9 +20,7 @@ pub use function::{FittedFunction, FunctionTransformer};
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_preprocess::{
-    KBinsDiscretizer, PowerTransformer, SplineTransformer, TargetEncoder,
-};
+pub use ferrolearn_preprocess::{KBinsDiscretizer, SplineTransformer, TargetEncoder};
 
 #[derive(Clone, Copy)]
 pub enum Norm {

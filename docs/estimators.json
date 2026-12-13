@@ -184,7 +184,7 @@
   {"module": "preprocessing", "name": "OneHotEncoder", "source": "core"},
   {"module": "preprocessing", "name": "OrdinalEncoder", "source": "core"},
   {"module": "preprocessing", "name": "PolynomialFeatures", "source": "core"},
-  {"module": "preprocessing", "name": "PowerTransformer", "source": "ferrolearn"},
+  {"module": "preprocessing", "name": "PowerTransformer", "source": "core"},
   {"module": "preprocessing", "name": "QuantileTransformer", "source": "core"},
   {"module": "preprocessing", "name": "RobustScaler", "source": "core", "python": true},
   {"module": "preprocessing", "name": "SplineTransformer", "source": "ferrolearn"},

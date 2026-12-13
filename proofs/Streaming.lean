@@ -43,6 +43,14 @@ theorem quantile_tie (lo hi last : Nat) (h : lo ≤ hi) (top : hi ≤ last) :
     (lo+hi) + ((last-hi)+(last-lo)) = 2*last := by
   omega
 
+-- Power transformation: T is the fitted feature and D its derivative
+-- in λ. Rescaling T by a factor a(λ) adds b/a to the ratio
+-- Cov(T,D)/Var(T), b=a'. This is the term removed by the log Jacobian.
+-- Here v=Var(T), c=Cov(T,D). Clear a²*v in the identity.
+theorem power_score_shift (a b v c jacobian : Int) :
+    (a*a*c + a*b*v) - (a*a*jacobian + a*b)*v = a*a*(c-jacobian*v) := by
+  grind
+
 -- The correction to a diagonal (variance) cannot be negative.
 theorem variance_correction (a b x y : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) :
     0 ≤ a*b*(y-x)*(y-x) := by
