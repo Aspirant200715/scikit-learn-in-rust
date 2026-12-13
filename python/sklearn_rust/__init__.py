@@ -10,6 +10,7 @@ __all__ = [
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
     "Binarizer", "Normalizer",
     "SimpleImputer", "VarianceThreshold",
+    "DummyClassifier", "DummyRegressor",
 ]
 
 
@@ -267,6 +268,34 @@ class _Classifier:
 
     def score(self, X, y):
         return metrics.accuracy_score(y, self.predict(X))
+
+
+class DummyClassifier(_Classifier, _Estimator):
+    """Predict the most frequent training label, reporting training priors."""
+
+    def fit(self, X, y):
+        x = _array(X)
+        classes, codes = self._labels(y)
+        model = _native.Prior(x, codes)
+        self.classes_, self.class_prior_ = classes, np.asarray(model.priors())
+        return self._store(model, x)
+
+    def predict_proba(self, X):
+        return self._fitted().probabilities(_array(X))
+
+
+class DummyRegressor(_Regressor, _Estimator):
+    """Constant prediction learned from the training targets."""
+    _params = ("strategy",)
+
+    def __init__(self, *, strategy="mean"):
+        self.strategy = strategy
+
+    def fit(self, X, y):
+        x = _array(X)
+        model = _native.Constant(x, _array(y), self.strategy)
+        self.constant_ = np.array([[model.constant()]])
+        return self._store(model, x)
 
 
 class GaussianNB(_Classifier, _Estimator):

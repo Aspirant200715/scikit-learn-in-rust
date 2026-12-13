@@ -30,11 +30,6 @@ pub mod discriminant_analysis {
         LDA as LinearDiscriminantAnalysis, QDA as QuadraticDiscriminantAnalysis,
     };
 }
-pub mod dummy {
-    pub use ferrolearn_model_sel::{
-        DummyClassifier, DummyClassifierStrategy, DummyRegressor, DummyRegressorStrategy,
-    };
-}
 pub mod isotonic {
     pub use ferrolearn_linear::isotonic::*;
 }

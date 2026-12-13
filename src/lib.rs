@@ -16,6 +16,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub mod cluster;
 pub mod decomposition;
+pub mod dummy;
 pub mod ensemble;
 pub mod feature_extraction;
 pub mod feature_selection;

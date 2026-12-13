@@ -4,7 +4,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import cluster, feature_selection, impute, linear_model, naive_bayes, neighbors, preprocessing
 from sklearn.metrics import adjusted_rand_score
-from sklearn import metrics
+from sklearn import dummy, metrics
 from sklearn.base import clone
 
 import sklearn_rust as rust
@@ -28,6 +28,19 @@ def test_classification_scores():
         kwargs = {"pos_label": "late"} if name == "f1_score" else {}
         assert_allclose(getattr(rust.metrics, name)(y, pred, **kwargs),
                         getattr(metrics, name)(y, pred, **kwargs))
+
+
+def test_baselines_ignore_query_features(data):
+    x, y, query = data
+    labels = np.where(y < 0, "first", "second")
+    model = rust.DummyClassifier().fit(x, labels)
+    ref = dummy.DummyClassifier().fit(x, labels)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    assert_allclose(model.predict_proba(query), ref.predict_proba(query))
+    for strategy in ["mean", "median"]:
+        reg = rust.DummyRegressor(strategy=strategy).fit(x, y)
+        control = dummy.DummyRegressor(strategy=strategy).fit(x, y)
+        assert_allclose(reg.predict(query), control.predict(query))
 
 
 @pytest.fixture
