@@ -61,4 +61,28 @@ theorem radius_window (d radius rest : Int) (hr : 0 ≤ radius) (hs : 0 ≤ rest
     have := Int.mul_pos (show 0 < d-radius by omega) (show 0 < d+radius by omega)
     grind
 
+-- A KD-tree can prune the entire opposite branch only when the split
+-- plane is strictly farther than the current radius. Equality can be a tie.
+theorem prune_far_branch (query pivot point r rest : Int) (hr : 0 ≤ r) (hs : 0 ≤ rest)
+    (far : (query + r < pivot ∧ pivot ≤ point) ∨ (pivot < query - r ∧ point ≤ pivot)) :
+    r*r < (point-query)*(point-query) + rest := by
+  by_cases inside : (point-query)*(point-query) + rest ≤ r*r
+  · have := radius_window (point-query) r rest hr hs inside
+    omega
+  · omega
+
+-- LOF compares the mean density of neighbors to the query's own density.
+-- In common-denominator units this inequality says that when all neighbors
+-- are at least as dense, the ratio is at least one (for positive denominator).
+theorem density_ratio (neighbors : List Nat) (localDensity : Nat)
+    (denser : ∀ d ∈ neighbors, localDensity ≤ d) :
+    neighbors.length * localDensity ≤ neighbors.sum := by
+  induction neighbors with
+  | nil => simp
+  | cons d ds ih =>
+    have h := denser d (by simp)
+    have tail := ih (fun v hv => denser v (List.mem_cons_of_mem _ hv))
+    simp only [List.length_cons, List.sum_cons, Nat.add_mul, Nat.one_mul]
+    omega
+
 end Neighbors
