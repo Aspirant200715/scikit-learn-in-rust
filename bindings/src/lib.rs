@@ -2,7 +2,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
-    cluster::{Clusters, DBSCAN, KMeans},
+    cluster::DBSCAN,
     linear_model::{ElasticNet, LinearModel, LinearRegression, RidgeStats},
     naive_bayes::GaussianNB,
     neighbors::KernelDensity,
@@ -12,6 +12,7 @@ use sklearn_rust::{
 mod baselines;
 mod bayesian;
 mod boosting;
+mod centroid;
 mod covariance;
 mod decomposition;
 mod discriminant;
@@ -163,51 +164,6 @@ impl Bayes {
     }
 }
 
-#[pyclass]
-struct Centroids(Clusters);
-#[pymethods]
-impl Centroids {
-    #[new]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        n_clusters: usize,
-        max_iter: usize,
-        seed: u64,
-    ) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
-        py.detach(|| {
-            KMeans {
-                n_clusters,
-                max_iter,
-                seed,
-            }
-            .fit(&x)
-        })
-        .map(Self)
-        .map_err(invalid)
-    }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
-            .map_err(invalid)?
-            .into_pyarray(py))
-    }
-    fn centers<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
-        self.0.centers.clone().into_pyarray(py)
-    }
-    fn labels<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<usize>> {
-        self.0.labels.clone().into_pyarray(py)
-    }
-    fn inertia(&self) -> f64 {
-        self.0.inertia
-    }
-    fn iterations(&self) -> usize {
-        self.0.iterations
-    }
-}
-
 type DensityPartition<'py> = (
     Bound<'py, PyArray1<isize>>,
     Bound<'py, PyArray1<usize>>,
@@ -300,7 +256,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Bayes>()?;
     m.add_class::<naive_bayes::Discrete>()?;
     m.add_class::<naive_bayes::Categories>()?;
-    m.add_class::<Centroids>()?;
+    m.add_class::<centroid::Centroids>()?;
     m.add_class::<tree::Branches>()?;
     m.add_class::<forest::Grove>()?;
     m.add_class::<boosting::Boost>()?;

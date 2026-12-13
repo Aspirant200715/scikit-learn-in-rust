@@ -1,0 +1,147 @@
+use super::{X, Y, features::Input, invalid};
+use numpy::{IntoPyArray, PyArray1, PyArray2};
+use pyo3::prelude::*;
+use sklearn_rust::cluster::{CentroidInit, Clusters, KMeans, MiniBatchClusters, MiniBatchKMeans};
+
+enum Fit {
+    Lloyd(Clusters),
+    Mini(Box<MiniBatchClusters>),
+}
+
+#[pyclass]
+pub struct Centroids(Fit);
+
+type MiniOptions = (usize, Option<usize>, Option<usize>, f64, bool, bool);
+
+#[pymethods]
+impl Centroids {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: &Input,
+        settings: (usize, usize, u32, Option<usize>, f64),
+        initial: (&str, Option<X<'_>>),
+        weights: Option<Y<'_>>,
+        mini: Option<MiniOptions>,
+    ) -> PyResult<Self> {
+        let (n_clusters, max_iter, seed, n_init, tol) = settings;
+        let init = match initial {
+            ("k-means++", None) => CentroidInit::KMeansPlusPlus,
+            ("random", None) => CentroidInit::Random,
+            ("centers", Some(a)) => CentroidInit::Centers(a.as_array().to_owned()),
+            _ => {
+                return Err(invalid(
+                    "expected 'k-means++', 'random' or explicit centers",
+                ));
+            }
+        };
+        let weights = weights.map(|w| w.as_array().to_owned());
+        py.detach(move || {
+            let Some((
+                batch_size,
+                init_size,
+                max_no_improvement,
+                reassignment_ratio,
+                compute_labels,
+                online,
+            )) = mini
+            else {
+                return KMeans {
+                    n_clusters,
+                    max_iter,
+                    seed: seed.into(),
+                }
+                .fit_with_options(x.view(), weights.as_ref(), &init, n_init, tol)
+                .map(Fit::Lloyd);
+            };
+            let cfg = MiniBatchKMeans {
+                n_clusters,
+                init,
+                seed,
+                batch_size,
+                max_iter,
+                tol,
+                max_no_improvement,
+                init_size,
+                n_init,
+                reassignment_ratio,
+                compute_labels,
+            };
+            let fit = match (online, weights.as_ref()) {
+                (false, None) => cfg.fit(x.view()),
+                (false, Some(w)) => cfg.fit_with_sample_weight(x.view(), w),
+                (true, None) => cfg.partial_fit(x.view()),
+                (true, Some(w)) => cfg.partial_fit_with_sample_weight(x.view(), w),
+            }?;
+            Ok(Fit::Mini(Box::new(fit)))
+        })
+        .map(Self)
+        .map_err(invalid)
+    }
+    fn update(&mut self, py: Python<'_>, x: &Input, weights: Option<Y<'_>>) -> PyResult<()> {
+        let Fit::Mini(fit) = &mut self.0 else {
+            return Err(invalid("partial_fit requires MiniBatchKMeans"));
+        };
+        let weights = weights.map(|w| w.as_array().to_owned());
+        py.detach(|| match weights {
+            Some(ref w) => fit.partial_fit_with_sample_weight(x.view(), w),
+            None => fit.partial_fit(x.view()),
+        })
+        .map_err(invalid)
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        Ok(py
+            .detach(|| match &self.0 {
+                Fit::Lloyd(m) => m.predict(x.view()),
+                Fit::Mini(m) => m.predict(x.view()),
+            })
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        Ok(py
+            .detach(|| match &self.0 {
+                Fit::Lloyd(m) => m.transform(x.view()),
+                Fit::Mini(m) => m.transform(x.view()),
+            })
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+    fn score(&self, py: Python<'_>, x: &Input, weights: Option<Y<'_>>) -> PyResult<f64> {
+        let weights = weights.map(|w| w.as_array().to_owned());
+        py.detach(|| match (&self.0, weights.as_ref()) {
+            (Fit::Lloyd(m), None) => m.score(x.view()),
+            (Fit::Lloyd(m), Some(w)) => m.score_with_sample_weight(x.view(), w),
+            (Fit::Mini(m), None) => m.score(x.view()),
+            (Fit::Mini(m), Some(w)) => m.score_with_sample_weight(x.view(), w),
+        })
+        .map_err(invalid)
+    }
+    fn centers<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        match &self.0 {
+            Fit::Lloyd(m) => &m.centers,
+            Fit::Mini(m) => m.centers(),
+        }
+        .clone()
+        .into_pyarray(py)
+    }
+    fn labels<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray1<usize>>> {
+        match &self.0 {
+            Fit::Lloyd(m) => Some(&m.labels),
+            Fit::Mini(m) => m.labels.as_ref(),
+        }
+        .map(|v| v.clone().into_pyarray(py))
+    }
+    fn counts<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyArray1<f64>>> {
+        match &self.0 {
+            Fit::Lloyd(_) => None,
+            Fit::Mini(m) => Some(m.counts().clone().into_pyarray(py)),
+        }
+    }
+    fn diagnostics(&self) -> (Option<f64>, Option<usize>, Option<usize>) {
+        match &self.0 {
+            Fit::Lloyd(m) => (Some(m.inertia), Some(m.iterations), None),
+            Fit::Mini(m) => (m.inertia, m.n_iter, Some(m.n_steps)),
+        }
+    }
+}

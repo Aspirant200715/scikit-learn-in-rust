@@ -1,7 +1,9 @@
-"""Density connectivity, including core, border and noise assignments."""
+"""Density connectivity, weighted centroid fits and streaming updates."""
 import numpy as np
 import pytest
-from numpy.testing import assert_array_equal
+from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
+from sklearn import cluster
 from sklearn.base import clone
 from sklearn.cluster import DBSCAN
 from sklearn.datasets import make_moons
@@ -40,3 +42,87 @@ def test_dbscan_border_tie_and_inhibitory_weights():
     model.fit(x[:1])
     assert model.components_.shape == (0, 1)
     assert model.n_clusters_ == 0
+
+
+def cloud():
+    rng = np.random.default_rng(791)
+    x = rng.normal(size=(537, 13))
+    x[np.abs(x) < .96] = 0
+    x[:, :3] += rng.normal(size=(5, 3))[np.arange(len(x)) % 5]
+    w = rng.uniform(.2, 2.8, len(x))
+    w[::13] = 0
+    return x, w
+
+
+@pytest.mark.parametrize("name", ["KMeans", "MiniBatchKMeans"])
+@pytest.mark.parametrize("init", ["k-means++", "random", "explicit"])
+@pytest.mark.parametrize("compressed", [False, True])
+def test_weighted_clusters_and_unseen_distances(name, init, compressed):
+    x, w = cloud()
+    settings = dict(n_clusters=5, random_state=13, max_iter=25, n_init=3,
+                    tol=1e-5, init=init)
+    if init == "explicit":
+        settings.update(init=x[1:6].copy(), n_init=1)
+    if name == "MiniBatchKMeans":
+        settings.update(batch_size=48, init_size=113, max_no_improvement=15)
+    if compressed:
+        x = sparse.csc_matrix(x)
+    query = x[463:]
+    train = x[:463]
+    actual = getattr(rust, name)(**settings)
+    ref = getattr(cluster, name)(**settings).fit(train, sample_weight=w[:463])
+    labels = actual.fit_predict(train, sample_weight=w[:463])
+    assert clone(actual).n_clusters == 5
+    assert_allclose(actual.cluster_centers_, ref.cluster_centers_, atol=1e-12)
+    assert_array_equal(labels, ref.labels_)
+    assert_allclose(actual.inertia_, ref.inertia_, rtol=1e-12)
+    assert actual.n_iter_ == ref.n_iter_
+    if name == "MiniBatchKMeans":
+        assert actual.n_steps_ == ref.n_steps_
+        assert_allclose(actual._counts, ref._counts, atol=1e-13)
+    assert_array_equal(actual.get_feature_names_out(), ref.get_feature_names_out())
+    assert_array_equal(actual.predict(query), ref.predict(query))
+    assert_allclose(actual.transform(query), ref.transform(query), atol=1e-12)
+    assert_allclose(actual.score(query, sample_weight=w[463:]),
+                    ref.score(query, sample_weight=w[463:]), rtol=1e-12)
+
+
+@pytest.mark.parametrize("reassignment_ratio", [0., .5])
+@pytest.mark.parametrize("init", ["k-means++", "random", "explicit"])
+def test_online_assignment_counts_inertia_and_reassignment(reassignment_ratio, init):
+    x, w = cloud()
+    if init == "explicit":
+        init = x[5:10].copy()
+        init[0] += 1000  # deliberately leave one centroid with no neighbors
+    settings = dict(n_clusters=5, init=init, batch_size=28, random_state=118,
+                    reassignment_ratio=reassignment_ratio)
+    actual = rust.MiniBatchKMeans(**settings)
+    ref = cluster.MiniBatchKMeans(**settings)
+    for i, part in enumerate(np.array_split(np.arange(len(x)), [81, 82, 99, 153, 311, 401])):
+        batch = sparse.csr_matrix(x[part]) if i % 2 else x[part]
+        for model in [actual, ref]:
+            model.partial_fit(batch, sample_weight=w[part])
+        assert actual.n_steps_ == ref.n_steps_
+        assert_allclose(actual.cluster_centers_, ref.cluster_centers_, atol=1e-12)
+        assert_allclose(actual._counts, ref._counts, atol=1e-12)
+        assert_array_equal(actual.labels_, ref.labels_)
+        assert_allclose(actual.inertia_, ref.inertia_, rtol=1e-12)
+    before = actual.cluster_centers_.copy()
+    with pytest.raises(ValueError):
+        actual.partial_fit(x[:, :-1])
+    assert_array_equal(actual.cluster_centers_, before)
+    assert_array_equal(actual.predict(x), ref.predict(x))
+
+
+@pytest.mark.parametrize("tol", [0., .02])
+def test_minibatch_smoothed_inertia_and_stopping(tol):
+    x, _ = cloud()
+    opts = dict(n_clusters=4, random_state=19, compute_labels=False, max_iter=8,
+                max_no_improvement=None, tol=tol, batch_size=47)
+    ours = rust.MiniBatchKMeans(**opts).fit(x)
+    ref = cluster.MiniBatchKMeans(**opts).fit(x)
+    assert ours.n_steps_ == ref.n_steps_
+    assert not hasattr(ours, "labels_")
+    assert_allclose(ours.inertia_, ref.inertia_, rtol=1e-12)
+    assert_allclose(ours.cluster_centers_, ref.cluster_centers_, atol=1e-12)
+    assert_allclose(ours.score(x), ref.score(x), rtol=1e-12)

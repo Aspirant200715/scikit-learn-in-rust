@@ -9,7 +9,7 @@
   {"module": "cluster", "name": "HDBSCAN", "source": "ferrolearn"},
   {"module": "cluster", "name": "KMeans", "source": "core", "python": true},
   {"module": "cluster", "name": "MeanShift", "source": "ferrolearn"},
-  {"module": "cluster", "name": "MiniBatchKMeans", "source": "core"},
+  {"module": "cluster", "name": "MiniBatchKMeans", "source": "core", "python": true},
   {"module": "cluster", "name": "OPTICS", "source": "ferrolearn"},
   {"module": "cluster", "name": "SpectralBiclustering", "source": "core"},
   {"module": "cluster", "name": "SpectralClustering", "source": "ferrolearn"},
