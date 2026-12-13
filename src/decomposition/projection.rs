@@ -1,6 +1,5 @@
 use crate::{Axis, Matrix, Result, Vector, check, csr::Features};
 use nalgebra::DMatrix;
-use rayon::prelude::*;
 
 mod incremental;
 mod truncated;
@@ -212,16 +211,7 @@ impl Projection {
                 }
             }
             Features::Sparse(x) => {
-                let mut z = Matrix::zeros((x.shape().0, self.components.nrows()));
-                z.axis_iter_mut(Axis(0))
-                    .into_par_iter()
-                    .with_min_len(128)
-                    .enumerate()
-                    .for_each(|(i, mut row)| {
-                        for (j, v) in x.row(i) {
-                            row.scaled_add(v, &self.components.column(j));
-                        }
-                    });
+                let mut z = x.dot_transposed(&self.components);
                 if self.centered {
                     z -= &self.components.dot(&self.mean);
                 }

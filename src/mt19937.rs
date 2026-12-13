@@ -1,4 +1,5 @@
 //! MT19937 draws compatible with NumPy's seeded RandomState.
+mod sampling;
 const SIZE: usize = 624;
 
 pub(crate) struct Mt19937 {

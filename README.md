@@ -343,11 +343,20 @@ with 50,003 terms at [26.47 MiB peak RSS](BENCHMARKS.md#a-wide-text-vocabulary).
 | `PCA` | Full centered SVD; optional whitening and variance-fraction selection | Dense data that fits in memory |
 | `IncrementalPCA` | Update a truncated basis with `partial_fit` | Dense batches; batch boundaries can affect the result |
 | `TruncatedSVD` | Full uncentered SVD on dense data, seeded randomized SVD on CSR | Sparse text where centering would fill in zeros |
+| `GaussianRandomProjection` | Seeded Gaussian axes with variance `1/k` | Reuse a fixed map across batches without a decomposition |
+| `SparseRandomProjection` | Signed weights with default density `1/√p` | Wide CSR inputs where a dense map would be expensive |
 
-All three support `transform` and `inverse_transform`. Python `IncrementalPCA.fit`
+All five support `transform` and `inverse_transform`. Python `IncrementalPCA.fit`
 also accepts sparse input and densifies one batch at a time. The
 [projection lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection)
 shows how centering changes the axis that gets retained.
+
+Use `SparseRandomProjection::new(k)` to choose the width, or `Default::default()`
+to use the Johnson–Lindenstrauss bound. A fitted sparse map's `transform_sparse`
+keeps inputs and outputs in CSR. Its column index stores only sampled weights;
+the [billion-column test](tests/random_projection.rs) exercises this path.
+Calling `inverse_transform` explicitly builds and caches a dense pseudoinverse.
+It finds a minimum-norm reconstruction, so the original row may differ.
 
 ## 🧩 Fill missing values
 
@@ -445,9 +454,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 104 | Bayesian ridge, ARD, iterative and KNN imputation, polynomial features, categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
+| Rust core in this repository | 106 | Random projections, Bayesian ridge, ARD, iterative and KNN imputation, polynomial features, categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 99 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 97 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

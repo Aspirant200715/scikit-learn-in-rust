@@ -38,9 +38,6 @@ pub mod pipeline {
     pub use ferrolearn_core::pipeline::*;
     pub use ferrolearn_model_sel::{FeatureUnion, make_pipeline, make_union};
 }
-pub mod random_projection {
-    pub use ferrolearn_preprocess::{GaussianRandomProjection, SparseRandomProjection};
-}
 pub mod svm {
     pub use ferrolearn_linear::{
         Kernel, LinearKernel, LinearSVC, LinearSVR, NuSVC, NuSVR, OneClassSVM, PolynomialKernel,

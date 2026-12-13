@@ -1,5 +1,6 @@
 //! Compressed sparse rows. Each row stores sorted, distinct feature indices.
-use crate::{Matrix, Result};
+use crate::{Axis, Matrix, Result};
+use rayon::prelude::*;
 
 /// A finite matrix backed by `O(rows + stored entries)` memory.
 #[derive(Clone, Debug)]
@@ -106,6 +107,22 @@ impl CsrMatrix {
                 row[j] = v;
             }
         }
+        out
+    }
+
+    /// Apply rows of a dense linear map to each sparse input row.
+    pub(crate) fn dot_transposed(&self, axes: &Matrix) -> Matrix {
+        debug_assert_eq!(self.width, axes.ncols());
+        let mut out = Matrix::zeros((self.shape().0, axes.nrows()));
+        out.axis_iter_mut(Axis(0))
+            .into_par_iter()
+            .with_min_len(128)
+            .enumerate()
+            .for_each(|(i, mut row)| {
+                for (j, v) in self.row(i) {
+                    row.scaled_add(v, &axes.column(j));
+                }
+            });
         out
     }
 

@@ -52,4 +52,20 @@ theorem quadratic_column_rank (p i j : Int) :
     2*p*i - i*(i-1) + 2*(j-i) := by
   grind
 
+-- A signed sparse projection adds +x or -x with equal probability when
+-- the coordinate is kept. Out of 2*d equally likely choices, 2*k keep it.
+-- The cross term with the accumulated projection cancels exactly.
+theorem sparse_sign_energy (d k acc x : Int) :
+    k*(acc+x)^2 + k*(acc-x)^2 + 2*(d-k)*acc^2 =
+      2*d*acc^2 + 2*k*x^2 := by
+  grind
+
+-- After scaling by 1/sqrt(density * number of axes), the expected
+-- squared norm equals the input norm. Clear the common denominators.
+theorem projection_energy (axes d k input moment : Int)
+    (per_axis : d*moment = k*input) :
+    d*(axes*moment) = (axes*k)*input := by
+  have := congrArg (fun v => axes*v) per_axis
+  grind
+
 end Kernels
