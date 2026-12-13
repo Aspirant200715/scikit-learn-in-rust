@@ -73,6 +73,17 @@ theorem spline_tangent (a b x w d dx : Int) :
     (b-(x+d*dx))*w = (b-x)*w - dx*(d*w) ∧
     (x+d*dx-a)*w = (x-a)*w + dx*(d*w) := by grind
 
+-- The moments on either side of a held-out fold combine independently
+-- of that fold. Cross multiply the variance numerator n * sum(x²) - sum(x)².
+theorem target_exclude (n held l h r ll hh rr : Int) :
+    ((n+held)-held)*((ll+hh+rr)-hh) - ((l+h+r)-h)*((l+h+r)-h) =
+      n*(ll+rr) - (l+r)*(l+r) := by grind
+
+-- Encoding with prior count s shrinks the gap to the global mean g
+-- by a factor n/(n+s). Clear the denominator n+s.
+theorem target_shrink (n s localMean g : Int) :
+    n*localMean + s*g - (n+s)*g = n*(localMean-g) := by grind
+
 -- The correction to a diagonal (variance) cannot be negative.
 theorem variance_correction (a b x y : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) :
     0 ≤ a*b*(y-x)*(y-x) := by

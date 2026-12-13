@@ -16,6 +16,8 @@ mod labels;
 pub use labels::{LabelBinarizer, LabelEncoder, MultiLabelBinarizer};
 mod categorical;
 pub use categorical::{DropCategory, OneHotEncoder, OrdinalEncoder};
+mod target;
+pub use target::{TargetEncoder, TargetMap, TargetType};
 mod polynomial;
 pub use polynomial::{PolynomialFeatures, PolynomialMap};
 mod function;
@@ -23,8 +25,6 @@ pub use function::{FittedFunction, FunctionTransformer};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess as backend;
-#[cfg(feature = "full")]
-pub use ferrolearn_preprocess::TargetEncoder;
 
 #[derive(Clone, Copy)]
 pub enum Norm {

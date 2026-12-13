@@ -930,6 +930,13 @@ or `OneHotEncoder` for one indicator block per column. These Rust types
 accept strings or comparable numeric values. [Encoding checks](tests/encoding.rs)
 include a sparse round trip with 10,000 categories.
 
+`TargetEncoder::fit_transform` returns a fitted map and cross-fitted
+training features. Each training row uses only targets from other folds.
+New categories use the training mean or class proportions. To keep related
+observations together, supply fold IDs with `fit_transform_with_folds`.
+The implementation combines moments on either side of each held-out fold.
+[Leakage and leave-one-out checks →](tests/target_encoding.rs)
+
 ```rust
 use sklearn_rust::{array, preprocessing::{DropCategory, OneHotEncoder}};
 
@@ -1010,8 +1017,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 162 | All 35 linear model, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 45 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 163 | All 35 linear model, 19 preprocessing, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 44 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

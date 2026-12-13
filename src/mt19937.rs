@@ -81,11 +81,14 @@ impl Mt19937 {
     }
     pub fn permutation(&mut self, n: usize) -> Vec<usize> {
         let mut ids: Vec<_> = (0..n).collect();
-        for i in (1..n).rev() {
+        self.shuffle(&mut ids);
+        ids
+    }
+    pub fn shuffle<T>(&mut self, ids: &mut [T]) {
+        for i in (1..ids.len()).rev() {
             let j = self.interval(i);
             ids.swap(i, j);
         }
-        ids
     }
 }
 

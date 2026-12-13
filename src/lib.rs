@@ -107,6 +107,20 @@ fn validation_range(n: usize, count: usize, fold: usize) -> std::ops::Range<usiz
 // slice of each class in original row order. First appearance determines
 // the class order, so renaming a label never changes the split.
 fn stratified_folds(y: &Labels, count: usize) -> Result<Vec<Vec<usize>>> {
+    let ids = stratified_ids(y, count, None, true)?;
+    let mut folds = vec![Vec::new(); count];
+    for (i, &id) in ids.iter().enumerate() {
+        folds[id].push(i);
+    }
+    Ok(folds)
+}
+
+fn stratified_ids(
+    y: &Labels,
+    count: usize,
+    mut shuffle: Option<&mut mt19937::Mt19937>,
+    require_two: bool,
+) -> Result<Labels> {
     if !(2..=y.len()).contains(&count) {
         return Err("require 2 <= folds <= n_samples");
     }
@@ -119,25 +133,36 @@ fn stratified_folds(y: &Labels, count: usize) -> Result<Vec<Vec<usize>>> {
         });
         groups[j].push(i);
     }
-    if groups.iter().all(|g| g.len() < count) || groups.iter().any(|g| g.len() < 2) {
-        return Err("need two rows per class and at least one class as large as the fold count");
+    if groups.iter().all(|g| g.len() < count) || (require_two && groups.iter().any(|g| g.len() < 2))
+    {
+        return Err("insufficient observations per class for stratification");
     }
-    let mut folds = vec![Vec::new(); count];
+    let mut ids = Labels::zeros(y.len());
     let mut start = 0;
     for group in groups {
-        let mut offset = 0;
-        for (i, fold) in folds.iter_mut().enumerate() {
-            let extra = (i + count - start) % count < group.len() % count;
-            let end = offset + group.len() / count + usize::from(extra);
-            fold.extend_from_slice(&group[offset..end]);
-            offset = end;
+        let mut assignments = Vec::with_capacity(group.len());
+        if group.len() < count {
+            let wrapped = (start + group.len()).saturating_sub(count);
+            assignments.extend(0..wrapped);
+            assignments.extend(start..(start + group.len()).min(count));
+        } else {
+            for i in 0..count {
+                let extra = (i + count - start) % count < group.len() % count;
+                assignments.extend(std::iter::repeat_n(
+                    i,
+                    group.len() / count + usize::from(extra),
+                ));
+            }
+        }
+        if let Some(rng) = &mut shuffle {
+            rng.shuffle(&mut assignments);
         }
         start = (start + group.len()) % count;
+        for (i, f) in group.into_iter().zip(assignments) {
+            ids[i] = f;
+        }
     }
-    for fold in &mut folds {
-        fold.sort_unstable();
-    }
-    Ok(folds)
+    Ok(ids)
 }
 
 fn folds(n: usize, count: usize) -> Result<Vec<(Vec<usize>, Vec<usize>)>> {

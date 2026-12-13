@@ -189,7 +189,7 @@
   {"module": "preprocessing", "name": "RobustScaler", "source": "core", "python": true},
   {"module": "preprocessing", "name": "SplineTransformer", "source": "core", "python": true},
   {"module": "preprocessing", "name": "StandardScaler", "source": "core", "python": true},
-  {"module": "preprocessing", "name": "TargetEncoder", "source": "ferrolearn"},
+  {"module": "preprocessing", "name": "TargetEncoder", "source": "core"},
   {"module": "random_projection", "name": "GaussianRandomProjection", "source": "core", "python": true},
   {"module": "random_projection", "name": "SparseRandomProjection", "source": "core", "python": true},
   {"module": "semi_supervised", "name": "LabelPropagation", "source": "core", "python": true},
