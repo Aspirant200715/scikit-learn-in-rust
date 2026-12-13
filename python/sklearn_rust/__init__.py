@@ -9,6 +9,7 @@ from .decomposition import IncrementalPCA, PCA, TruncatedSVD
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
 from .linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
+from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 
 __all__ = [
     "GaussianNB", "DBSCAN", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
@@ -21,6 +22,7 @@ __all__ = [
     "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",
     "IncrementalPCA", "PCA", "TruncatedSVD",
     "ElasticNet", "Lasso", "LogisticRegression",
+    "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
 ]
 
 

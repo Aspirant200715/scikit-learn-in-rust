@@ -17,6 +17,7 @@ mod metrics;
 mod naive_bayes;
 mod neighbors;
 mod transforms;
+mod tree;
 
 type X<'a> = PyReadonlyArray2<'a, f64>;
 type Y<'a> = PyReadonlyArray1<'a, f64>;
@@ -271,6 +272,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<naive_bayes::Discrete>()?;
     m.add_class::<naive_bayes::Categories>()?;
     m.add_class::<Centroids>()?;
+    m.add_class::<tree::Branches>()?;
     m.add_function(wrap_pyfunction!(dbscan, m)?)?;
     m.add_class::<neighbors::NeighborVotes>()?;
     m.add_class::<neighbors::ClassMeans>()?;
