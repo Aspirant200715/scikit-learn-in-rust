@@ -12,6 +12,7 @@ use sklearn_rust::{
 mod baselines;
 mod features;
 mod metrics;
+mod naive_bayes;
 mod neighbors;
 mod transforms;
 
@@ -208,6 +209,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
     m.add_class::<Bayes>()?;
+    m.add_class::<naive_bayes::Discrete>()?;
     m.add_class::<Centroids>()?;
     m.add_class::<neighbors::NeighborVotes>()?;
     m.add_class::<neighbors::ClassMeans>()?;

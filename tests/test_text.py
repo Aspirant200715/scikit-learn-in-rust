@@ -3,6 +3,9 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
+from sklearn import naive_bayes
+from sklearn.base import clone
+from sklearn.datasets import load_digits
 from sklearn.feature_extraction import text
 
 import sklearn_rust as rust
@@ -56,3 +59,58 @@ def test_sparse_text_stays_proportional_to_stored_terms():
     z = rust.TfidfTransformer(sparse_output=True).fit_transform(x)
     assert z.shape == (n, n) and z.nnz == n
     assert_allclose(z.data, np.ones(n))
+
+
+@pytest.mark.parametrize("name,params", [
+    ("BernoulliNB", {"binarize": 3.5, "fit_prior": False}),
+    ("MultinomialNB", {"fit_prior": True}),
+    ("ComplementNB", {"norm": False}),
+    ("ComplementNB", {"norm": True}),
+])
+def test_mixed_sparse_batches_on_held_out_digits(name, params):
+    x, digits = load_digits(return_X_y=True)
+    y = digits * 100 - 41
+    train, query = x[:1400], x[1400:]
+    labels = y[:1400]
+    model = getattr(rust, name)(alpha=0.25, **params)
+    ref = getattr(naive_bayes, name)(alpha=0.25, **params).fit(train, labels)
+    assert clone(model).get_params() == model.get_params()
+    model.partial_fit(sparse.csr_array(train[:5]), labels[:5], classes=np.unique(labels))
+    model.partial_fit(train[5:], labels[5:])
+    for attr in ["classes_", "class_count_", "feature_count_", "feature_log_prob_", "class_log_prior_"]:
+        assert_allclose(getattr(model, attr), getattr(ref, attr), atol=1e-12)
+    assert_array_equal(model.predict(query), ref.predict(query))
+    assert_allclose(model.predict_log_proba(sparse.csc_matrix(query)), ref.predict_log_proba(query), atol=1e-10)
+    assert_allclose(model.predict_proba(query), ref.predict_proba(query), atol=1e-10)
+
+
+def test_train_only_text_pipeline_and_invalid_updates():
+    docs = ["garden rose", "rose soil", "goal goal ball", "score goal"]
+    labels = ["plant", "plant", "sport", "sport"]
+    test = ["rose bloom", "goal ball", "unseen", "score " * 5000]
+    words = rust.TfidfVectorizer(sparse_output=True).fit(docs)
+    model = rust.MultinomialNB().fit(words.transform(docs), labels)
+    ref_words = text.TfidfVectorizer().fit(docs)
+    ref = naive_bayes.MultinomialNB().fit(ref_words.transform(docs), labels)
+    query = words.transform(test)
+    assert_allclose(model.predict_proba(query), ref.predict_proba(ref_words.transform(test)))
+    assert_array_equal(model.predict(query)[:2], labels[::2])
+    before = model.feature_count_
+    with pytest.raises(ValueError):
+        model.partial_fit(-query, labels)
+    with pytest.raises(ValueError):
+        model.partial_fit(query, ["new"] * 4)
+    assert_array_equal(model.feature_count_, before)
+    with pytest.raises(ValueError):
+        rust.BernoulliNB(binarize=None).fit(query, labels)
+    with pytest.raises(ValueError):
+        rust.MultinomialNB(alpha=0).fit(query, labels)
+
+
+def test_log_probabilities_survive_probability_underflow():
+    x = [[1., 100.], [100., 1.]]
+    query = [[1e6, 0.]]
+    model = rust.MultinomialNB().fit(x, ["a", "b"])
+    logp = model.predict_log_proba(query)
+    assert np.isfinite(logp).all() and logp[0, 0] < -1e6
+    assert_array_equal(model.predict_proba(query), [[0., 1.]])
