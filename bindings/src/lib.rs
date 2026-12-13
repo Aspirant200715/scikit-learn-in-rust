@@ -9,6 +9,7 @@ use sklearn_rust::{
     preprocessing::StandardScaler,
 };
 
+mod metrics;
 mod neighbors;
 mod transforms;
 
@@ -190,6 +191,8 @@ impl Density {
 
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(metrics::classification_score, m)?)?;
+    m.add_function(wrap_pyfunction!(metrics::regression_score, m)?)?;
     m.add_class::<Scale>()?;
     m.add_class::<transforms::Scaler>()?;
     m.add_class::<transforms::Impute>()?;

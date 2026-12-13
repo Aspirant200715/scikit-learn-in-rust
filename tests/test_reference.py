@@ -4,9 +4,30 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn import cluster, feature_selection, impute, linear_model, naive_bayes, neighbors, preprocessing
 from sklearn.metrics import adjusted_rand_score
+from sklearn import metrics
 from sklearn.base import clone
 
 import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("name", ["r2_score", "mean_absolute_error", "mean_squared_error", "root_mean_squared_error"])
+def test_regression_scores(name, data):
+    _, y, _ = data
+    score = getattr(rust.metrics, name)
+    ref = getattr(metrics, name)
+    for actual in (y[:100], np.ones(100)):
+        assert_allclose(score(actual, y[100:200]), ref(actual, y[100:200]))
+    with pytest.raises(ValueError):
+        score(y, y[:-1])
+
+
+def test_classification_scores():
+    y = ["ok"] * 8 + ["late"] * 2
+    pred = ["ok"] * 7 + ["late", "ok", "late"]
+    for name in ("accuracy_score", "balanced_accuracy_score", "f1_score"):
+        kwargs = {"pos_label": "late"} if name == "f1_score" else {}
+        assert_allclose(getattr(rust.metrics, name)(y, pred, **kwargs),
+                        getattr(metrics, name)(y, pred, **kwargs))
 
 
 @pytest.fixture

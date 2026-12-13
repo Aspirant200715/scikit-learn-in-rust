@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from . import _native
+from . import _native, metrics
 
 __all__ = [
     "GaussianNB", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
@@ -202,12 +202,7 @@ class _Regressor:
         return self._fitted().predict(_array(X))
 
     def score(self, X, y):
-        actual, predicted = _array(y), self.predict(X)
-        if actual.shape != predicted.shape:
-            raise ValueError("Expected one target per row")
-        sse = np.sum((actual - predicted) ** 2)
-        total = np.sum((actual - actual.mean()) ** 2)
-        return 1 - sse / total if total else float(sse == 0)
+        return metrics.r2_score(y, self.predict(X))
 
 
 class LinearRegression(_Regressor, _Estimator):
@@ -271,10 +266,7 @@ class _Classifier:
         return self.classes_[codes]
 
     def score(self, X, y):
-        actual, predicted = np.asarray(y), self.predict(X)
-        if actual.shape != predicted.shape:
-            raise ValueError("Expected one label per row")
-        return np.mean(predicted == actual)
+        return metrics.accuracy_score(y, self.predict(X))
 
 
 class GaussianNB(_Classifier, _Estimator):

@@ -24,6 +24,7 @@ pub mod impute;
 pub mod kernel_approximation;
 pub mod linear_model;
 pub mod manifold;
+pub mod metrics;
 pub mod naive_bayes;
 pub mod neighbors;
 pub mod preprocessing;
