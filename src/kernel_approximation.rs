@@ -1,39 +1,207 @@
-//! Explicit feature maps for histogram and polynomial kernels.
-use crate::{Axis, Matrix, Result, check};
-use rand::{Rng, SeedableRng, rngs::StdRng};
+//! Explicit feature maps for radial, histogram and polynomial kernels.
+use crate::{
+    Array2, Axis, Matrix, Result, Vector, check,
+    csr::{CsrMatrix, Features},
+    mt19937::Mt19937,
+};
+use rayon::prelude::*;
 use rustfft::{FftPlanner, num_complex::Complex};
 use std::f64::consts::{PI, TAU};
 
 #[cfg(feature = "full")]
-pub use ferrolearn_kernel::{Nystroem, RBFSampler};
+pub use ferrolearn_kernel as backend;
+#[cfg(feature = "full")]
+pub use ferrolearn_kernel::Nystroem;
 
+#[derive(Clone, Copy)]
 pub struct AdditiveChi2Sampler {
     pub steps: usize,
     pub interval: f64,
 }
 impl AdditiveChi2Sampler {
-    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, x.ncols())?;
-        let t = self.interval;
-        if self.steps == 0 || !t.is_finite() || t <= 0. || x.iter().any(|&v| v < 0.) {
+    pub fn validate<'a>(&self, x: impl Into<Features<'a>>) -> Result<usize> {
+        let x = x.into();
+        x.validate(|v| *v >= 0.)?;
+        let p = x.shape().1;
+        if self.steps == 0 || !self.interval.is_finite() || self.interval <= 0. || p == 0 {
             return Err("require nonnegative input, positive steps and interval");
         }
-        let width = self
-            .steps
+        self.steps
             .checked_mul(2)
-            .and_then(|s| (s - 1).checked_mul(x.ncols()))
-            .ok_or("too many features")?;
+            .and_then(|s| (s - 1).checked_mul(p))
+            .ok_or("too many features")
+    }
+
+    fn term(&self, v: f64, band: usize) -> f64 {
+        let t = self.interval;
+        if band == 0 || v == 0. {
+            return (v * t).sqrt();
+        }
+        let freq = t * band.div_ceil(2) as f64;
+        let arg = freq * v.ln();
+        (2. * t * v / (PI * freq).cosh()).sqrt() * if band % 2 == 1 { arg.cos() } else { arg.sin() }
+    }
+
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        let width = self.validate(x)?;
         Ok(Matrix::from_shape_fn((x.nrows(), width), |(i, j)| {
-            let band = j / x.ncols();
-            let v = x[[i, j % x.ncols()]];
-            if band == 0 || v == 0. {
-                return (v * t).sqrt();
-            }
-            let freq = t * band.div_ceil(2) as f64;
-            let arg = freq * v.ln();
-            (2. * t * v / (PI * freq).cosh()).sqrt()
-                * if band % 2 == 1 { arg.cos() } else { arg.sin() }
+            self.term(x[[i, j % x.ncols()]], j / x.ncols())
         }))
+    }
+
+    pub fn transform_sparse(&self, x: &CsrMatrix) -> Result<CsrMatrix> {
+        let (n, p) = x.shape();
+        let width = self.validate(x)?;
+        let (mut ptr, mut indices, mut data) = (vec![0], Vec::new(), Vec::new());
+        for i in 0..n {
+            for band in 0..width / p {
+                for (j, v) in x.row(i) {
+                    let value = self.term(v, band);
+                    if value != 0. {
+                        indices.push(band * p + j);
+                        data.push(value);
+                    }
+                }
+            }
+            ptr.push(indices.len());
+        }
+        CsrMatrix::new((n, width), ptr, indices, data)
+    }
+}
+
+/// Random Fourier features. `None` estimates gamma as 1 / (p * Var(X)).
+pub struct RBFSampler {
+    pub gamma: Option<f64>,
+    pub components: usize,
+    pub seed: u32,
+}
+
+impl Default for RBFSampler {
+    fn default() -> Self {
+        Self {
+            gamma: Some(1.),
+            components: 100,
+            seed: 0,
+        }
+    }
+}
+
+pub struct RandomFeatures {
+    pub weights: Matrix,
+    pub offsets: Vector,
+    pub gamma: Option<f64>,
+    skew: Option<f64>,
+}
+
+impl RandomFeatures {
+    fn sample(
+        p: usize,
+        m: usize,
+        seed: u32,
+        gamma: Option<f64>,
+        skew: Option<f64>,
+    ) -> Result<Self> {
+        if m == 0 || p == 0 || p.checked_mul(m).is_none() {
+            return Err("invalid random feature count");
+        }
+        let mut rng = Mt19937::new(seed);
+        let weights = Matrix::from_shape_fn((p, m), |_| match gamma {
+            Some(g) => (2. * g).sqrt() * rng.normal(),
+            None => (rng.uniform() * PI / 2.).tan().ln() / PI,
+        });
+        let offsets = Vector::from_shape_fn(m, |_| rng.uniform() * TAU);
+        Ok(Self {
+            weights,
+            offsets,
+            gamma,
+            skew,
+        })
+    }
+
+    pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let x = x.into();
+        let (n, p) = x.shape();
+        if p != self.weights.nrows() {
+            return Err("feature count mismatch");
+        }
+        x.validate(|&v| self.skew.is_none_or(|s| v + s > 0.))?;
+        let m = self.offsets.len();
+        let mut out = Matrix::zeros((n, m));
+        let scale = (2. / m as f64).sqrt();
+        // A log feature map also has a nonzero contribution from implicit zeros.
+        let baseline = match (self.skew, x) {
+            (Some(s), Features::Sparse(_)) if s > 0. => {
+                &self.offsets + self.weights.sum_axis(Axis(0)) * s.ln()
+            }
+            (Some(_), Features::Sparse(_)) => return Err("sparse inputs require positive skew"),
+            _ => self.offsets.clone(),
+        };
+        out.axis_chunks_iter_mut(Axis(0), 512)
+            .into_par_iter()
+            .enumerate()
+            .for_each(|(b, mut block)| {
+                let start = b * 512;
+                match x {
+                    Features::Dense(a) => {
+                        let rows = a.slice(ndarray::s![start..start + block.nrows(), ..]);
+                        if let Some(s) = self.skew {
+                            block.assign(&rows.mapv(|v| (v + s).ln()).dot(&self.weights));
+                        } else {
+                            ndarray::linalg::general_mat_mul(
+                                1.,
+                                &rows,
+                                &self.weights,
+                                0.,
+                                &mut block,
+                            );
+                        }
+                    }
+                    Features::Sparse(a) => {
+                        for (i, mut row) in block.rows_mut().into_iter().enumerate() {
+                            for (j, v) in a.row(start + i) {
+                                let value = self.skew.map_or(v, |s| (v + s).ln() - s.ln());
+                                row.scaled_add(value, &self.weights.row(j));
+                            }
+                        }
+                    }
+                }
+                block += &baseline;
+                block.mapv_inplace(|v| scale * v.cos());
+            });
+        Ok(out)
+    }
+}
+
+impl RBFSampler {
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<RandomFeatures> {
+        let x = x.into();
+        x.validate(|_| true)?;
+        let (n, p) = x.shape();
+        let gamma = self.gamma.unwrap_or_else(|| {
+            let mut sum = 0.;
+            let mut nnz = 0_usize;
+            for i in 0..n {
+                x.visit(i, |_, v| {
+                    sum += v;
+                    nnz += 1;
+                });
+            }
+            let size = n as f64 * p as f64;
+            let mean = sum / size;
+            let mut squares = (size - nnz as f64) * mean * mean;
+            for i in 0..n {
+                x.visit(i, |_, v| squares += (v - mean).powi(2));
+            }
+            if squares == 0. {
+                1.
+            } else {
+                n as f64 / squares
+            }
+        });
+        if !gamma.is_finite() || gamma < 0. {
+            return Err("gamma must be finite and nonnegative");
+        }
+        RandomFeatures::sample(p, self.components, self.seed, Some(gamma), None)
     }
 }
 
@@ -43,19 +211,22 @@ pub struct SkewedChi2Sampler {
     pub seed: u64,
 }
 impl SkewedChi2Sampler {
-    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, x.ncols())?;
-        if !self.skew.is_finite() || self.components == 0 || x.iter().any(|v| *v <= -self.skew) {
-            return Err("require x + skew > 0 and positive component count");
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<RandomFeatures> {
+        let x = x.into();
+        x.validate(|_| true)?;
+        if !self.skew.is_finite() {
+            return Err("skew must be finite");
         }
-        let mut rng = StdRng::seed_from_u64(self.seed);
-        let w = Matrix::from_shape_fn((x.ncols(), self.components), |_| {
-            let u: f64 = rng.sample(rand::distr::Open01);
-            (u * PI / 2.).tan().ln() / PI
-        });
-        let b = crate::Vector::from_shape_fn(self.components, |_| rng.random::<f64>() * TAU);
-        Ok((x.mapv(|v| (v + self.skew).ln()).dot(&w) + b)
-            .mapv(|v| (2. / self.components as f64).sqrt() * v.cos()))
+        RandomFeatures::sample(
+            x.shape().1,
+            self.components,
+            self.seed.try_into().map_err(|_| "expected 32-bit seed")?,
+            None,
+            Some(self.skew),
+        )
+    }
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        self.fit(x)?.transform(x)
     }
 }
 
@@ -69,8 +240,9 @@ pub struct PolynomialCountSketch {
 }
 
 impl PolynomialCountSketch {
-    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, x.ncols())?;
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<TensorSketch> {
+        let x = x.into();
+        x.validate(|_| true)?;
         let m = self.components;
         if self.degree == 0
             || m == 0
@@ -81,47 +253,84 @@ impl PolynomialCountSketch {
         {
             return Err("invalid polynomial sketch parameters");
         }
-        let mut rng = StdRng::seed_from_u64(self.seed);
-        let hashes: Vec<Vec<_>> = (0..self.degree)
-            .map(|_| {
-                (0..=x.ncols())
-                    .map(|_| {
-                        (
-                            rng.random_range(0..m),
-                            if rng.random::<bool>() { 1. } else { -1. },
-                        )
-                    })
-                    .collect()
-            })
-            .collect();
+        let mut rng = Mt19937::new(self.seed.try_into().map_err(|_| "expected 32-bit seed")?);
+        let p = x.shape().1;
+        let dim = (self.degree, p + usize::from(self.coef0 != 0.));
+        let indices = Array2::from_shape_fn(dim, |_| rng.interval(m - 1));
+        let signs = Matrix::from_shape_fn(dim, |_| if rng.interval(1) == 0 { -1. } else { 1. });
+        Ok(TensorSketch {
+            indices,
+            signs,
+            components: m,
+            p,
+            scale: self.gamma.sqrt(),
+            bias: self.coef0.sqrt(),
+        })
+    }
+    pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
+        self.fit(x)?.transform(x)
+    }
+}
+
+pub struct TensorSketch {
+    pub indices: Array2<usize>,
+    pub signs: Matrix,
+    components: usize,
+    p: usize,
+    scale: f64,
+    bias: f64,
+}
+
+impl TensorSketch {
+    pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let x = x.into();
+        x.validate(|_| true)?;
+        if x.shape().1 != self.p {
+            return Err("feature count mismatch");
+        }
+        let m = self.components;
         let mut planner = FftPlanner::new();
         let fft = planner.plan_fft_forward(m);
         let inv = planner.plan_fft_inverse(m);
-        let mut output = Matrix::zeros((x.nrows(), m));
-        let mut tmp = vec![Complex::<f64>::default(); m];
-        let mut product = tmp.clone();
-        for (row, mut out) in x.rows().into_iter().zip(output.axis_iter_mut(Axis(0))) {
-            product.fill(Complex::new(1., 0.));
-            for h in &hashes {
-                tmp.fill(Complex::default());
-                for (v, &(j, s)) in row
-                    .iter()
-                    .map(|v| v * self.gamma.sqrt())
-                    .chain([self.coef0.sqrt()])
-                    .zip(h)
-                {
-                    tmp[j].re += s * v;
-                }
-                fft.process(&mut tmp);
-                for (p, t) in product.iter_mut().zip(&tmp) {
-                    *p *= t;
-                }
-            }
-            inv.process(&mut product);
-            for (v, p) in out.iter_mut().zip(&product) {
-                *v = p.re / m as f64;
-            }
-        }
+        let scratch = fft
+            .get_inplace_scratch_len()
+            .max(inv.get_inplace_scratch_len());
+        let mut output = Matrix::zeros((x.shape().0, m));
+        output
+            .axis_iter_mut(Axis(0))
+            .into_par_iter()
+            .with_min_len(32)
+            .enumerate()
+            .for_each_init(
+                || {
+                    (
+                        vec![Complex::default(); m],
+                        vec![Complex::default(); m],
+                        vec![Complex::default(); scratch],
+                    )
+                },
+                |(tmp, product, scratch), (i, mut out)| {
+                    product.fill(Complex::new(1., 0.));
+                    for d in 0..self.indices.nrows() {
+                        tmp.fill(Complex::default());
+                        let idx = self.indices.row(d);
+                        let sign = self.signs.row(d);
+                        x.visit(i, |j, v| tmp[idx[j]].re += v * self.scale * sign[j]);
+                        if self.bias != 0. {
+                            tmp[idx[self.p]].re += self.bias * sign[self.p];
+                        }
+                        fft.process_with_scratch(tmp, scratch);
+                        for (p, t) in product.iter_mut().zip(tmp.iter()) {
+                            *p *= t;
+                        }
+                    }
+                    inv.process_with_scratch(product, scratch);
+                    for (v, p) in out.iter_mut().zip(product.iter()) {
+                        *v = p.re / m as f64;
+                    }
+                },
+            );
+        check(&output, m)?;
         Ok(output)
     }
 }

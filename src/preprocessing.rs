@@ -92,6 +92,9 @@ pub struct KernelCenterer {
 }
 
 impl KernelCenterer {
+    pub fn column_mean(&self) -> &Vector {
+        &self.column_mean
+    }
     pub fn fit(k: &Matrix) -> Result<Self> {
         check(k, k.nrows())?;
         Ok(Self {

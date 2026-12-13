@@ -4,6 +4,41 @@ use sklearn_rust::{
 };
 
 #[test]
+fn seeded_sketches_match_random_state_and_csr() -> Result<()> {
+    let x = array![[1., 2.], [3., -1.], [0., 1.5]];
+    let csr = csr::Features::Dense(&x).to_csr()?;
+    let fourier = RBFSampler {
+        components: 3,
+        gamma: Some(0.5),
+        seed: 42,
+    }
+    .fit(&csr)?;
+    assert!((fourier.weights[[0, 0]] - 0.4967141530112327).abs() < 1e-14);
+    assert!(
+        (fourier.transform(&x)? - fourier.transform(&csr)?)
+            .mapv(f64::abs)
+            .sum()
+            < 1e-12
+    );
+    let sketch = PolynomialCountSketch {
+        degree: 3,
+        gamma: 1.,
+        coef0: 1.,
+        components: 5,
+        seed: 42,
+    }
+    .fit(&x)?;
+    assert_eq!(sketch.indices, array![[3, 4, 2], [4, 4, 1], [2, 2, 2]]);
+    assert!(
+        (sketch.transform(&csr)?.row(1).to_owned() - array![5., -15., -5., 10., 30.])
+            .mapv(f64::abs)
+            .sum()
+            < 1e-10
+    );
+    Ok(())
+}
+
+#[test]
 fn fitted_vocabulary_and_missingness_do_not_leak() -> Result<()> {
     let text = TfidfVectorizer::fit(&["rust rust book", "rust code"])?;
     let z = text.transform(&["RUST code", "unknown"]);

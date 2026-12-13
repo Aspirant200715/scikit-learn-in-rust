@@ -1,9 +1,10 @@
-//! Seeded MT19937 and rejection sampling for NumPy RandomState permutations.
+//! MT19937 draws compatible with NumPy's seeded RandomState.
 const SIZE: usize = 624;
 
 pub(crate) struct Mt19937 {
     state: [u32; SIZE],
     pos: usize,
+    spare: Option<f64>,
 }
 
 impl Mt19937 {
@@ -16,7 +17,11 @@ impl Mt19937 {
                 .wrapping_mul(1812433253)
                 .wrapping_add(i as u32);
         }
-        Self { state, pos: SIZE }
+        Self {
+            state,
+            pos: SIZE,
+            spare: None,
+        }
     }
     fn next(&mut self) -> u32 {
         if self.pos == SIZE {
@@ -35,20 +40,47 @@ impl Mt19937 {
         x ^= (x << 15) & 0xefc60000;
         x ^ (x >> 18)
     }
+    pub fn uniform(&mut self) -> f64 {
+        let high = (self.next() >> 5) as u64;
+        let low = (self.next() >> 6) as u64;
+        ((high << 26) | low) as f64 / (1_u64 << 53) as f64
+    }
+    pub fn normal(&mut self) -> f64 {
+        if let Some(v) = self.spare.take() {
+            return v;
+        }
+        loop {
+            let a = 2. * self.uniform() - 1.;
+            let b = 2. * self.uniform() - 1.;
+            let r = a * a + b * b;
+            if r > 0. && r < 1. {
+                let scale = (-2. * r.ln() / r).sqrt();
+                self.spare = Some(a * scale);
+                return b * scale;
+            }
+        }
+    }
+    /// Uniform index in 0..=max. Reject the excess instead of using modulo.
+    pub fn interval(&mut self, max: usize) -> usize {
+        if max == 0 {
+            return 0;
+        }
+        let mask = usize::MAX >> max.leading_zeros();
+        loop {
+            let mut bits = self.next() as usize;
+            if max > u32::MAX as usize {
+                bits = bits.wrapping_shl(32) | self.next() as usize;
+            }
+            let v = bits & mask;
+            if v <= max {
+                return v;
+            }
+        }
+    }
     pub fn permutation(&mut self, n: usize) -> Vec<usize> {
         let mut ids: Vec<_> = (0..n).collect();
         for i in (1..n).rev() {
-            let mask = usize::MAX >> i.leading_zeros();
-            let j = loop {
-                let mut bits = self.next() as usize;
-                if i > u32::MAX as usize {
-                    bits = bits.wrapping_shl(32) | self.next() as usize;
-                }
-                let v = bits & mask;
-                if v <= i {
-                    break v;
-                }
-            };
+            let j = self.interval(i);
             ids.swap(i, j);
         }
         ids
