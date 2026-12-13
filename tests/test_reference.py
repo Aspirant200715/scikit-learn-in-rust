@@ -44,6 +44,25 @@ def test_streaming_ridge(data, alpha):
     assert clone(model).alpha == alpha
 
 
+@pytest.mark.parametrize("name", ["RobustScaler", "MaxAbsScaler", "MinMaxScaler"])
+def test_scaling_train_only_with_outliers_and_constants(name, data):
+    x, _, query = data
+    x = x[:200, ::-1].copy()
+    x[1, 0] = -1e5
+    x[:, 1] = 0
+    model = getattr(rust, name)()
+    ref = getattr(preprocessing, name)().fit(x)
+    if name == "RobustScaler":
+        model.fit(x)
+        assert_allclose(model.center_, ref.center_)
+    else:
+        for batch in np.array_split(x, 9):
+            model.partial_fit(batch)
+    assert_allclose(model.scale_, ref.scale_, atol=1e-14)
+    assert_allclose(model.transform(query), ref.transform(query), atol=1e-14)
+    assert_allclose(model.inverse_transform(model.transform(query)), query, atol=1e-9)
+
+
 def test_minimum_norm_solution(data):
     x, y, query = data
     reference = linear_model.LinearRegression().fit(x, y)

@@ -2,13 +2,24 @@
 use crate::{Axis, Matrix, Result, Vector, check};
 use rayon::prelude::*;
 
+mod scaling;
+pub use scaling::{MaxAbsScaler, MinMaxScaler, RobustScaler};
+
+#[cfg(feature = "full")]
+pub use ferrolearn_preprocess as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{
-    Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MaxAbsScaler,
-    MinMaxScaler, MultiLabelBinarizer, Normalizer, OneHotEncoder, OrdinalEncoder,
-    PolynomialFeatures, PowerTransformer, QuantileTransformer, RobustScaler, SplineTransformer,
-    TargetEncoder,
+    Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder,
+    MultiLabelBinarizer, Normalizer, OneHotEncoder, OrdinalEncoder, PolynomialFeatures,
+    PowerTransformer, QuantileTransformer, SplineTransformer, TargetEncoder,
 };
+
+/// Linear interpolation between neighboring order statistics.
+pub(crate) fn quantile(sorted: &[f64], q: f64) -> f64 {
+    let rank = (sorted.len() - 1) as f64 * q;
+    let t = rank.fract();
+    sorted[rank.floor() as usize] * (1. - t) + sorted[rank.ceil() as usize] * t
+}
 
 #[derive(Clone, Debug)]
 pub struct StandardScaler {

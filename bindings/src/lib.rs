@@ -10,6 +10,7 @@ use sklearn_rust::{
 };
 
 mod neighbors;
+mod transforms;
 
 type X<'a> = PyReadonlyArray2<'a, f64>;
 type Y<'a> = PyReadonlyArray1<'a, f64>;
@@ -190,6 +191,7 @@ impl Density {
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Scale>()?;
+    m.add_class::<transforms::Scaler>()?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
     m.add_class::<Bayes>()?;

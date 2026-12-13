@@ -1,0 +1,29 @@
+use sklearn_rust::{preprocessing::*, *};
+
+#[test]
+fn extrema_merge_and_round_trip_outside_training_range() -> Result<()> {
+    let x = array![[-1., 0.], [1., 0.]];
+    let mut range = MinMaxScaler::fit(&x)?;
+    let mut abs = MaxAbsScaler::fit(&x)?;
+    let more = array![[3., 0.]];
+    range.partial_fit(&more)?;
+    abs.partial_fit(&more)?;
+    let q = array![[5., 2.]];
+    assert_eq!(range.transform(&q)?, array![[1.5, 2.]]);
+    assert_eq!(abs.transform(&q)?, array![[5. / 3., 2.]]);
+    assert_eq!(range.inverse_transform(&range.transform(&q)?)?, q);
+    assert_eq!(abs.inverse_transform(&abs.transform(&q)?)?, q);
+    assert!(range.partial_fit(&array![[f64::NAN, 4.]]).is_err());
+    assert_eq!(range.data_max(), &array![3., 0.]);
+    Ok(())
+}
+
+#[test]
+fn robust_scaling_interpolates_between_order_statistics() -> Result<()> {
+    let x = array![[11., 5.], [1., 5.], [3., 5.], [5., 5.]];
+    let fit = RobustScaler::fit(&x)?;
+    assert_eq!(fit.center(), &array![4., 5.]);
+    assert_eq!(fit.scale(), &array![4., 1.]);
+    assert_eq!(fit.inverse_transform(&fit.transform(&x)?)?, x);
+    Ok(())
+}

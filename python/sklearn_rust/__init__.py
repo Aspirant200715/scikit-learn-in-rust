@@ -7,6 +7,7 @@ from . import _native
 __all__ = [
     "GaussianNB", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
+    "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
 ]
 
 
@@ -38,7 +39,12 @@ class _Estimator:
         return self
 
 
-class StandardScaler(_Estimator):
+class _Transformer(_Estimator):
+    def fit_transform(self, X, y=None):
+        return self.fit(X, y).transform(X)
+
+
+class StandardScaler(_Transformer):
     """Population standard deviation, with mergeable training statistics."""
 
     def _stats(self):
@@ -60,12 +66,58 @@ class StandardScaler(_Estimator):
     def transform(self, X):
         return self._fitted().transform(_array(X))
 
-    def fit_transform(self, X, y=None):
-        return self.fit(X).transform(X)
-
     def inverse_transform(self, X):
         self._fitted()
         return _array(X) * self.scale_ + self.mean_
+
+
+class _ScaleFeatures(_Transformer):
+    def fit(self, X, y=None):
+        x = _array(X)
+        self._store(_native.Scaler(x, self._kind), x)
+        self._stats()
+        return self
+
+    def transform(self, X):
+        return self._fitted().transform(_array(X), False)
+
+    def inverse_transform(self, X):
+        return self._fitted().transform(_array(X), True)
+
+
+class _Extrema(_ScaleFeatures):
+    def partial_fit(self, X, y=None):
+        if not hasattr(self, "_model"):
+            return self.fit(X)
+        self._model.update(_array(X))
+        self._stats()
+        return self
+
+
+class MinMaxScaler(_Extrema):
+    """Scale to [0, 1] without clipping held-out rows."""
+    _kind = "range"
+
+    def _stats(self):
+        self.data_min_, self.data_max_, self.scale_ = map(np.asarray, self._model.stats())
+        self.data_range_ = self.data_max_ - self.data_min_
+        self.min_ = -self.data_min_ * self.scale_
+
+
+class MaxAbsScaler(_Extrema):
+    """Scale columns while preserving zero."""
+    _kind = "max_abs"
+
+    def _stats(self):
+        self.max_abs_, self.scale_ = map(np.asarray, self._model.stats())
+
+
+class RobustScaler(_ScaleFeatures):
+    """Center by the median and scale by the interquartile range."""
+    _kind = "robust"
+
+    def _stats(self):
+        self.center_, self.scale_ = map(np.asarray, self._model.stats())
 
 
 class _Regressor:
