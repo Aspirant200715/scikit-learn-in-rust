@@ -111,15 +111,7 @@ impl Index {
         let order = |a: &(usize, f64), b: &(usize, f64)| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0));
         let mut cutoff = f64::INFINITY;
         for (i, train) in self.train.rows().into_iter().enumerate() {
-            let squared = distance2(row, train);
-            let d = if squared.is_normal() {
-                squared.sqrt()
-            } else {
-                // Squaring can overflow or erase a small nonzero separation.
-                row.iter()
-                    .zip(train)
-                    .fold(0.0_f64, |norm, (a, b)| norm.hypot(a - b))
-            };
+            let d = crate::euclidean(row, train);
             if !d.is_finite() {
                 return Err("distance overflow; rescale input features");
             }

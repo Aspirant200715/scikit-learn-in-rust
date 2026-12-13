@@ -1,16 +1,19 @@
-//! K-means++ with parallel assignment and deterministic centroid reduction.
+//! Clustering by Euclidean distance, density or spectral embedding.
 use crate::{Axis, Labels, Matrix, Result, check, distance2};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use rayon::prelude::*;
 
+mod density;
+pub use density::{DBSCAN, DensityClusters};
 mod spectral;
 pub use spectral::{Biclusters, SpectralBiclustering, SpectralCoclustering};
 
 #[cfg(feature = "full")]
+pub use ferrolearn_cluster as backend;
+#[cfg(feature = "full")]
 pub use ferrolearn_cluster::{
-    AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
-    FeatureAgglomeration, Hdbscan as HDBSCAN, Linkage, MeanShift, MiniBatchKMeans, OPTICS,
-    SpectralClustering,
+    AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, FeatureAgglomeration,
+    Hdbscan as HDBSCAN, Linkage, MeanShift, MiniBatchKMeans, OPTICS, SpectralClustering,
 };
 
 #[derive(Clone, Copy, Debug)]

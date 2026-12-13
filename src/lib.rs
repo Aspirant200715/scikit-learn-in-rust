@@ -58,6 +58,18 @@ fn distance2(a: ndarray::ArrayView1<f64>, b: ndarray::ArrayView1<f64>) -> f64 {
     a.iter().zip(b).map(|(x, y)| (x - y).powi(2)).sum()
 }
 
+fn euclidean(a: ndarray::ArrayView1<f64>, b: ndarray::ArrayView1<f64>) -> f64 {
+    let squared = distance2(a, b);
+    if squared.is_normal() {
+        squared.sqrt()
+    } else {
+        // Squaring can overflow or erase a small nonzero separation.
+        a.iter()
+            .zip(b)
+            .fold(0.0_f64, |norm, (x, y)| norm.hypot(x - y))
+    }
+}
+
 fn classes(x: &Matrix, y: &Labels) -> Result<Vec<usize>> {
     check(x, x.ncols())?;
     if x.nrows() != y.len() {
