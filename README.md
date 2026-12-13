@@ -207,6 +207,33 @@ to bound simultaneous optimizers, and `store_paths` to retain every
 coefficient. `refit: false` averages the individual fold winners.
 [Independent fold fits and optimality checks →](tests/logistic_cv.rs)
 
+`SGDRegressor`, `SGDClassifier` and `SGDOneClassSVM` learn one row at a
+time. Call `partial_fit` on the configuration to start, then on the fitted
+model for later batches. For classification, declare every possible class
+in the first call. A rejected batch leaves the weights and learning clock
+intact. [Sparse and streaming checks →](tests/stochastic.rs)
+
+```rust
+use sklearn_rust::{array, linear_model::{SGDClassifier, SgdLoss, SgdOptions}};
+
+fn main() -> sklearn_rust::Result<()> {
+    let cfg = SGDClassifier {
+        loss: SgdLoss::LogLoss,
+        options: SgdOptions { average: Some(1), shuffle: false, ..Default::default() },
+        ..Default::default()
+    };
+    let mut fit = cfg.partial_fit(&array![[-2.],[-1.]], &array![4,4], &[4,9], None)?;
+    fit.partial_fit(&array![[1.],[2.]], &array![9,9], None)?;
+    println!("{}", fit.predict_proba(&array![[-1.],[1.]])?);
+    Ok(())
+}
+```
+
+Sparse updates apply L2 decay and averaging through scale factors instead
+of visiting every column. CSR intercept updates use 1% of the dense step,
+matching scikit-learn. The one-class model returns +1 for a nonnegative
+`score_samples − offset` and −1 for an outlier.
+
 `DBSCAN` finds clusters in dense Euclidean data without choosing a cluster
 count. It queries neighborhoods on demand, so auxiliary storage is linear
 in the number of rows. Worst-case distance work remains quadratic. Sample
@@ -869,8 +896,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 148 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, cross-validated logistic and ridge models, quantile regression, Huber, RANSAC, least-angle regression, orthogonal matching pursuit, multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 59 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 151 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 56 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

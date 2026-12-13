@@ -1,0 +1,344 @@
+//! One online optimizer per response. Scaling the weight vector and
+//! averaging it both take constant work apart from the current row.
+use super::{LinearModel, SgdLoss, SgdOptions, SgdPenalty, SgdRate};
+use crate::{Result, Vector, csr::Features, logit::likelihood, mt19937::Mt19937};
+
+impl SgdLoss {
+    // Return loss and the negative derivative with respect to the prediction.
+    fn step(self, y: f64, p: f64) -> (f64, f64) {
+        let r = y - p;
+        let z = y * p;
+        match self {
+            Self::SquaredError => (0.5 * r * r, r),
+            Self::Huber(e) if r.abs() > e => (e * (r.abs() - 0.5 * e), e * r.signum()),
+            Self::Huber(_) => (0.5 * r * r, r),
+            Self::EpsilonInsensitive(e) if r.abs() > e => (r.abs() - e, r.signum()),
+            Self::SquaredEpsilonInsensitive(e) => {
+                let d = (r.abs() - e).max(0.);
+                (d * d, 2. * r.signum() * d)
+            }
+            Self::Hinge if z <= 1. => (1. - z, y),
+            Self::Perceptron if z <= 0. => (-z, y),
+            Self::ModifiedHuber if z < -1. => (-4. * z, 4. * y),
+            Self::SquaredHinge | Self::ModifiedHuber if z < 1. => {
+                ((1. - z).powi(2), 2. * y * (1. - z))
+            }
+            Self::LogLoss => {
+                let mut score = [p];
+                (likelihood(&mut score, usize::from(y > 0.)), -score[0])
+            }
+            _ => (0., 0.),
+        }
+    }
+}
+
+impl SgdOptions {
+    pub(super) fn validate(&self, loss: SgdLoss, classification: bool) -> Result<()> {
+        let positive = |v: f64| v.is_finite() && v > 0.;
+        let valid_loss = match loss {
+            SgdLoss::SquaredError => true,
+            SgdLoss::Huber(e)
+            | SgdLoss::EpsilonInsensitive(e)
+            | SgdLoss::SquaredEpsilonInsensitive(e) => e >= 0. && e.is_finite(),
+            _ => classification,
+        };
+        let valid_rate = match self.learning_rate {
+            SgdRate::Optimal => self.alpha > 0.,
+            SgdRate::Constant(v) | SgdRate::Adaptive(v) => positive(v),
+            SgdRate::InvScaling { eta0, power } => {
+                positive(eta0) && power.is_finite() && power >= 0.
+            }
+            SgdRate::Pa1(c) | SgdRate::Pa2(c) => {
+                positive(c)
+                    && matches!(
+                        (classification, loss),
+                        (true, SgdLoss::Hinge) | (false, SgdLoss::EpsilonInsensitive(_))
+                    )
+            }
+        };
+        if !valid_loss
+            || !valid_rate
+            || self.alpha < 0.
+            || !self.alpha.is_finite()
+            || matches!(self.penalty,SgdPenalty::ElasticNet(r) if !(0.0..=1.).contains(&r))
+            || self.max_iter == 0
+            || self.n_iter_no_change == 0
+            || self.average == Some(0)
+            || self.tol.is_some_and(|v| !v.is_finite() || v < 0.)
+        {
+            return Err("invalid SGD loss, penalty, learning rate or stopping options");
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn seed(rng: &mut Mt19937) -> u32 {
+    rng.interval(i32::MAX as usize - 1) as u32
+}
+
+// Shuffle the current permutation in place with a fresh copy of the
+// dataset seed at every epoch, as in scikit-learn's sequential dataset.
+fn shuffle(order: &mut [usize], seed: u32) {
+    let mut s = seed.max(1);
+    for i in 0..order.len() - 1 {
+        s ^= s << 13;
+        s ^= s >> 17;
+        s ^= s << 5;
+        let j = i + (s & 0x7fff_ffff) as usize % (order.len() - i);
+        order.swap(i, j);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct State {
+    last: LinearModel,
+    mean: Option<LinearModel>,
+    averaged: usize,
+    pub iterations: usize,
+    pub seen: usize,
+}
+
+impl State {
+    pub fn model(&self) -> &LinearModel {
+        self.mean.as_ref().unwrap_or(&self.last)
+    }
+}
+
+// If b = scale * raw, the accumulated slopes are sum + pending * raw.
+// Subtract pending * delta before changing any raw coordinate by delta.
+// This keeps every preceding iterate in the sum without revisiting it.
+struct Weights {
+    raw: Vector,
+    scale: f64,
+    sum: Option<Vector>,
+    pending: f64,
+    l1: f64,
+    l2: f64,
+    truncation: Option<Vector>,
+    budget: f64,
+}
+
+impl Weights {
+    fn flush(&mut self) {
+        if let Some(sum) = &mut self.sum {
+            sum.scaled_add(self.pending, &self.raw);
+            self.pending = 0.;
+        }
+        self.raw *= self.scale;
+        self.scale = 1.;
+    }
+
+    fn update(&mut self, x: Features<'_>, i: usize, step: f64, decay: f64, threshold: f64) {
+        self.scale *= decay;
+        self.l1 *= decay;
+        self.l2 *= decay * decay;
+        // With averaging, materialize sooner: pending * raw can be
+        // much larger than the sum left after applying its correction.
+        let floor = if self.sum.is_some() { 1e-4 } else { 1e-9 };
+        if self.scale < floor {
+            self.flush();
+        }
+        if step == 0. && self.truncation.is_none() {
+            return;
+        }
+        self.budget += threshold;
+        let factor = step / self.scale;
+        x.visit(i, |j, v| {
+            let old = self.raw[j];
+            let mut new = old + factor * v;
+            // Cumulative L1 truncation charges skipped sparse coordinates
+            // the next time they are visited.
+            if let Some(paid) = &mut self.truncation {
+                let before = new;
+                if new > 0. {
+                    new = (new - (self.budget + paid[j]) / self.scale).max(0.);
+                } else if new < 0. {
+                    new = (new + (self.budget - paid[j]) / self.scale).min(0.);
+                }
+                paid[j] += (new - before) * self.scale;
+            }
+            if let Some(sum) = &mut self.sum {
+                sum[j] -= self.pending * (new - old);
+            }
+            self.l1 += self.scale * (new.abs() - old.abs());
+            self.l2 += self.scale * self.scale * (new - old) * (new + old);
+            self.raw[j] = new;
+        });
+    }
+}
+
+pub(super) struct Solver {
+    pub options: SgdOptions,
+    pub loss: SgdLoss,
+    pub one_class: bool,
+}
+
+impl Solver {
+    pub fn train(
+        &self,
+        x: Features<'_>,
+        target: impl Fn(usize) -> (f64, f64),
+        previous: Option<&State>,
+        partial: bool,
+        seed: u32,
+    ) -> Result<State> {
+        let (n, p) = x.shape();
+        let cfg = self.options;
+        let epochs = if partial { 1 } else { cfg.max_iter };
+        let seen = previous.map_or(0, |s| s.seen);
+        if previous.is_some_and(|s| s.last.coef.len() != p)
+            || epochs
+                .checked_mul(n)
+                .and_then(|v| seen.checked_add(v))
+                .is_none()
+        {
+            return Err("SGD feature count mismatch or sample count overflow");
+        }
+        let (l1, l2) = match cfg.penalty {
+            SgdPenalty::None => (0., 0.),
+            SgdPenalty::L2 => (0., cfg.alpha),
+            SgdPenalty::L1 => (cfg.alpha, 0.),
+            SgdPenalty::ElasticNet(r) => (cfg.alpha * r, cfg.alpha * (1. - r)),
+        };
+        let raw = previous.map_or_else(|| Vector::zeros(p), |s| s.last.coef.clone());
+        let mut bias = previous.map_or(f64::from(self.one_class), |s| s.last.intercept);
+        let mut count = previous.map_or(0, |s| s.averaged);
+        let mean = previous.and_then(|s| s.mean.as_ref());
+        let mut avg_bias = mean.map_or(0., |m| m.intercept);
+        let mut w = Weights {
+            l1: raw.iter().map(|a| a.abs()).sum(),
+            l2: raw.dot(&raw),
+            raw,
+            scale: 1.,
+            sum: cfg
+                .average
+                .map(|_| mean.map_or_else(|| Vector::zeros(p), |m| &m.coef * count as f64)),
+            pending: 0.,
+            budget: 0.,
+            truncation: (l1 > 0.).then(|| Vector::zeros(p)),
+        };
+        let bias_rate = match x {
+            Features::Dense(_) => 1.,
+            Features::Sparse(_) => 0.01,
+        };
+        let offset_cost = if self.one_class { cfg.alpha } else { 0. };
+        let mut order = cfg.shuffle.then(|| (0..n).collect::<Vec<_>>());
+        let mut adaptive = if let SgdRate::Adaptive(v) = cfg.learning_rate {
+            v
+        } else {
+            0.
+        };
+        let init = if cfg.learning_rate == SgdRate::Optimal {
+            1. / (cfg.alpha * (1. / cfg.alpha.sqrt()).sqrt())
+        } else {
+            0.
+        };
+        let (mut best, mut stale, mut iterations) = (f64::INFINITY, 0, 0);
+        let mut t = seen;
+        for epoch in 1..=epochs {
+            if let Some(ids) = &mut order {
+                shuffle(ids, seed);
+            }
+            let mut objective = 0.;
+            let mut updated = false;
+            for row in 0..n {
+                let i = order.as_ref().map_or(row, |ids| ids[row]);
+                let (y, weight) = target(i);
+                let mut dot = 0.;
+                x.visit(i, |j, v| dot += w.raw[j] * v);
+                let prediction = w.scale * dot + bias;
+                let (loss, gradient) = self.loss.step(y, prediction);
+                let (eta, step) = match cfg.learning_rate {
+                    SgdRate::Pa1(c) | SgdRate::Pa2(c) => {
+                        objective += loss;
+                        let mut norm = 0.;
+                        x.visit(i, |_, v| norm += v * v);
+                        let a = if matches!(cfg.learning_rate, SgdRate::Pa1(_)) {
+                            if norm == 0. {
+                                continue;
+                            }
+                            (loss / norm).min(c)
+                        } else {
+                            loss / (norm + 0.5 / c)
+                        };
+                        (c, a * gradient.signum())
+                    }
+                    rate => {
+                        let eta = match rate {
+                            SgdRate::Optimal => 1. / (cfg.alpha * (init + t as f64)),
+                            SgdRate::InvScaling { eta0, power } => {
+                                eta0 / ((t + 1) as f64).powf(power)
+                            }
+                            SgdRate::Constant(v) => v,
+                            _ => adaptive,
+                        };
+                        objective += loss + l1 * w.l1 + 0.5 * l2 * w.l2 + offset_cost * bias;
+                        (eta, eta * gradient.clamp(-1e12, 1e12))
+                    }
+                };
+                let step = step * weight;
+                updated |= step != 0.;
+                if !step.is_finite() || !prediction.is_finite() {
+                    return Err("SGD update overflow; rescale inputs");
+                }
+                w.update(x, i, step, (1. - eta * l2).max(0.), eta * l1);
+                if cfg.fit_intercept {
+                    bias += bias_rate * (step - eta * offset_cost);
+                }
+                t += 1;
+                if cfg.average.is_some_and(|start| t >= start) {
+                    count += 1;
+                    w.pending += w.scale;
+                    avg_bias += (bias - avg_bias) / count as f64;
+                }
+            }
+            iterations = epoch;
+            if !bias.is_finite() || !objective.is_finite() || !w.l2.is_finite() {
+                return Err("SGD objective overflow; rescale inputs");
+            }
+            if !updated
+                && self.loss == SgdLoss::Perceptron
+                && cfg.penalty == SgdPenalty::None
+                && cfg.tol.is_none()
+                && cfg.average.is_none()
+                && !cfg.shuffle
+            {
+                break;
+            }
+            if let Some(tol) = cfg.tol {
+                let value = objective / n as f64;
+                stale = if value > best - tol { stale + 1 } else { 0 };
+                best = best.min(value);
+                if stale >= cfg.n_iter_no_change {
+                    if adaptive > 1e-6 {
+                        adaptive /= 5.;
+                        stale = 0;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        w.flush();
+        let mean = w.sum.filter(|_| count > 0).map(|sum| LinearModel {
+            coef: sum / count as f64,
+            intercept: avg_bias,
+        });
+        if mean
+            .as_ref()
+            .is_some_and(|m| !m.intercept.is_finite() || m.coef.iter().any(|v| !v.is_finite()))
+        {
+            return Err("SGD average overflow; rescale inputs");
+        }
+        Ok(State {
+            last: LinearModel {
+                coef: w.raw,
+                intercept: bias,
+            },
+            mean,
+            averaged: count,
+            seen: seen + iterations * n,
+            iterations,
+        })
+    }
+}

@@ -307,4 +307,17 @@ theorem quantile_bound (lo hi u r t g b : Int)
     u*r + g*b ≤ pinball lo hi r + t*magnitude b :=
   Int.add_le_add (pinball_support lo hi u r left right) (support_bound t g b neg pos)
 
+-- Sparse averaged SGD keeps a correction and an unmaterialized sum
+-- of scales. Updating one raw coordinate preserves the preceding sum
+-- and includes the new, shrunken coordinate exactly once.
+theorem sparse_average_update (sum pending raw delta scale : Int) :
+    (sum - pending * delta) + (pending + scale) * (raw + delta) =
+    (sum + pending * raw) + scale * (raw + delta) := by grind
+
+-- For an unregularized passive-aggressive I step with no intercept,
+-- an uncapped update reaches the unit margin in a single step.
+theorem passive_margin (score label norm step : Int)
+    (sign : label*label = 1) (move : step*norm = 1 - label*score) :
+    label*(score + label*step*norm) = 1 := by grind
+
 end Coordinate

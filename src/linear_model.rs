@@ -1,5 +1,5 @@
 //! Least squares, additive ridge statistics and sparse coordinate descent.
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes, csr::Features};
+use crate::{Axis, Labels, Matrix, Result, Vector, check, csr::Features};
 use nalgebra::{DMatrix, DVector};
 use ndarray::{ArrayView1, ArrayView2};
 use rayon::prelude::*;
@@ -37,11 +37,16 @@ pub use robust::{
 };
 mod selection;
 pub use selection::{LarsCV, LarsCriterion, LarsSelection, LassoLarsCV, LassoLarsIC};
+mod stochastic;
+pub use stochastic::{
+    SGDClassifier, SGDOneClassSVM, SGDRegressor, SgdClassWeight, SgdClassifierFit, SgdLoss,
+    SgdOptions, SgdOutlierFit, SgdPenalty, SgdRate, SgdRegressorFit,
+};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_linear::{SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd};
+pub use ferrolearn_linear::sgd;
 
 #[derive(Clone, Debug)]
 pub struct LinearModel {
@@ -51,6 +56,10 @@ pub struct LinearModel {
 
 impl LinearModel {
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        Ok(self.raw_scores(x)? + self.intercept)
+    }
+
+    fn raw_scores<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
         let x = x.into();
         if x.shape().1 != self.coef.len() {
             return Err("feature count mismatch");
@@ -58,10 +67,10 @@ impl LinearModel {
         match x {
             Features::Dense(x) => {
                 check(x, self.coef.len())?;
-                Ok(x.dot(&self.coef) + self.intercept)
+                Ok(x.dot(&self.coef))
             }
             Features::Sparse(x) => Ok(Vector::from_shape_fn(x.shape().0, |i| {
-                x.row(i).map(|(j, v)| self.coef[j] * v).sum::<f64>() + self.intercept
+                x.row(i).map(|(j, v)| self.coef[j] * v).sum::<f64>()
             })),
         }
     }
@@ -72,50 +81,23 @@ pub struct Perceptron {
     pub max_iter: usize,
 }
 
-pub struct LinearClassifier {
-    weights: Matrix,
-    bias: Vector,
-    labels: Vec<usize>,
-}
+pub type LinearClassifier = SgdClassifierFit;
 
 impl Perceptron {
-    pub fn fit(&self, x: &Matrix, y: &Labels) -> Result<LinearClassifier> {
-        let labels = classes(x, y)?;
-        if labels.len() < 2 || self.max_iter == 0 {
-            return Err("need two classes and positive max_iter");
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Labels) -> Result<LinearClassifier> {
+        SGDClassifier {
+            loss: SgdLoss::Perceptron,
+            options: SgdOptions {
+                learning_rate: SgdRate::Constant(1.),
+                penalty: SgdPenalty::None,
+                shuffle: false,
+                tol: None,
+                max_iter: self.max_iter,
+                ..Default::default()
+            },
+            ..Default::default()
         }
-        let mut weights = Matrix::zeros((labels.len(), x.ncols()));
-        let mut bias = Vector::zeros(labels.len());
-        for (c, &label) in labels.iter().enumerate() {
-            let mut w = weights.row_mut(c);
-            for _ in 0..self.max_iter {
-                let mut mistakes = 0;
-                for (row, &yi) in x.rows().into_iter().zip(y) {
-                    let sign = if yi == label { 1. } else { -1. };
-                    if sign * (w.dot(&row) + bias[c]) <= 0. {
-                        w.scaled_add(sign, &row);
-                        bias[c] += sign;
-                        mistakes += 1;
-                    }
-                }
-                if mistakes == 0 {
-                    break;
-                }
-            }
-        }
-        Ok(LinearClassifier {
-            weights,
-            bias,
-            labels,
-        })
-    }
-}
-
-impl LinearClassifier {
-    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
-        check(x, self.weights.ncols())?;
-        let scores = x.dot(&self.weights.t()) + &self.bias;
-        Ok(scores.map_axis(Axis(1), |row| self.labels[argmax(row)]))
+        .fit(x, y)
     }
 }
 
