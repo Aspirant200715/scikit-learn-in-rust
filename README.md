@@ -85,6 +85,14 @@ cargo xtask serve                     # Preview at http://127.0.0.1:8000
 The full catalog and site require OpenBLAS. Browser checks and figure
 exports use Chrome or Chromium. [Setup and all commands →](CONTRIBUTING.md)
 
+### Save and resume training
+
+Enable `--features serde` to checkpoint `RidgeStats`, `StandardScaler` and
+`GaussianNB`. The state contains mergeable statistics so you can resume
+`partial_fit` after loading. For lossless JSON round trips enable
+`serde_json`’s `float_roundtrip` feature. [Round-trip checks](tests/checkpoints.rs)
+include resumed predictions and rejection of inconsistent shapes and counts.
+
 ## 🐍 Optional Python bindings
 
 From the clone, run `uv pip install .` inside a virtual environment.
@@ -394,8 +402,8 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
   [kernel centering and weighted dual regression](proofs/Kernels.lean) and
   [coordinate minimization and block inversion](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
-- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers,
-  model persistence and additional bindings. Changes land by feature.
+- [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers
+  and additional bindings. Changes land by feature.
 
 ## ❤️ Support
 

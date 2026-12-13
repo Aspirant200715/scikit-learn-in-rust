@@ -144,6 +144,7 @@ impl Ridge {
 
 /// Merge independent shards in any fixed order. Stores O(p²) state for p features.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct RidgeStats {
     count: usize,
     mx: Vector,
@@ -153,6 +154,13 @@ pub struct RidgeStats {
 }
 
 impl RidgeStats {
+    pub fn count(&self) -> usize {
+        self.count
+    }
+    pub fn n_features(&self) -> usize {
+        self.mx.len()
+    }
+
     pub fn from_batch(x: &Matrix, y: &Vector) -> Result<Self> {
         if x.is_empty() || x.nrows() != y.len() {
             return Err("expected non-empty X and one target per sample");
@@ -237,9 +245,53 @@ impl RidgeStats {
             .ok_or("ill-conditioned system; increase alpha")?
             .solve(&b);
         let coef = Vector::from_iter(w.iter().copied());
-        Ok(LinearModel {
-            intercept: self.my - self.mx.dot(&coef),
-            coef,
+        let intercept = self.my - self.mx.dot(&coef);
+        if !intercept.is_finite() || coef.iter().any(|v| !v.is_finite()) {
+            return Err("ridge solution overflow; rescale inputs");
+        }
+        Ok(LinearModel { intercept, coef })
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for RidgeStats {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct State {
+            count: usize,
+            mx: Vector,
+            my: f64,
+            gram: Matrix,
+            rhs: Vector,
+        }
+        let State {
+            count,
+            mx,
+            my,
+            gram,
+            rhs,
+        } = State::deserialize(deserializer)?;
+        let p = mx.len();
+        if count == 0
+            || p == 0
+            || rhs.len() != p
+            || gram.dim() != (p, p)
+            || !my.is_finite()
+            || mx.iter().chain(&rhs).chain(&gram).any(|v| !v.is_finite())
+            || gram.diag().iter().any(|&v| v < 0.)
+        {
+            return Err(serde::de::Error::custom(
+                "invalid ridge sufficient statistics",
+            ));
+        }
+        Ok(Self {
+            count,
+            mx,
+            my,
+            gram,
+            rhs,
         })
     }
 }

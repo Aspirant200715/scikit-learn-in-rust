@@ -14,7 +14,7 @@ Install [elan](https://github.com/leanprover/elan) for the pinned Lean proofs.
 cargo fmt --all --check
 cargo clippy --locked --workspace --exclude sklearn-rust-python --all-targets --all-features -- -D warnings
 cargo test --locked
-cargo test --locked --features full
+cargo test --locked --features full,serde
 cargo xtask catalog
 cargo xtask terrain
 lake build

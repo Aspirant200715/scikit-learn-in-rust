@@ -26,12 +26,20 @@ fn normalize_log(mut scores: ndarray::ArrayViewMut1<f64>) -> Result<()> {
 }
 
 #[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct GaussianNB {
     all: StandardScaler,
     groups: BTreeMap<usize, StandardScaler>,
 }
 
 impl GaussianNB {
+    pub fn count(&self) -> usize {
+        self.all.count()
+    }
+    pub fn n_features(&self) -> usize {
+        self.all.mean().len()
+    }
+
     pub fn fit(x: &Matrix, y: &Labels) -> Result<Self> {
         let labels = classes(x, y)?;
         let mut indices: BTreeMap<_, Vec<usize>> = labels
@@ -113,5 +121,29 @@ impl GaussianNB {
         Ok(self
             .predict_proba(x)?
             .map_axis(Axis(1), |row| labels[argmax(row)]))
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for GaussianNB {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct State {
+            all: StandardScaler,
+            groups: BTreeMap<usize, StandardScaler>,
+        }
+        let State { all, groups } = State::deserialize(deserializer)?;
+        let rows = groups
+            .values()
+            .try_fold(0usize, |n, g| n.checked_add(g.count()));
+        if rows != Some(all.count()) || groups.values().any(|g| g.mean().len() != all.mean().len())
+        {
+            return Err(serde::de::Error::custom(
+                "invalid Gaussian class statistics",
+            ));
+        }
+        Ok(Self { all, groups })
     }
 }

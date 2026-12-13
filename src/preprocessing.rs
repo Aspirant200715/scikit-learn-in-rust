@@ -86,10 +86,35 @@ pub(crate) fn quantile(sorted: &[f64], q: f64) -> f64 {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct StandardScaler {
     count: usize,
     mean: Vector,
     m2: Vector,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for StandardScaler {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct State {
+            count: usize,
+            mean: Vector,
+            m2: Vector,
+        }
+        let State { count, mean, m2 } = State::deserialize(deserializer)?;
+        if count == 0
+            || mean.is_empty()
+            || mean.len() != m2.len()
+            || mean.iter().any(|v| !v.is_finite())
+            || m2.iter().any(|&v| !v.is_finite() || v < 0.)
+        {
+            return Err(serde::de::Error::custom("invalid feature moments"));
+        }
+        Ok(Self { count, mean, m2 })
+    }
 }
 
 /// Center a train Gram matrix or a test-by-train cross kernel in feature space.

@@ -1428,6 +1428,7 @@ dependencies = [
  "portable-atomic-util",
  "rawpointer",
  "rayon",
+ "serde",
 ]
 
 [[package]]
@@ -2180,6 +2181,8 @@ dependencies = [
  "rand 0.9.5",
  "rayon",
  "rustfft",
+ "serde",
+ "serde_json",
  "statrs",
 ]
 
