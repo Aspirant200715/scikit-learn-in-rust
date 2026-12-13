@@ -3,9 +3,9 @@ use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{Vector, tree::*};
 
-type Settings = (Option<usize>, usize, usize, f64, usize, u64);
+pub(super) type Settings = (Option<usize>, usize, usize, f64, usize, u64);
 
-fn options(s: Settings) -> TreeOptions {
+pub(super) fn options(s: Settings) -> TreeOptions {
     let (
         max_depth,
         min_samples_split,
@@ -24,8 +24,16 @@ fn options(s: Settings) -> TreeOptions {
     }
 }
 
-fn weights(w: Option<Y<'_>>, n: usize) -> Vector {
+pub(super) fn weights(w: Option<Y<'_>>, n: usize) -> Vector {
     w.map_or_else(|| Vector::ones(n), |w| w.as_array().to_owned())
+}
+
+pub(super) fn criterion(name: &str) -> PyResult<ClassificationCriterion> {
+    match name {
+        "gini" => Ok(ClassificationCriterion::Gini),
+        "entropy" | "log_loss" => Ok(ClassificationCriterion::Entropy),
+        _ => Err(invalid("expected 'gini', 'entropy' or 'log_loss'")),
+    }
 }
 
 enum Model {
@@ -54,14 +62,10 @@ impl Branches {
         y: Classes<'_>,
         settings: Settings,
         random: bool,
-        criterion: &str,
+        name: &str,
         w: Option<Y<'_>>,
     ) -> PyResult<Self> {
-        let criterion = match criterion {
-            "gini" => ClassificationCriterion::Gini,
-            "entropy" | "log_loss" => ClassificationCriterion::Entropy,
-            _ => return Err(invalid("expected 'gini', 'entropy' or 'log_loss'")),
-        };
+        let criterion = criterion(name)?;
         let options = options(settings);
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();

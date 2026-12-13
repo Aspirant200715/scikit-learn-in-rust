@@ -12,6 +12,7 @@ use sklearn_rust::{
 mod baselines;
 mod decomposition;
 mod features;
+mod forest;
 mod logistic;
 mod metrics;
 mod naive_bayes;
@@ -273,6 +274,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<naive_bayes::Categories>()?;
     m.add_class::<Centroids>()?;
     m.add_class::<tree::Branches>()?;
+    m.add_class::<forest::Grove>()?;
     m.add_function(wrap_pyfunction!(dbscan, m)?)?;
     m.add_class::<neighbors::NeighborVotes>()?;
     m.add_class::<neighbors::ClassMeans>()?;

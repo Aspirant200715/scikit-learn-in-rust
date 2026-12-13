@@ -230,8 +230,8 @@ fn train(
         return Err("need at least one tree; max_samples and out-of-bag scoring require bootstrap");
     }
     let draws = options.max_samples.unwrap_or(n);
-    if draws == 0 || draws > n {
-        return Err("require 1 <= max_samples <= n_samples");
+    if draws == 0 {
+        return Err("max_samples must be positive");
     }
     // With bootstrap, weights specify draw probabilities. Otherwise the tree
     // directly uses the original row weights, as in scikit-learn 1.10.

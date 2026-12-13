@@ -39,7 +39,7 @@ def _class_weights(classes, codes, class_weight, sample_weight):
     return factors[codes] if weights is None else weights * factors[codes]
 
 
-class _Tree(_Estimator):
+class _TreeSettings(_Estimator):
     _params = ("criterion", "splitter", "max_depth", "min_samples_split", "min_samples_leaf",
                "max_features", "random_state", "min_impurity_decrease")
     _splitter = "best"
@@ -56,7 +56,7 @@ class _Tree(_Estimator):
         self.random_state = random_state
         self.min_impurity_decrease = min_impurity_decrease
 
-    def _settings(self, x):
+    def _settings(self, x, weights):
         if x.ndim != 2 or not x.size:
             raise ValueError("Expected a nonempty dense matrix")
         if self.splitter not in ("best", "random"):
@@ -67,10 +67,17 @@ class _Tree(_Estimator):
                 self.min_impurity_decrease, _feature_count(self.max_features, x.shape[1]),
                 _integer(self.random_state, "random_state", 0))
 
-    def _finish(self, model, x, features):
+    def apply(self, X):
+        return self._fitted().apply(_array(X)).astype(np.intp, copy=False)
+
+
+class _Tree(_TreeSettings):
+    _factory = _native.Branches
+
+    def _finish(self, model, x, settings):
         self._depth, self._leaves, importance = model.stats()
         self.feature_importances_ = np.asarray(importance)
-        self.max_features_, self.n_outputs_ = features, 1
+        self.max_features_, self.n_outputs_ = settings[4], 1
         return self._store(model, x)
 
     def get_depth(self):
@@ -81,28 +88,23 @@ class _Tree(_Estimator):
         self._fitted()
         return self._leaves
 
-    def apply(self, X):
-        return self._fitted().apply(_array(X)).astype(np.intp, copy=False)
-
-
-class DecisionTreeClassifier(_Classifier, _Tree):
-    """Class probabilities from weighted leaf frequencies. Ties favor the smallest label."""
+class _TreeClassification(_Classifier):
     _criterion = "gini"
-    _params = _Tree._params + ("class_weight",)
 
-    def __init__(self, *, class_weight=None, **kwargs):
-        super().__init__(**kwargs)
+    def __init__(self, *args, class_weight=None, **kwargs):
+        super().__init__(*args, **kwargs)
         self.class_weight = class_weight
 
     def fit(self, X, y, sample_weight=None):
         x = _array(X)
-        settings = self._settings(x)
         classes, codes = self._labels(y)
         w = _class_weights(classes, codes, self.class_weight, sample_weight)
-        model = _native.Branches.classifier(x, codes, settings, self.splitter == "random",
-                                            self.criterion, w)
+        settings = self._settings(x, w)
+        model = self._factory.classifier(x, codes, settings, self.splitter == "random",
+                                         self.criterion, w)
+        self._finish(model, x, settings)
         self.classes_, self.n_classes_ = classes, len(classes)
-        return self._finish(model, x, settings[4])
+        return self
 
     def predict_proba(self, X):
         return self._fitted().probabilities(_array(X), False)
@@ -111,18 +113,26 @@ class DecisionTreeClassifier(_Classifier, _Tree):
         return self._fitted().probabilities(_array(X), True)
 
 
-class DecisionTreeRegressor(_Regressor, _Tree):
-    """Fit a constant response per leaf by minimizing squared error."""
+class _TreeRegression(_Regressor):
     _criterion = "squared_error"
 
     def fit(self, X, y, sample_weight=None):
         if self.criterion != "squared_error":
             raise ValueError("Expected criterion='squared_error'")
         x = _array(X)
-        settings = self._settings(x)
         w = None if sample_weight is None else _array(sample_weight)
-        model = _native.Branches.regressor(x, _array(y), settings, self.splitter == "random", w)
-        return self._finish(model, x, settings[4])
+        settings = self._settings(x, w)
+        model = self._factory.regressor(x, _array(y), settings, self.splitter == "random", w)
+        return self._finish(model, x, settings)
+
+
+class DecisionTreeClassifier(_TreeClassification, _Tree):
+    """Class probabilities from weighted leaf frequencies. Ties favor the smallest label."""
+    _params = _Tree._params + ("class_weight",)
+
+
+class DecisionTreeRegressor(_TreeRegression, _Tree):
+    """Fit a constant response per leaf by minimizing squared error."""
 
 
 class ExtraTreeClassifier(DecisionTreeClassifier):
