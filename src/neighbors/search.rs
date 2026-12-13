@@ -45,7 +45,7 @@ impl NearestNeighbors {
 }
 
 pub struct Index {
-    pub(super) train: Matrix,
+    pub(crate) train: Matrix,
     order: Vec<usize>,
     defaults: NearestNeighbors,
     by_radius: bool,
@@ -195,7 +195,7 @@ impl Index {
         edges.sort_unstable_by(order);
         Ok(())
     }
-    pub(super) fn search(&self, row: ArrayView1<f64>, edges: &mut Vec<Edge>) -> Result<()> {
+    pub(crate) fn search(&self, row: ArrayView1<f64>, edges: &mut Vec<Edge>) -> Result<()> {
         self.collect(row, None, self.limits(), edges)
     }
     fn map<T: Send>(

@@ -116,6 +116,10 @@ fn sum(
     }
 }
 
+pub(crate) fn squared_distance(x: Features<'_>, i: usize, y: Features<'_>, j: usize) -> f64 {
+    sum(x, i, y, j, |a, b| (a - b).powi(2))
+}
+
 struct Pairs<'a> {
     x: Features<'a>,
     y: Features<'a>,
@@ -148,7 +152,7 @@ impl Pairs<'_> {
                 coef0,
             } => (gamma * dot() + coef0).powi(degree as i32),
             Kernel::Sigmoid { gamma, coef0 } => (gamma * dot() + coef0).tanh(),
-            Kernel::Rbf(g) => (-g * sum(self.x, i, self.y, j, |a, b| (a - b).powi(2))).exp(),
+            Kernel::Rbf(g) => (-g * squared_distance(self.x, i, self.y, j)).exp(),
             Kernel::Laplacian(g) => (-g * sum(self.x, i, self.y, j, |a, b| (a - b).abs())).exp(),
             Kernel::AdditiveChi2 => -chi(),
             Kernel::Chi2(g) => (-g * chi()).exp(),

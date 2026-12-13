@@ -44,10 +44,6 @@ pub mod pipeline {
 pub mod random_projection {
     pub use ferrolearn_preprocess::{GaussianRandomProjection, SparseRandomProjection};
 }
-pub mod semi_supervised {
-    pub use ferrolearn_cluster::{LabelPropagation, LabelSpreading};
-    pub use ferrolearn_model_sel::{SelfTrainingClassifier, UNLABELED};
-}
 pub mod svm {
     pub use ferrolearn_linear::{
         Kernel, LinearKernel, LinearSVC, LinearSVR, NuSVC, NuSVR, OneClassSVM, PolynomialKernel,

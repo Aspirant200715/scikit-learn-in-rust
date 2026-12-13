@@ -85,4 +85,18 @@ theorem density_ratio (neighbors : List Nat) (localDensity : Nat)
     simp only [List.length_cons, List.sum_cons, Nat.add_mul, Nat.one_mul]
     omega
 
+-- In label propagation, dividing all neighbor contributions by k
+-- cancels when the class scores are normalized to a distribution.
+theorem normalized_vote (votes total k : Nat) :
+    (k * votes) * total = votes * (k * total) := by
+  grind
+
+-- One spreading step mixes a neighbor score with a fixed seed.
+-- For two different starting states at the same node, only the
+-- propagated part of their difference survives the update.
+theorem soft_clamp_delta (left right seed a unit : Int) :
+    (a*left + (unit-a)*seed) - (a*right + (unit-a)*seed) =
+    a*(left-right) := by
+  grind
+
 end Neighbors

@@ -36,6 +36,7 @@ mod mt19937;
 pub mod naive_bayes;
 pub mod neighbors;
 pub mod preprocessing;
+pub mod semi_supervised;
 pub mod tree;
 
 #[cfg(feature = "full")]
