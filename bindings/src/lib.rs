@@ -43,6 +43,7 @@ mod selection;
 mod semi_supervised;
 mod spectral;
 mod stochastic;
+mod target;
 mod topics;
 mod transforms;
 mod tree;
@@ -241,6 +242,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Scale>()?;
     m.add_class::<distributions::Marginals>()?;
     m.add_class::<expansions::Expansion>()?;
+    m.add_class::<target::TargetMeans>()?;
     m.add_class::<covariance::Moments>()?;
     m.add_class::<covariance::Covariance>()?;
     m.add_class::<cross_decomposition::Paired>()?;

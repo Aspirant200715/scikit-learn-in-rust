@@ -47,7 +47,9 @@ from .neighbors import (
     LocalOutlierFactor, NearestCentroid, NearestNeighbors, NeighborhoodComponentsAnalysis, RadiusNeighborsClassifier,
     RadiusNeighborsRegressor, RadiusNeighborsTransformer,
 )
-from .preprocessing import KBinsDiscretizer, PowerTransformer, QuantileTransformer, SplineTransformer
+from .preprocessing import (
+    KBinsDiscretizer, PowerTransformer, QuantileTransformer, SplineTransformer, TargetEncoder,
+)
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
@@ -61,7 +63,7 @@ __all__ = [
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "RidgeCV", "RidgeClassifier", "RidgeClassifierCV",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler", "PowerTransformer", "QuantileTransformer",
-    "KBinsDiscretizer", "SplineTransformer",
+    "KBinsDiscretizer", "SplineTransformer", "TargetEncoder",
     "Binarizer", "Normalizer",
     "IterativeImputer", "KNNImputer", "MissingIndicator", "SimpleImputer", "VarianceThreshold",
     "GenericUnivariateSelect", "SelectFdr", "SelectFpr", "SelectFwe", "SelectKBest", "SelectPercentile",
