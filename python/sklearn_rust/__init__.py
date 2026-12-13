@@ -4,13 +4,14 @@ import numpy as np
 
 from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
+from .cluster import DBSCAN, KMeans
 from .decomposition import IncrementalPCA, PCA, TruncatedSVD
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
 from .linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 
 __all__ = [
-    "GaussianNB", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
+    "GaussianNB", "DBSCAN", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
     "Binarizer", "Normalizer",
@@ -290,31 +291,6 @@ class NearestCentroid(_Classifier, _Estimator):
         model = _native.ClassMeans(x, codes)
         self.classes_, self.centroids_ = classes, model.centroids()
         return self._store(model, x)
-
-
-class KMeans(_Estimator):
-    """A single seeded k-means++ initialization with Euclidean distances."""
-    _params = ("n_clusters", "max_iter", "random_state")
-
-    def __init__(self, n_clusters=8, max_iter=300, random_state=0):
-        self.n_clusters = n_clusters
-        self.max_iter = max_iter
-        self.random_state = random_state
-
-    def fit(self, X, y=None):
-        x = _array(X)
-        model = _native.Centroids(x, self.n_clusters, self.max_iter, self.random_state)
-        self.labels_ = model.labels()
-        self.cluster_centers_ = model.centers()
-        self.inertia_ = model.inertia()
-        self.n_iter_ = model.iterations()
-        return self._store(model, x)
-
-    def predict(self, X):
-        return self._fitted().predict(_array(X))
-
-    def fit_predict(self, X, y=None):
-        return self.fit(X).labels_
 
 
 class KernelDensity(_Estimator):

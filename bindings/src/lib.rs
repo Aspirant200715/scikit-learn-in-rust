@@ -2,7 +2,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
-    cluster::{Clusters, KMeans},
+    cluster::{Clusters, DBSCAN, KMeans},
     linear_model::{ElasticNet, LinearModel, LinearRegression, RidgeStats},
     naive_bayes::GaussianNB,
     neighbors::KernelDensity,
@@ -197,6 +197,38 @@ impl Centroids {
     }
 }
 
+type DensityPartition<'py> = (
+    Bound<'py, PyArray1<isize>>,
+    Bound<'py, PyArray1<usize>>,
+    Bound<'py, PyArray2<f64>>,
+    usize,
+);
+
+#[pyfunction]
+fn dbscan<'py>(
+    py: Python<'py>,
+    x: X<'_>,
+    eps: f64,
+    min_samples: usize,
+    weights: Option<Y<'_>>,
+) -> PyResult<DensityPartition<'py>> {
+    let x = x.as_array().to_owned();
+    let weights = weights.map(|v| v.as_array().to_owned());
+    let cfg = DBSCAN { eps, min_samples };
+    let fit = py
+        .detach(|| match weights {
+            Some(ref w) => cfg.fit_with_sample_weight(&x, w),
+            None => cfg.fit(&x),
+        })
+        .map_err(invalid)?;
+    Ok((
+        fit.labels.into_pyarray(py),
+        fit.core_sample_indices.into_pyarray(py),
+        fit.components.into_pyarray(py),
+        fit.n_clusters,
+    ))
+}
+
 #[pyclass]
 struct Density(KernelDensity);
 #[pymethods]
@@ -239,6 +271,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<naive_bayes::Discrete>()?;
     m.add_class::<naive_bayes::Categories>()?;
     m.add_class::<Centroids>()?;
+    m.add_function(wrap_pyfunction!(dbscan, m)?)?;
     m.add_class::<neighbors::NeighborVotes>()?;
     m.add_class::<neighbors::ClassMeans>()?;
     m.add_class::<neighbors::NeighborMean>()?;
