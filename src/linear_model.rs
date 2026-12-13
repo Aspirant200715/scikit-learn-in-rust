@@ -8,7 +8,9 @@ use rayon::prelude::*;
 
 mod coordinate;
 pub use coordinate::{
-    CoordinateFit, ElasticNet, Lasso, MultiTaskElasticNet, MultiTaskFit, MultiTaskLasso,
+    AlphaGrid, CoordinateFit, CoordinateSelection, ElasticNet, ElasticNetCV, Lasso, LassoCV,
+    MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskFit, MultiTaskLasso, MultiTaskLassoCV,
+    PathOptions, PenaltyPath,
 };
 mod bayesian;
 pub use bayesian::{ARDRegression, BayesianFit, BayesianOptions, BayesianRidge};
@@ -27,10 +29,9 @@ pub use selection::{LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitC
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::{
-    ElasticNetCV, HuberRegressor, Lars, LassoCV, LassoLars, LogisticRegressionCV,
-    MultiTaskElasticNetCV, MultiTaskLassoCV, OrthogonalMatchingPursuit, QuantileRegressor,
-    RANSACRegressor, RidgeCV, RidgeClassifier, RidgeClassifierCV, SGDClassifier, SGDOneClassSVM,
-    SGDRegressor, sgd,
+    HuberRegressor, Lars, LassoLars, LogisticRegressionCV, OrthogonalMatchingPursuit,
+    QuantileRegressor, RANSACRegressor, RidgeCV, RidgeClassifier, RidgeClassifierCV, SGDClassifier,
+    SGDOneClassSVM, SGDRegressor, sgd,
 };
 
 #[derive(Clone, Debug)]

@@ -217,6 +217,13 @@ fn main() -> sklearn_rust::Result<()> {
 See the [stationarity and replication checks](tests/multitask.rs) and
 [Lean block optimality proof](proofs/Coordinate.lean).
 
+Use `LassoCV`, `ElasticNetCV`, `MultiTaskLassoCV` or `MultiTaskElasticNetCV`
+to choose the penalty. `PathOptions` defaults to five contiguous folds and
+100 descending penalties. Set `AlphaGrid::Fixed` for an explicit list.
+Each fold fits its own intercept and reuses the previous solution at the
+next penalty. `parallel_folds` bounds simultaneous fold workspaces (default
+two). Inspect `fit.paths` for the held-out error at every setting.
+
 ## 📉 Regression with uncertainty
 
 `BayesianRidge` learns the noise precision α and one coefficient precision
@@ -747,9 +754,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 130 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| Rust core in this repository | 134 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 73 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 69 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

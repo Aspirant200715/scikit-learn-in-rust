@@ -18,8 +18,8 @@ pub(super) struct Solver {
     norms: Vector,
     target_mean: Vector,
     // Each row is contiguous in the innermost loop of the update.
-    residual: Matrix, // targets × observations
-    coef: Matrix,     // features × targets
+    pub(super) residual: Matrix, // targets × observations
+    pub(super) coef: Matrix,     // features × targets
     // CSR leaves the constant part of each column implicit. Its direction
     // after row scaling is sqrt(weight), rather than the all-ones vector.
     center: Option<Vector>,
@@ -38,7 +38,7 @@ fn norm(a: ArrayView1<'_, f64>) -> f64 {
     }
 }
 
-fn weights(w: Option<&Vector>, n: usize) -> Result<Vector> {
+pub(super) fn weights(w: Option<&Vector>, n: usize) -> Result<Vector> {
     let Some(w) = w else {
         return Ok(Vector::ones(n));
     };
@@ -137,6 +137,29 @@ impl Solver {
             Columns::Dense(a) => a.row(j).dot(&r),
             Columns::Sparse(a) => a.row(j).map(|(i, v)| v * r[i]).sum::<f64>() - self.mean[j] * sum,
         }
+    }
+
+    /// At a zero solution all block correlations must be inside the
+    /// penalty ball. This is its smallest radius per observation.
+    pub(super) fn max_penalty(&self, positive: bool) -> Result<f64> {
+        let q = self.residual.nrows();
+        let sums = self
+            .center
+            .as_ref()
+            .map_or_else(|| Vector::zeros(q), |c| self.residual.dot(c));
+        let mut best = 0_f64;
+        let mut rho = Vector::zeros(q);
+        for j in 0..self.coef.nrows() {
+            for t in 0..q {
+                rho[t] = self.correlation(j, t, sums[t]);
+            }
+            let length = if positive { rho[0] } else { norm(rho.view()) };
+            if !length.is_finite() {
+                return Err("non-finite initial correlation");
+            }
+            best = best.max(length);
+        }
+        Ok(best / self.residual.ncols() as f64)
     }
 
     fn update(&mut self, j: usize, t: usize, delta: f64) {

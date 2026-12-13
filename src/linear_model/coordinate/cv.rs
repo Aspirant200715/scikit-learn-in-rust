@@ -1,0 +1,397 @@
+//! Select L1 and L2 penalties using weighted, contiguous K-fold validation.
+use super::{CoordinateFit, ElasticNet, MultiTaskFit, Solver, solver::weights};
+use crate::{Axis, Matrix, Result, Vector, csr::Features, metrics::pairwise::Basis};
+use ndarray::ArrayView2;
+use rayon::prelude::*;
+use std::ops::{Deref, Range};
+
+/// Fixed candidates are evaluated largest first. Automatic grids run
+/// from the zero-solution boundary to `eps` times that penalty.
+#[derive(Clone, Debug)]
+pub enum AlphaGrid {
+    Fixed(Vec<f64>),
+    Geometric { count: usize, eps: f64 },
+}
+
+#[derive(Clone, Debug)]
+pub struct PathOptions {
+    pub alphas: AlphaGrid,
+    pub cv: usize,
+    pub fit_intercept: bool,
+    pub max_iter: usize,
+    pub tol: f64,
+    /// Limit simultaneous training workspaces independently of Rayon.
+    pub parallel_folds: usize,
+}
+
+impl Default for PathOptions {
+    fn default() -> Self {
+        Self {
+            alphas: AlphaGrid::Geometric {
+                count: 100,
+                eps: 1e-3,
+            },
+            cv: 5,
+            fit_intercept: true,
+            max_iter: 1000,
+            tol: 1e-4,
+            parallel_folds: 2,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LassoCV {
+    pub options: PathOptions,
+    pub positive: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ElasticNetCV {
+    pub options: PathOptions,
+    pub l1_ratios: Vec<f64>,
+    pub positive: bool,
+}
+
+impl Default for ElasticNetCV {
+    fn default() -> Self {
+        Self {
+            options: PathOptions::default(),
+            l1_ratios: vec![0.5],
+            positive: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MultiTaskLassoCV {
+    pub options: PathOptions,
+}
+
+#[derive(Clone, Debug)]
+pub struct MultiTaskElasticNetCV {
+    pub options: PathOptions,
+    pub l1_ratios: Vec<f64>,
+}
+
+impl Default for MultiTaskElasticNetCV {
+    fn default() -> Self {
+        Self {
+            options: PathOptions::default(),
+            l1_ratios: vec![0.5],
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct PenaltyPath {
+    pub l1_ratio: f64,
+    pub alphas: Vector,
+    /// Rows are descending alpha values, columns are validation folds.
+    pub mse: Matrix,
+}
+
+#[derive(Debug)]
+pub struct CoordinateSelection<F> {
+    /// Refit on the entire sample with the selected parameters.
+    pub fit: F,
+    pub alpha: f64,
+    pub l1_ratio: f64,
+    pub paths: Vec<PenaltyPath>,
+}
+
+impl<F> Deref for CoordinateSelection<F> {
+    type Target = F;
+    fn deref(&self) -> &F {
+        &self.fit
+    }
+}
+
+impl AlphaGrid {
+    fn candidates(&self, boundary: f64, ratio: f64) -> Result<Vector> {
+        let values = match self {
+            Self::Fixed(v) => {
+                let mut v = v.clone();
+                v.sort_by(|a, b| b.total_cmp(a));
+                Vector::from_vec(v)
+            }
+            &Self::Geometric { count, eps } => {
+                if count == 0 || !(0. < eps && eps <= 1.) || ratio == 0. {
+                    return Err(
+                        "automatic grids require positive count, l1_ratio and 0 < eps <= 1",
+                    );
+                }
+                let top = boundary / ratio;
+                if top <= 1e-15 {
+                    Vector::from_elem(count, 1e-15)
+                } else {
+                    let step = eps.ln() / (count - 1).max(1) as f64;
+                    Vector::from_shape_fn(count, |i| top * (i as f64 * step).exp())
+                }
+            }
+        };
+        if values.is_empty() || values.iter().any(|a| !a.is_finite() || *a <= 0.) {
+            return Err("expected a nonempty grid of positive finite penalties");
+        }
+        Ok(values)
+    }
+}
+
+struct Validation<'a> {
+    x: Features<'a>,
+    y: ArrayView2<'a, f64>,
+    weight: Vector,
+    options: &'a PathOptions,
+    positive: bool,
+}
+
+impl Validation<'_> {
+    fn config(&self, alpha: f64, l1_ratio: f64) -> ElasticNet {
+        ElasticNet {
+            alpha,
+            l1_ratio,
+            positive: self.positive,
+            fit_intercept: self.options.fit_intercept,
+            max_iter: self.options.max_iter,
+            tol: self.options.tol,
+        }
+    }
+
+    // Score directly against the held-out rows. Avoid copying the test
+    // matrix or retaining one fitted coefficient matrix for every alpha.
+    fn loss(&self, solver: &Solver, test: Range<usize>) -> Result<f64> {
+        let intercept = solver.intercept()?;
+        let mut pred = Vector::zeros(intercept.len());
+        let (mut loss, mut mass) = (0., 0.);
+        for i in test {
+            let w = self.weight[i];
+            if w == 0. {
+                continue;
+            }
+            match self.x {
+                Features::Dense(x) => {
+                    for (t, value) in pred.iter_mut().enumerate() {
+                        *value = intercept[t] + x.row(i).dot(&solver.coef.column(t));
+                    }
+                }
+                Features::Sparse(x) => {
+                    pred.assign(&intercept);
+                    for (j, v) in x.row(i) {
+                        pred.scaled_add(v, &solver.coef.row(j));
+                    }
+                }
+            }
+            loss += w * crate::distance2(pred.view(), self.y.row(i));
+            mass += w;
+        }
+        if mass == 0. || !loss.is_finite() {
+            return Err("validation requires positive mass and finite errors");
+        }
+        Ok(loss / mass / pred.len() as f64)
+    }
+
+    fn fold(&self, f: usize, paths: &[PenaltyPath]) -> Result<Vec<f64>> {
+        let (n, k) = (self.y.nrows(), self.options.cv);
+        let start = f * (n / k) + f.min(n % k);
+        let end = start + n / k + usize::from(f < n % k);
+        let mut solver = {
+            let ids: Vec<_> = (0..start).chain(end..n).collect();
+            let x = Basis::select(self.x, Some(&ids))?;
+            let y = self.y.select(Axis(0), &ids);
+            let w = self.weight.select(Axis(0), &ids);
+            Solver::new(
+                x.view().unwrap(),
+                y.view(),
+                Some(&w),
+                self.options.fit_intercept,
+            )?
+        };
+        let initial = (paths.len() > 1).then(|| solver.residual.clone());
+        let mut errors = Vec::new();
+        for (r, path) in paths.iter().enumerate() {
+            if r > 0 {
+                solver.coef.fill(0.);
+                solver.residual.assign(initial.as_ref().unwrap());
+            }
+            for &a in &path.alphas {
+                solver.solve(self.config(a, path.l1_ratio))?;
+                errors.push(self.loss(&solver, start..end)?);
+            }
+        }
+        Ok(errors)
+    }
+
+    fn select(self, ratios: &[f64]) -> Result<CoordinateSelection<MultiTaskFit>> {
+        let cfg = self.options;
+        let k = cfg.cv;
+        if !(2..=self.y.nrows()).contains(&k)
+            || cfg.parallel_folds == 0
+            || ratios.is_empty()
+            || ratios.iter().any(|v| !(0.0..=1.).contains(v))
+        {
+            return Err(
+                "require 2..=n_samples folds, positive parallel_folds and l1_ratios in [0,1]",
+            );
+        }
+        let full = Solver::new(self.x, self.y, Some(&self.weight), cfg.fit_intercept)?;
+        let boundary = match cfg.alphas {
+            AlphaGrid::Fixed(_) => 0.,
+            AlphaGrid::Geometric { .. } => full.max_penalty(self.positive)?,
+        };
+        let mut paths = Vec::with_capacity(ratios.len());
+        for &l1_ratio in ratios {
+            let alphas = cfg.alphas.candidates(boundary, l1_ratio)?;
+            let mse = Matrix::zeros((alphas.len(), k));
+            paths.push(PenaltyPath {
+                alphas,
+                l1_ratio,
+                mse,
+            });
+        }
+        // Collect by fold index. Neither the reductions nor tie breaking
+        // depend on completion order.
+        let width = cfg.parallel_folds.min(k);
+        for start in (0..k).step_by(width) {
+            let results = (start..(start + width).min(k))
+                .into_par_iter()
+                .map(|f| self.fold(f, &paths))
+                .collect::<Result<Vec<_>>>()?;
+            for (offset, scores) in results.into_iter().enumerate() {
+                let mut scores = scores.into_iter();
+                for path in &mut paths {
+                    for v in path.mse.column_mut(start + offset) {
+                        *v = scores.next().unwrap();
+                    }
+                }
+            }
+        }
+        let mut best = (f64::INFINITY, 0., 0.);
+        for path in &paths {
+            for (&alpha, errors) in path.alphas.iter().zip(path.mse.rows()) {
+                let mse = errors.mean().unwrap();
+                if mse < best.0 {
+                    best = (mse, alpha, path.l1_ratio);
+                }
+            }
+        }
+        let (_, alpha, l1_ratio) = best;
+        let fit = full.fit(self.config(alpha, l1_ratio))?;
+        Ok(CoordinateSelection {
+            fit,
+            alpha,
+            l1_ratio,
+            paths,
+        })
+    }
+}
+
+impl PathOptions {
+    fn select(
+        &self,
+        x: Features<'_>,
+        y: ArrayView2<'_, f64>,
+        w: Option<&Vector>,
+        positive: bool,
+        ratios: &[f64],
+    ) -> Result<CoordinateSelection<MultiTaskFit>> {
+        Validation {
+            x,
+            y,
+            weight: weights(w, y.nrows())?,
+            options: self,
+            positive,
+        }
+        .select(ratios)
+    }
+}
+
+macro_rules! methods {
+    ($name:ident,$target:ty,$fit:ty) => {
+        impl $name {
+            pub fn new() -> Self {
+                Self::default()
+            }
+            pub fn fit<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &$target,
+            ) -> Result<CoordinateSelection<$fit>> {
+                self.train(x.into(), y, None)
+            }
+            pub fn fit_with_sample_weight<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &$target,
+                w: &Vector,
+            ) -> Result<CoordinateSelection<$fit>> {
+                self.train(x.into(), y, Some(w))
+            }
+        }
+    };
+}
+
+methods!(LassoCV, Vector, CoordinateFit);
+methods!(ElasticNetCV, Vector, CoordinateFit);
+methods!(MultiTaskLassoCV, Matrix, MultiTaskFit);
+methods!(MultiTaskElasticNetCV, Matrix, MultiTaskFit);
+
+impl ElasticNetCV {
+    fn train(
+        &self,
+        x: Features<'_>,
+        y: &Vector,
+        w: Option<&Vector>,
+    ) -> Result<CoordinateSelection<CoordinateFit>> {
+        let m = self.options.select(
+            x,
+            y.view().insert_axis(Axis(1)),
+            w,
+            self.positive,
+            &self.l1_ratios,
+        )?;
+        Ok(CoordinateSelection {
+            fit: m.fit.single(),
+            alpha: m.alpha,
+            l1_ratio: m.l1_ratio,
+            paths: m.paths,
+        })
+    }
+}
+
+impl LassoCV {
+    fn train(
+        &self,
+        x: Features<'_>,
+        y: &Vector,
+        w: Option<&Vector>,
+    ) -> Result<CoordinateSelection<CoordinateFit>> {
+        ElasticNetCV {
+            options: self.options.clone(),
+            positive: self.positive,
+            l1_ratios: vec![1.],
+        }
+        .train(x, y, w)
+    }
+}
+
+impl MultiTaskElasticNetCV {
+    fn train(
+        &self,
+        x: Features<'_>,
+        y: &Matrix,
+        w: Option<&Vector>,
+    ) -> Result<CoordinateSelection<MultiTaskFit>> {
+        self.options.select(x, y.view(), w, false, &self.l1_ratios)
+    }
+}
+
+impl MultiTaskLassoCV {
+    fn train(
+        &self,
+        x: Features<'_>,
+        y: &Matrix,
+        w: Option<&Vector>,
+    ) -> Result<CoordinateSelection<MultiTaskFit>> {
+        self.options.select(x, y.view(), w, false, &[1.])
+    }
+}
