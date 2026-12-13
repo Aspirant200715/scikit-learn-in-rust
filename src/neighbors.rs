@@ -1,13 +1,16 @@
 //! Exact Euclidean search, Gaussian kernel density and supervised distance learning.
 use crate::{Axis, Labels, Matrix, Result, Vector, check, classes, distance2};
-use ndarray::ArrayView1;
 use rayon::prelude::*;
 
 mod exact;
+mod outlier;
+pub use outlier::{FittedLocalOutlierFactor, LocalOutlierFactor};
+mod search;
 pub use exact::{
     FittedKNeighborsClassifier, FittedKNeighborsRegressor, KNeighborsClassifier,
     KNeighborsRegressor, Weights,
 };
+pub use search::{Index, NearestNeighbors};
 
 /// The optional backend retains its KD-tree, ball-tree and generic estimators.
 #[cfg(feature = "full")]
@@ -65,11 +68,6 @@ pub type Graph = Vec<Vec<(usize, f64)>>;
 
 pub struct KNeighborsTransformer(pub usize);
 pub struct RadiusNeighborsTransformer(pub f64);
-pub struct Index {
-    train: Matrix,
-    k: usize,
-    radius: f64,
-}
 
 impl KNeighborsTransformer {
     pub fn fit(&self, x: &Matrix) -> Result<Index> {
@@ -81,73 +79,7 @@ impl KNeighborsTransformer {
 impl RadiusNeighborsTransformer {
     pub fn fit(&self, x: &Matrix) -> Result<Index> {
         check(x, x.ncols())?;
-        if self.0 < 0. || !self.0.is_finite() {
-            return Err("invalid radius");
-        }
-        Ok(Index {
-            train: x.clone(),
-            k: x.nrows(),
-            radius: self.0,
-        })
-    }
-}
-
-impl Index {
-    fn knn(train: Matrix, k: usize) -> Result<Self> {
-        if k == 0 || k > train.nrows() {
-            return Err("require 1 <= n_neighbors <= n_samples");
-        }
-        Ok(Self {
-            train,
-            k,
-            radius: f64::INFINITY,
-        })
-    }
-
-    // Keep the best k of every 2k candidates. Later rows lose ties, so the
-    // cutoff also lets us skip equal-distance candidates after each partition.
-    fn search(&self, row: ArrayView1<f64>, edges: &mut Vec<(usize, f64)>) -> Result<()> {
-        edges.clear();
-        let order = |a: &(usize, f64), b: &(usize, f64)| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0));
-        let mut cutoff = f64::INFINITY;
-        for (i, train) in self.train.rows().into_iter().enumerate() {
-            let d = crate::euclidean(row, train);
-            if !d.is_finite() {
-                return Err("distance overflow; rescale input features");
-            }
-            if d <= self.radius && d < cutoff {
-                edges.push((i, d));
-                if edges.len() == self.k.saturating_mul(2) {
-                    cutoff = edges.select_nth_unstable_by(self.k - 1, order).1.1;
-                    edges.truncate(self.k);
-                }
-            }
-        }
-        if edges.len() > self.k {
-            edges.select_nth_unstable_by(self.k, order);
-            edges.truncate(self.k);
-        }
-        edges.sort_unstable_by(order);
-        Ok(())
-    }
-
-    fn map_neighbors<T: Send>(
-        &self,
-        x: &Matrix,
-        f: impl Fn(&[(usize, f64)]) -> T + Sync,
-    ) -> Result<Vec<T>> {
-        check(x, self.train.ncols())?;
-        x.axis_iter(Axis(0))
-            .into_par_iter()
-            .map_init(Vec::new, |edges, row| {
-                self.search(row, edges)?;
-                Ok(f(edges))
-            })
-            .collect()
-    }
-
-    pub fn transform(&self, x: &Matrix) -> Result<Graph> {
-        self.map_neighbors(x, <[_]>::to_vec)
+        Index::radius(x.clone(), self.0)
     }
 }
 

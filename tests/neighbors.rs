@@ -93,3 +93,53 @@ fn nca_separates_neighboring_classes() -> Result<()> {
     assert!(projection.transform(&x)?[[3, 0]] > 0.3);
     Ok(())
 }
+
+#[test]
+fn kd_tree_matches_full_order_with_self_exclusion_duplicates_and_ties() -> Result<()> {
+    let x = Matrix::from_shape_fn((305, 3), |(i, j)| ((i % 150) * (j * 11 + 7) % 37) as f64);
+    let index = NearestNeighbors::new()
+        .with_n_neighbors(7)
+        .with_radius(5.)
+        .fit(&x)?;
+    let nearest = index.kneighbors(None, None)?;
+    let within = index.radius_neighbors(None, None)?;
+    for i in 0..x.nrows() {
+        let mut all: Vec<_> = (0..x.nrows())
+            .filter(|&j| i != j)
+            .map(|j| {
+                let d = (&x.row(i) - &x.row(j)).mapv(|v| v * v).sum().sqrt();
+                (j, d)
+            })
+            .collect();
+        all.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        assert_eq!(nearest[i], all[..7]);
+        all.retain(|v| v.1 <= 5.);
+        assert_eq!(within[i], all);
+    }
+    assert!(index.kneighbors(None, Some(x.nrows())).is_err());
+    let duplicates = index.radius_neighbors(Some(&x), Some(0.))?;
+    assert_eq!(
+        duplicates[0].len(),
+        x.rows().into_iter().filter(|r| *r == x.row(0)).count()
+    );
+    Ok(())
+}
+
+#[test]
+fn local_density_compares_training_rows_and_novel_observations() -> Result<()> {
+    let x = array![[0.], [0.1], [0.2], [0.4], [6.]];
+    let cfg = LocalOutlierFactor::new().with_n_neighbors(2);
+    let m = cfg.fit(&x)?;
+    assert_eq!(m.training_labels(), array![1, 1, 1, 1, -1]);
+    assert!((m.negative_outlier_factor[4] + 30.4).abs() < 1e-6);
+    let q = array![[0.15], [4.]];
+    assert_eq!(m.predict(&q)?, array![1, -1]);
+    assert!((m.score_samples(&q)?[0] + 0.875).abs() < 1e-8);
+    let duplicates = cfg.fit(&Matrix::zeros((200, 2)))?;
+    assert_eq!(
+        duplicates.negative_outlier_factor,
+        Vector::from_elem(200, -1.)
+    );
+    assert!(cfg.with_contamination(0.6).fit(&x).is_err());
+    Ok(())
+}

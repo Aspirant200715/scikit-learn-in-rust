@@ -1,0 +1,251 @@
+use super::Graph;
+use crate::{Axis, Matrix, Result, check, euclidean};
+use ndarray::ArrayView1;
+use rayon::prelude::*;
+
+type Edge = (usize, f64);
+const LEAF: usize = 32;
+
+/// Exact Euclidean queries. A median-split KD-tree prunes low-dimensional
+/// data; small or wide matrices use a scan with the same tie breaking.
+#[derive(Clone, Copy, Debug)]
+pub struct NearestNeighbors {
+    pub n_neighbors: usize,
+    pub radius: f64,
+}
+
+impl Default for NearestNeighbors {
+    fn default() -> Self {
+        Self {
+            n_neighbors: 5,
+            radius: 1.,
+        }
+    }
+}
+
+impl NearestNeighbors {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn with_n_neighbors(mut self, k: usize) -> Self {
+        self.n_neighbors = k;
+        self
+    }
+    pub fn with_radius(mut self, r: f64) -> Self {
+        self.radius = r;
+        self
+    }
+    pub fn fit(&self, x: &Matrix) -> Result<Index> {
+        self.fit_owned(x.clone())
+    }
+    pub fn fit_owned(&self, train: Matrix) -> Result<Index> {
+        check(&train, train.ncols())?;
+        Index::build(train, *self, false)
+    }
+}
+
+pub struct Index {
+    pub(super) train: Matrix,
+    order: Vec<usize>,
+    defaults: NearestNeighbors,
+    by_radius: bool,
+}
+
+// Store only a permutation of row IDs. The midpoint of each slice is
+// the pivot, and its two subslices are the children, with logarithmic depth.
+fn partition(x: &Matrix, ids: &mut [usize], axis: usize) {
+    if ids.len() <= LEAF {
+        return;
+    }
+    let (left, _, right) = ids.select_nth_unstable_by(ids.len() / 2, |&i, &j| {
+        x[[i, axis]].total_cmp(&x[[j, axis]]).then(i.cmp(&j))
+    });
+    let next = (axis + 1) % x.ncols();
+    if left.len() > 4096 {
+        rayon::join(|| partition(x, left, next), || partition(x, right, next));
+    } else {
+        partition(x, left, next);
+        partition(x, right, next);
+    }
+}
+
+fn order(a: &Edge, b: &Edge) -> std::cmp::Ordering {
+    a.1.total_cmp(&b.1).then(a.0.cmp(&b.0))
+}
+
+struct Search<'a, 'b> {
+    train: &'a Matrix,
+    row: ArrayView1<'a, f64>,
+    exclude: Option<usize>,
+    k: usize,
+    cutoff: f64,
+    edges: &'b mut Vec<Edge>,
+}
+
+impl Search<'_, '_> {
+    fn visit(&mut self, i: usize) -> Result<()> {
+        if self.exclude == Some(i) {
+            return Ok(());
+        }
+        let d = euclidean(self.row, self.train.row(i));
+        if !d.is_finite() {
+            return Err("distance overflow; rescale input features");
+        }
+        if d <= self.cutoff {
+            self.edges.push((i, d));
+            if self.edges.len() == self.k.saturating_mul(2) {
+                self.cutoff = self.edges.select_nth_unstable_by(self.k - 1, order).1.1;
+                self.edges.truncate(self.k);
+            }
+        }
+        Ok(())
+    }
+    fn descend(&mut self, ids: &[usize], axis: usize) -> Result<()> {
+        if ids.len() <= LEAF {
+            for &i in ids {
+                self.visit(i)?;
+            }
+            return Ok(());
+        }
+        let (left, rest) = ids.split_at(ids.len() / 2);
+        let (pivot, right) = rest.split_first().unwrap();
+        let delta = self.row[axis] - self.train[[*pivot, axis]];
+        let (near, far) = if delta <= 0. {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let next = (axis + 1) % self.train.ncols();
+        self.descend(near, next)?;
+        // Keep the boundary: a row in the far child might win a tie by ID.
+        if delta.abs() <= self.cutoff {
+            self.visit(*pivot)?;
+            self.descend(far, next)?;
+        }
+        Ok(())
+    }
+}
+
+impl Index {
+    fn build(train: Matrix, defaults: NearestNeighbors, by_radius: bool) -> Result<Self> {
+        if defaults.n_neighbors == 0 || defaults.radius < 0. || !defaults.radius.is_finite() {
+            return Err("require positive k and finite nonnegative radius");
+        }
+        let mut order = Vec::new();
+        if train.nrows() > 2 * LEAF && train.ncols() <= 12 {
+            order.extend(0..train.nrows());
+            partition(&train, &mut order, 0);
+        }
+        Ok(Self {
+            train,
+            order,
+            defaults,
+            by_radius,
+        })
+    }
+    pub(super) fn knn(train: Matrix, k: usize) -> Result<Self> {
+        if k > train.nrows() {
+            return Err("n_neighbors exceeds number of samples");
+        }
+        Self::build(train, NearestNeighbors::new().with_n_neighbors(k), false)
+    }
+    pub(super) fn radius(train: Matrix, r: f64) -> Result<Self> {
+        Self::build(train, NearestNeighbors::new().with_radius(r), true)
+    }
+    pub fn n_samples_fit(&self) -> usize {
+        self.train.nrows()
+    }
+    fn limits(&self) -> (usize, f64) {
+        if self.by_radius {
+            (self.train.nrows(), self.defaults.radius)
+        } else {
+            (self.defaults.n_neighbors, f64::INFINITY)
+        }
+    }
+    fn collect(
+        &self,
+        row: ArrayView1<f64>,
+        exclude: Option<usize>,
+        (k, cutoff): (usize, f64),
+        edges: &mut Vec<Edge>,
+    ) -> Result<()> {
+        edges.clear();
+        let mut search = Search {
+            train: &self.train,
+            row,
+            exclude,
+            k,
+            cutoff,
+            edges,
+        };
+        if self.order.is_empty() {
+            for i in 0..self.train.nrows() {
+                search.visit(i)?;
+            }
+        } else {
+            search.descend(&self.order, 0)?;
+        }
+        if edges.len() > k {
+            edges.select_nth_unstable_by(k, order);
+            edges.truncate(k);
+        }
+        edges.sort_unstable_by(order);
+        Ok(())
+    }
+    pub(super) fn search(&self, row: ArrayView1<f64>, edges: &mut Vec<Edge>) -> Result<()> {
+        self.collect(row, None, self.limits(), edges)
+    }
+    fn map<T: Send>(
+        &self,
+        x: Option<&Matrix>,
+        limits: (usize, f64),
+        f: impl Fn(&[Edge]) -> T + Sync,
+    ) -> Result<Vec<T>> {
+        if let Some(x) = x {
+            check(x, self.train.ncols())?;
+        }
+        x.unwrap_or(&self.train)
+            .axis_iter(Axis(0))
+            .into_par_iter()
+            .enumerate()
+            .map_init(Vec::new, |edges, (i, row)| {
+                self.collect(row, x.is_none().then_some(i), limits, edges)?;
+                Ok(f(edges))
+            })
+            .collect()
+    }
+    pub(super) fn map_neighbors<T: Send>(
+        &self,
+        x: &Matrix,
+        f: impl Fn(&[Edge]) -> T + Sync,
+    ) -> Result<Vec<T>> {
+        self.map(Some(x), self.limits(), f)
+    }
+    pub(super) fn leave_one_out<T: Send>(&self, f: impl Fn(&[Edge]) -> T + Sync) -> Result<Vec<T>> {
+        self.map(None, self.limits(), f)
+    }
+    /// Pass `None` to query all training rows with their own IDs excluded.
+    pub fn kneighbors(&self, x: Option<&Matrix>, k: Option<usize>) -> Result<Graph> {
+        let k = k.unwrap_or(self.defaults.n_neighbors);
+        if k == 0 || k > self.n_samples_fit() - usize::from(x.is_none()) {
+            return Err("n_neighbors must be positive and cannot exceed available neighbors");
+        }
+        self.map(x, (k, f64::INFINITY), <[_]>::to_vec)
+    }
+    /// Sorted neighbors at distance ≤ radius. As for `kneighbors`, implicit
+    /// training queries exclude the row itself but keep all its duplicates.
+    pub fn radius_neighbors(&self, x: Option<&Matrix>, radius: Option<f64>) -> Result<Graph> {
+        let r = radius.unwrap_or(self.defaults.radius);
+        if r < 0. || !r.is_finite() {
+            return Err("radius must be finite and nonnegative");
+        }
+        self.map(x, (self.n_samples_fit(), r), <[_]>::to_vec)
+    }
+    pub fn transform(&self, x: &Matrix) -> Result<Graph> {
+        if self.by_radius {
+            self.radius_neighbors(Some(x), None)
+        } else {
+            self.kneighbors(Some(x), None)
+        }
+    }
+}
