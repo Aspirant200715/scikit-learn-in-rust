@@ -1,6 +1,8 @@
 """Graph embeddings and distance-based maps fitted in Rust."""
 from importlib.util import find_spec
 
+import numpy as np
+
 from . import _native
 from ._base import _Estimator, _array, _features, _integer, _seed, _unpack
 
@@ -121,6 +123,59 @@ class LocallyLinearEmbedding(_NeighborhoodMap):
     def _train(self, x, k):
         return _native.NeighborhoodMap.lle(x, k, _integer(self.n_neighbors, "n_neighbors", 1),
                                             self.method, (self.reg, self.hessian_tol, self.modified_tol))
+
+
+def trustworthiness(X, X_embedded, *, n_neighbors=5, metric="euclidean"):
+    """Measure intrusion of distant samples into projected neighborhoods."""
+    return _native.neighborhood_score(_features(X), _array(X_embedded),
+                                      _integer(n_neighbors, "n_neighbors", 1), metric)
+
+
+class TSNE(_Estimator):
+    """Exact and Barnes-Hut t-SNE with symmetric Rust-computed affinities."""
+    _params = ("n_components", "perplexity", "early_exaggeration", "learning_rate", "max_iter",
+               "n_iter_without_progress", "min_grad_norm", "metric", "metric_params", "init",
+               "random_state", "method", "angle")
+
+    def __init__(self, n_components=2, *, perplexity=30., early_exaggeration=12.,
+                 learning_rate="auto", max_iter=1000, n_iter_without_progress=300,
+                 min_grad_norm=1e-7, metric="euclidean", metric_params=None,
+                 init="pca", random_state=0, method="barnes_hut", angle=.5):
+        self.n_components, self.perplexity = n_components, perplexity
+        self.early_exaggeration, self.learning_rate = early_exaggeration, learning_rate
+        self.max_iter, self.n_iter_without_progress = max_iter, n_iter_without_progress
+        self.min_grad_norm, self.metric, self.metric_params = min_grad_norm, metric, metric_params
+        self.init, self.random_state, self.method, self.angle = init, random_state, method, angle
+
+    def _config(self):
+        start = (self.init, None) if isinstance(self.init, str) else ("coordinates", _array(self.init))
+        schedule = (self.early_exaggeration, None if self.learning_rate == "auto" else self.learning_rate,
+                    _integer(self.max_iter, "max_iter", 250),
+                    _integer(self.n_iter_without_progress, "n_iter_without_progress", 0),
+                    self.min_grad_norm)
+        return _native.NeighborEmbedding(_integer(self.n_components, "n_components", 1),
+                                         self.perplexity, _metric(self.metric, self.metric_params),
+                                         (self.method, self.angle), (*start, _seed(self.random_state)), schedule)
+
+    def joint_probabilities(self, X):
+        """Inspect the training affinities without running gradient descent."""
+        return _unpack(self._config().probabilities(_features(X), find_spec("scipy") is not None))
+
+    def fit(self, X, y=None):
+        x = _features(X)
+        self.__dict__.update(self._config().fit(x))
+        self.n_features_in_ = x.shape[1]
+        return self
+
+    def fit_transform(self, X, y=None):
+        return self.fit(X).embedding_
+
+    def get_feature_names_out(self, input_features=None):
+        if not hasattr(self, "embedding_"):
+            raise ValueError("Call fit first")
+        if input_features is not None and len(input_features) != self.n_features_in_:
+            raise ValueError("Expected one name per input feature")
+        return np.asarray([f"tsne{i}" for i in range(self.embedding_.shape[1])], dtype=object)
 
 
 def _spectral(x, options, neighbors, dimensions, seed, cluster=None):

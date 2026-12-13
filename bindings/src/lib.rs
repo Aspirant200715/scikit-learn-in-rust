@@ -270,6 +270,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(spectral::bicluster, m)?)?;
     m.add_function(wrap_pyfunction!(manifold::scale_distances, m)?)?;
     m.add_class::<manifold::NeighborhoodMap>()?;
+    m.add_class::<manifold::NeighborEmbedding>()?;
+    m.add_function(wrap_pyfunction!(manifold::neighborhood_score, m)?)?;
     m.add_class::<modes::Modes>()?;
     m.add_class::<modes::Exemplars>()?;
     m.add_function(wrap_pyfunction!(modes::estimate_bandwidth, m)?)?;

@@ -1,4 +1,9 @@
-use super::{X, features::Input, invalid, reachability::distance};
+use super::{
+    X,
+    features::{Input, output},
+    invalid,
+    reachability::distance,
+};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::{
@@ -6,11 +11,92 @@ use sklearn_rust::{
     csr::Features,
     manifold::{
         ClassicalMDS, Isomap, IsomapNeighbors, IsomapProjection, LleMethod, LocalProjection,
-        LocallyLinearEmbedding, MDS, MdsInit,
+        LocallyLinearEmbedding, MDS, MdsInit, TSNE, TsneInit, TsneMethod, trustworthiness,
     },
 };
 
 type Iteration = (bool, usize, usize, f64, u32, Option<bool>);
+
+#[pyfunction]
+pub fn neighborhood_score(
+    py: Python<'_>,
+    x: &Input,
+    embedding: X<'_>,
+    k: usize,
+    name: &str,
+) -> PyResult<f64> {
+    let metric = distance(name, 2.)?;
+    let z = embedding.as_array().to_owned();
+    py.detach(|| trustworthiness(x.view(), &z, k, metric))
+        .map_err(invalid)
+}
+
+type Schedule = (f64, Option<f64>, usize, usize, f64);
+
+#[pyclass(frozen)]
+pub struct NeighborEmbedding(TSNE);
+
+#[pymethods]
+impl NeighborEmbedding {
+    #[new]
+    fn new(
+        k: usize,
+        perplexity: f64,
+        metric: (&str, f64),
+        method: (&str, f64),
+        init: (&str, Option<X<'_>>, u32),
+        schedule: Schedule,
+    ) -> PyResult<Self> {
+        let (early_exaggeration, learning_rate, max_iter, n_iter_without_progress, min_grad_norm) =
+            schedule;
+        let method = match method {
+            ("exact", _) => TsneMethod::Exact,
+            ("barnes_hut", angle) => TsneMethod::BarnesHut { angle },
+            _ => return Err(invalid("expected exact or barnes_hut")),
+        };
+        let seed = init.2;
+        let init = match init {
+            ("pca", None, _) => TsneInit::Pca,
+            ("random", None, _) => TsneInit::Random,
+            ("coordinates", Some(z), _) => TsneInit::Coordinates(z.as_array().to_owned()),
+            _ => return Err(invalid("expected pca, random or starting coordinates")),
+        };
+        Ok(Self(TSNE {
+            n_components: k,
+            perplexity,
+            metric: distance(metric.0, metric.1)?,
+            method,
+            init,
+            seed,
+            early_exaggeration,
+            learning_rate,
+            max_iter,
+            n_iter_without_progress,
+            min_grad_norm,
+        }))
+    }
+    fn probabilities<'py>(
+        &self,
+        py: Python<'py>,
+        x: &Input,
+        sparse: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let p = py
+            .detach(|| self.0.joint_probabilities(x.view()))
+            .map_err(invalid)?;
+        output(py, p, sparse)
+    }
+    fn fit<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyDict>> {
+        let fit = py.detach(|| self.0.fit(x.view())).map_err(invalid)?;
+        let attrs = PyDict::new(py);
+        attrs.set_item("embedding_", fit.embedding.into_pyarray(py))?;
+        attrs.set_item("learning_rate_", fit.learning_rate)?;
+        attrs.set_item("kl_divergence_", fit.kl_divergence)?;
+        // scikit-learn reports the zero-based index of the last step.
+        attrs.set_item("n_iter_", fit.iterations - 1)?;
+        Ok(attrs)
+    }
+}
 
 #[pyfunction]
 pub fn scale_distances<'py>(
