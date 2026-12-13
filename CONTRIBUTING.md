@@ -6,49 +6,67 @@ reference comparison. Keep commits focused on one feature.
 
 ## Local checks
 
-Use stable Rust, Python 3.12 in a virtual environment, system OpenBLAS for
-`full`, and [elan](https://github.com/leanprover/elan) for the pinned Lean toolchain.
+Use stable Rust and system OpenBLAS for `full`. All project commands are
+Rust binaries. `cargo xtask --help` lists the commands in [tools/src](tools/src).
+Install [elan](https://github.com/leanprover/elan) for the pinned Lean proofs.
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo clippy --locked --workspace --exclude sklearn-rust-python --all-targets --all-features -- -D warnings
 cargo test --locked
 cargo test --locked --features full
-python -m pip install . pytest scikit-learn==1.10.0
-python -m pytest -q tests
-python tools/catalog.py
+cargo xtask catalog
+cargo xtask terrain
 lake build
 ```
 
-`tools/catalog.py` checks both feature sets by compiling external imports.
-Run it after building `full` to populate Cargo's offline cache. Use `--write`
-when deliberately updating the snapshot, including after changing the Python
-estimator exports in `__all__`. Move a composed estimator out of
-`COMPOSED` if it becomes a core implementation. The playbook reads its filters
-from that snapshot. Keep the README totals synchronized. A matching import is a first check; compare behavior
-before claiming equivalence. For clusters, compare partitions rather than IDs.
+`cargo xtask catalog` checks both feature sets by compiling external imports.
+It builds `full` to populate Cargo's offline cache. Use `--write`
+to update the source and binding flags in the pinned inventory, including
+after changing `__all__`. Keep the README totals synchronized. A matching
+import is a first check; compare behavior before claiming equivalence.
+For clusters, compare partitions rather than IDs.
+
+The optional Python reference suite checks the inventory against upstream
+discovery, runs the Python lesson snippets and compares numerical behavior:
+
+```sh
+uv venv --python 3.12
+uv pip install . pytest scikit-learn==1.10.0
+uv run --no-project pytest -q tests
+```
 
 ## Preview the playbook
 
 ```sh
-npm ci --ignore-scripts
-cargo doc --locked --features full --no-deps
-python tools/site.py
-python -m http.server 8000 --directory target/site --bind 127.0.0.1
+cargo xtask site
+cargo xtask lessons
+cargo xtask serve 8000
 ```
 
-Visit `http://127.0.0.1:8000/`. After staging the site, `python tools/lessons.py`
-uses Playwright and Chrome to check both layouts and execute the displayed
-examples in both languages. `docs/models.js` defines the example surfaces and
-`docs/viewer.js` renders them with Three.js. Staging copies the two browser
-modules and their MIT license from the pinned npm dependency and runs
+Visit `http://127.0.0.1:8000/`. Staging builds the Rust API, checks every
+estimator link and caches the Three.js archive under `target/`. The Rust
+builder checks the SHA-512 pin in `package-lock.json` before extracting just
+two browser modules and their MIT license. It runs
 `examples/forest_surface.rs` to export tree splits and leaf values for the forest
 and gradient boosting labs. `examples/kernel_surfaces.rs` exports RBF coefficients
-for kernel ridge and kernel PCA at each slider setting. After staging,
-`python tools/figures.py` uses Playwright, Chrome and Pillow to export the
-default PNGs to `target/figures` and update the WebGL-free previews in
-`docs/figures`. Stage again to preview them. `tools/terrain.py` generates
-the initial SVG shown before JavaScript loads.
-`tools/cover.py` exports the cover using Playwright and Chrome.
+for kernel ridge and kernel PCA at each slider setting.
+
+`cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
+the WebGL-free fallback and PNG downloads, then compiles and runs the rendered
+Rust snippets. Set `CHROME_PATH` if Chrome or Chromium is outside the default
+location. Use `cargo xtask live` to compare the published site with the checkout.
+
+`cargo xtask figures` exports all default PNGs and WebP previews into
+`target/figures`. Pass model IDs to render a subset. `cargo xtask cover`
+renders the README banner there. To publish new art, run:
+
+```sh
+cargo xtask figures --write kernel-ridge kernel-pca
+cargo xtask cover --write
+cargo xtask terrain --write
+cargo xtask site
+```
+
 The bundled Space Grotesk and IBM Plex Mono fonts are distributed under the
 [Space Grotesk](docs/space-OFL.txt) and [Plex](docs/plex-OFL.txt) OFL licenses.

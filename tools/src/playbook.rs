@@ -1,0 +1,275 @@
+use super::{chrome::Browser, site};
+use anyhow::{Context, Result, ensure};
+use image::imageops::FilterType;
+use serde_json::json;
+use std::fs;
+
+fn gallery(browser: &mut Browser) -> Result<Vec<String>> {
+    ensure!(
+        browser.eval("return el('modelLab').open && !el('mesh').hidden")? == true,
+        "expected a WebGL 2 canvas in the open gallery"
+    );
+    Ok(serde_json::from_value(browser.eval(
+        "return Array.from(el('modelSelect').options,o=>o.value)",
+    )?)?)
+}
+
+fn select(browser: &mut Browser, id: &str) -> Result<()> {
+    let value = browser.eval(&format!(
+        "const menu=el('modelSelect');menu.value={};
+        menu.dispatchEvent(new Event('change'));await frame();return location.hash",
+        json!(id)
+    ))?;
+    ensure!(value == format!("#models/{id}"), "could not select {id}");
+    Ok(())
+}
+
+pub fn figures(ids: &[&str], write: bool) -> Result<()> {
+    let url = site::serve(0)?;
+    let mut browser = Browser::launch()?;
+    browser.resize(1320, 900, 1.)?;
+    browser.open(&format!("{url}#models"))?;
+    let all = gallery(&mut browser)?;
+    for id in ids {
+        ensure!(all.iter().any(|k| k == id), "unknown figure {id}");
+    }
+    fs::create_dir_all("target/figures")?;
+    for id in all
+        .iter()
+        .filter(|id| ids.is_empty() || ids.contains(&id.as_str()))
+    {
+        ensure!(
+            id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+            "invalid model ID"
+        );
+        select(&mut browser, id)?;
+        let png = browser
+            .download_png()
+            .with_context(|| format!("exporting {id}"))?;
+        let image = image::load_from_memory(&png)?;
+        ensure!(
+            (image.width(), image.height()) == (1440, 1244),
+            "wrong PNG dimensions"
+        );
+        fs::write(format!("target/figures/{id}.png"), png)?;
+        let poster =
+            image
+                .crop_imm(0, 128, 1440, 976)
+                .resize_exact(1080, 732, FilterType::Lanczos3);
+        let dest = format!("target/figures/{id}.webp");
+        poster.to_rgb8().save(&dest)?;
+        if write {
+            fs::copy(&dest, format!("docs/figures/{id}.webp"))?;
+        }
+        println!("Exported {id} in target/figures");
+    }
+    Ok(())
+}
+
+pub fn cover(write: bool) -> Result<()> {
+    let url = site::serve(0)?;
+    let mut browser = Browser::launch()?;
+    browser.resize(1280, 540, 1.5)?;
+    browser.open(&url)?;
+    browser.eval(r#"
+        const style=document.createElement('style');
+        style.textContent=`
+            html,body {overflow:hidden}
+            header,.actions,.strip,section,footer,aside,.model-tools,figcaption button {display:none}
+            .hero {height:540px; padding:0; width:89%}
+            .intro p {max-width:520px; font:16px Plex; margin:34px 0 0; color:#c1cbcf}
+            .eyebrow {margin-bottom:30px; font-size:14px; letter-spacing:2px}
+            h1 {font-size:102px}
+            figcaption {font-size:12px}
+            body {background:radial-gradient(ellipse at 87% 45%,#1e2327,#101417 65%)}`;
+        document.head.append(style);
+        document.querySelector('.intro p').textContent='Streaming models  /  Parallel kernels  /  NumPy';
+        document.querySelector('.eyebrow').lastChild.textContent='Rust machine learning  •  v0.1';
+        await document.fonts.ready;await frame();await frame();
+    "#)?;
+    let png = browser.screenshot()?;
+    let cover = image::load_from_memory(&png)?;
+    ensure!(
+        (cover.width(), cover.height()) == (1920, 810),
+        "wrong banner dimensions"
+    );
+    fs::create_dir_all("target/figures")?;
+    fs::write("target/figures/banner.png", &png)?;
+    if write {
+        fs::write("docs/banner.png", png)?;
+    }
+    println!("Rendered target/figures/banner.png");
+    Ok(())
+}
+
+fn check_viewer(browser: &mut Browser, width: u32) -> Result<()> {
+    browser.resize(width, 850, 1.)?;
+    browser.eval("el('modelsLink').click(); await frame()")?;
+    let models = gallery(browser)?;
+    select(browser, "kde")?;
+    let before = browser.screenshot()?;
+    browser.eval(
+        "el('mesh').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));await frame()",
+    )?;
+    ensure!(
+        before != browser.screenshot()?,
+        "rotation did not change the mesh"
+    );
+    ensure!(
+        browser
+            .eval("el('resetView').click(); return el('modelResult').value.includes('2 modes')")?
+            == true,
+        "unexpected KDE peak count"
+    );
+    ensure!(browser.eval("el('modelValue').value=.36; el('modelValue').oninput();return el('modelResult').value.includes('1 mode ·')")?==true,
+        "changing the bandwidth failed");
+    if width > 820 {
+        browser.download_png()?;
+    }
+    for id in &models {
+        select(browser, id)?;
+        ensure!(browser.eval("const d=el('modelLab');return d.scrollWidth<=d.clientWidth && !!el('modelResult').value")?==true,
+            "missing readout or overflow for {id} at {width}px");
+    }
+    let selected = browser.eval(
+        "el('modelLesson').click();await frame();
+        const id=document.querySelector('.lessons [aria-pressed=true]').dataset.model;
+        el('lessonModel').click();await frame();return [id,el('modelSelect').value]",
+    )?;
+    ensure!(
+        selected == json!([models.last(), models.last()]),
+        "round trip to lesson failed"
+    );
+    browser.call(
+        "Input.dispatchKeyEvent",
+        json!({"type":"keyDown","key":"Escape","windowsVirtualKeyCode":27}),
+    )?;
+    ensure!(
+        browser.eval(
+            "await frame();await frame();return !!document.querySelector('#modelHome #mesh')"
+        )? == true,
+        "Escape failed to close gallery"
+    );
+    Ok(())
+}
+
+pub fn lessons() -> Result<()> {
+    let url = site::serve(0)?;
+    let mut browser = Browser::launch()?;
+    browser.resize(1280, 850, 1.)?;
+    browser.open(&format!("{url}#python-api"))?;
+    let bound = super::catalog::entries()?
+        .iter()
+        .filter(|e| e.python)
+        .count();
+    let matches = browser.eval(
+        "const start=performance.now();
+        while(el('boundCount').textContent==='…' && performance.now()-start<5000)await frame();
+        return el('matches').textContent",
+    )?;
+    ensure!(
+        matches
+            .as_str()
+            .is_some_and(|s| s.ends_with(&format!("of {bound} estimators"))),
+        "incorrect catalog filter: {matches}"
+    );
+    let mut snippets = vec![];
+    for width in [1280, 390] {
+        check_viewer(&mut browser, width)?;
+        let probes=browser.eval("const a=el('offset'), read=()=>el('projectionResult').value;
+            a.value=10;el('svd').click(); const first=read();a.value=1;a.oninput();const next=read();
+            el('pca').click();return [first,next,read()]")?;
+        for (actual, expected) in probes.as_array().unwrap().iter().zip([
+            "(10, 0) · error 3.00",
+            "(0, 3) · error 1.00",
+            "(1, 3) · error 0.00",
+        ]) {
+            ensure!(
+                actual.as_str().is_some_and(|s| s.ends_with(expected)),
+                "wrong reconstruction {actual}"
+            );
+        }
+        let lessons: Vec<String> = serde_json::from_value(browser.eval(
+            "
+            const out=[];
+            for(const button of document.querySelectorAll('.lessons button')) {
+                button.click();
+                if(button.getAttribute('aria-pressed')!=='true') throw Error('inactive lesson');
+                for(const lang of ['rust','python']){
+                    el(lang).click();
+                    if(document.documentElement.scrollWidth>innerWidth || !el('sample').textContent)
+                        throw Error('empty or overflowing '+button.textContent);
+                    if(lang==='rust')out.push(el('sample').textContent);
+                }
+            }
+            return out;",
+        )?)?;
+        ensure!(!lessons.is_empty(), "no lessons rendered");
+        if snippets.is_empty() {
+            snippets = lessons;
+        } else {
+            ensure!(lessons == snippets, "mobile snippets differ");
+        }
+    }
+    browser.call("Page.addScriptToEvaluateOnNewDocument",json!({"source":"
+        const get=HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext=function(type,...opts){return type==='webgl2'?null:get.call(this,type,...opts)}"}))?;
+    browser.open(&format!("{url}?static#models/knn"))?;
+    let fallback=browser.eval("await el('poster').decode();return [el('modelSelect').value,el('modelValue').hidden,el('poster').src.endsWith('/knn.webp')]")?;
+    ensure!(
+        fallback == json!(["knn", true, true]),
+        "static preview failed"
+    );
+    drop(browser);
+    let code: String = snippets
+        .iter()
+        .enumerate()
+        .map(|(i, rust)| {
+            format!("mod lesson_{i} {{\n{rust}\n#[test] fn run() {{ main().unwrap(); }}\n}}\n")
+        })
+        .collect();
+    super::external(&code, false, true)?;
+    println!(
+        "Verified {} Rust lessons, 3D controls, PNG download, WebP fallback and both layouts",
+        snippets.len()
+    );
+    Ok(())
+}
+
+pub fn live() -> Result<()> {
+    let mut browser = Browser::launch()?;
+    browser.resize(1280, 850, 1.)?;
+    browser.open("https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-pca")?;
+    let ids = gallery(&mut browser)?;
+    let local: serde_json::Value = serde_json::from_slice(&fs::read("docs/estimators.json")?)?;
+    let deployed =
+        browser.eval("return (await fetch('estimators.json',{cache:'no-store'})).json()")?;
+    ensure!(
+        deployed == local,
+        "published inventory differs from local checkout"
+    );
+    for filename in ["index.html", "models.js", "playbook.js"] {
+        let deployed = browser.eval(&format!(
+            "return (await fetch('{filename}',{{cache:'no-store'}})).text()"
+        ))?;
+        ensure!(
+            deployed == fs::read_to_string(format!("docs/{filename}"))?,
+            "published {filename} differs from checkout"
+        );
+    }
+    let count = browser.eval("return document.querySelectorAll('.lessons button').length")?;
+    ensure!(
+        browser.eval("return el('modelSelect').value")? == "kernel-pca",
+        "kernel PCA deep link failed"
+    );
+    select(&mut browser, "kernel-ridge")?;
+    ensure!(
+        browser.eval("return el('modelResult').value.includes('0.454')")? == true,
+        "unexpected ridge prediction"
+    );
+    println!(
+        "Published inventory, {} interactive models and {count} lessons verified",
+        ids.len()
+    );
+    Ok(())
+}

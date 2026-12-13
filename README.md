@@ -67,11 +67,28 @@ fn main() -> sklearn_rust::Result<()> {
 }
 ```
 
-## 🐍 Python
+## 🛠️ Native commands
 
-From the clone, run `python -m pip install .` inside a virtual environment.
+Run `cargo xtask --help` from the checkout. The tools live in a separate
+[Rust workspace member](tools/src/main.rs). Cargo builds the estimator
+library independently of the tooling and Python extension.
+
+```sh
+cargo xtask benchmark                 # Time native estimators in release mode
+cargo xtask catalog                   # Compile the core and full Rust inventory
+cargo xtask site                      # Build the playbook and Rust API
+cargo xtask lessons                   # Run the displayed Rust programs
+cargo xtask serve                     # Preview at http://127.0.0.1:8000
+```
+
+The full catalog and site require OpenBLAS. Browser checks and figure
+exports use Chrome or Chromium. [Setup and all commands →](CONTRIBUTING.md)
+
+## 🐍 Optional Python bindings
+
+From the clone, run `uv pip install .` inside a virtual environment.
 This builds the Rust extension locally. NumPy is the only required runtime
-dependency. Install `python -m pip install '.[sparse]'` for SciPy sparse arrays.
+dependency. Install `uv pip install '.[sparse]'` for SciPy sparse arrays.
 
 ```python
 from sklearn_rust import Ridge

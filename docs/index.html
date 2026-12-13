@@ -109,8 +109,8 @@
       <summary>Set up Rust or Python <span>Installation</span></summary>
       <p><b>Rust:</b> Install stable Rust, run <code>cargo new first-fit</code> and change into that directory. Add this dependency, replace <code>src/main.rs</code> with a lesson and run <code>cargo run --release</code>.</p>
       <pre>cargo add --git https://github.com/dmoliveira/scikit-learn-in-rust scikit-learn-in-rust</pre>
-      <p><b>Python:</b> With Rust and Python 3.12 installed, run this in a virtual environment, then paste the Python example into a script or notebook.</p>
-      <pre>python -m pip install git+https://github.com/dmoliveira/scikit-learn-in-rust.git</pre>
+      <p><b>Optional Python bindings:</b> With Rust, uv and Python 3.12 installed, run this in a virtual environment, then paste the Python example into a script or notebook.</p>
+      <pre>uv pip install git+https://github.com/dmoliveira/scikit-learn-in-rust.git</pre>
       <p>The optional full Rust catalog requires system OpenBLAS and <code>--features full</code> when adding the dependency. <a href="https://github.com/dmoliveira/scikit-learn-in-rust#-quick-start">Build instructions ↗</a></p>
     </details>
     <div class="lesson-layout">
@@ -236,16 +236,17 @@
     <div>
       <div class="eyebrow">05 / Measurements</div>
       <h2>Measure your workload.</h2>
-      <p>Median milliseconds across seven runs, including NumPy input copies. On an Apple M5 Pro with default thread settings, these three examples favored Rust. Results depend on hardware, dimensions and data.</p>
+      <p>Median milliseconds across seven trials on an Apple M5 Pro with 18 Rayon threads. The native Rust benchmark times fitting and the next operation, with data generation outside the timer.</p>
+      <pre>cargo xtask benchmark</pre>
       <a class="textlink" href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Reproduce the measurements ↗</a>
     </div>
     <div>
       <table>
-        <thead><tr><th>Fit + operation</th><th>sklearn</th><th>Rust</th></tr></thead>
+        <thead><tr><th>Fit + operation</th><th>Native Rust (ms)</th></tr></thead>
         <tbody>
-          <tr><td>Scale · transform</td><td>14.18</td><td>3.90</td></tr>
-          <tr><td>Ridge · predict</td><td>6.14</td><td>1.65</td></tr>
-          <tr><td>KDE · score</td><td>116.80</td><td>4.63</td></tr>
+          <tr><td>Scale · transform</td><td>3.311</td></tr>
+          <tr><td>Ridge · predict</td><td>0.950</td></tr>
+          <tr><td>KDE · score</td><td>4.757</td></tr>
         </tbody>
       </table>
       <p class="hint">16 features · 250k rows for scaling and ridge, 10k for density. Ridge and density use 512 queries.</p>
