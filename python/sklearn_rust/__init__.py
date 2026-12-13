@@ -5,7 +5,9 @@ import numpy as np
 from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .cluster import DBSCAN, KMeans
-from .covariance import EmpiricalCovariance, LedoitWolf, OAS, ShrunkCovariance
+from .covariance import (
+    EmpiricalCovariance, GraphicalLasso, GraphicalLassoCV, LedoitWolf, OAS, ShrunkCovariance,
+)
 from .decomposition import IncrementalPCA, PCA, TruncatedSVD
 from .ensemble import (
     ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier,
@@ -39,6 +41,7 @@ __all__ = [
     "LocalOutlierFactor", "KNeighborsTransformer", "RadiusNeighborsTransformer",
     "NeighborhoodComponentsAnalysis",
     "EmpiricalCovariance", "LedoitWolf", "OAS", "ShrunkCovariance",
+    "GraphicalLasso", "GraphicalLassoCV",
 ]
 
 

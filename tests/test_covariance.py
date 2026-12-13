@@ -72,3 +72,43 @@ def test_bad_update_leaves_previous_estimate_usable(data):
     with pytest.raises(ValueError):
         model.set_params(shrinkage=1.1).partial_fit(q)
     assert model.score(q) == score and model.n_samples_seen_ == len(x)
+
+
+@pytest.fixture
+def graph_rows():
+    x = np.random.default_rng(389).normal(size=(263, 5))
+    x[:, 1] += 1.1*x[:, 0]
+    x[:, 2] -= .8*x[:, 1]
+    x[:, 4] += .35*x[:, 3]
+    return x
+
+
+@pytest.mark.parametrize("alpha", [0., .08, .35, 2.])
+def test_sparse_precision_and_precomputed_input(graph_rows, alpha):
+    x = graph_rows + .5
+    params = dict(alpha=alpha, tol=1e-9, enet_tol=1e-10)
+    ref = covariance.GraphicalLasso(**params).fit(x)
+    model = rust.GraphicalLasso(**params).fit(x)
+    assert model.converged_
+    assert_allclose(model.precision_, ref.precision_, atol=1e-8)
+    # The reference stops on the scalar gap alone. Its reported covariance
+    # can still have a ~1.5e-6 inverse residual on inactive edges at alpha=.35.
+    assert_allclose(model.covariance_, np.linalg.inv(ref.precision_), atol=1e-8)
+    assert_allclose(model.score(graph_rows), ref.score(graph_rows), atol=1e-8)
+    assert_allclose(model.covariance_ @ model.precision_, np.eye(x.shape[1]), atol=1e-9)
+    if alpha:
+        assert_allclose(model.costs_[-1], ref.costs_[-1], atol=1e-8)
+    pre = clone(model).set_params(covariance="precomputed").fit(np.cov(x.T, bias=True))
+    assert_allclose(pre.location_, 0.)
+    assert_allclose(pre.precision_, model.precision_, atol=1e-8)
+
+
+@pytest.mark.parametrize("grid", [[.03, .12, .2, .6], 4])
+def test_cross_validation_likelihood_path(graph_rows, grid):
+    params = dict(alphas=grid, n_refinements=2, cv=4, tol=1e-9, enet_tol=1e-10, max_iter=300)
+    ref = covariance.GraphicalLassoCV(**params).fit(graph_rows)
+    model = rust.GraphicalLassoCV(**params).fit(graph_rows)
+    assert_allclose(model.alpha_, ref.alpha_)
+    for key, expected in ref.cv_results_.items():
+        assert_allclose(model.cv_results_[key], expected, atol=1e-8)
+    assert_allclose(model.precision_, ref.precision_, atol=1e-8)

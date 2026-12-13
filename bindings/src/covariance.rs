@@ -1,7 +1,10 @@
 use super::{X, invalid};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
-use sklearn_rust::covariance::{CovarianceStats, ErrorNorm, FittedCovariance, Shrinkage};
+use sklearn_rust::covariance::{
+    AlphaGrid, CovarianceStats, ErrorNorm, FittedCovariance, GraphicalFit, GraphicalLasso,
+    GraphicalLassoCV, Shrinkage,
+};
 
 #[pyclass(frozen)]
 pub struct Moments(CovarianceStats);
@@ -53,8 +56,76 @@ impl Moments {
 #[pyclass(frozen)]
 pub struct Covariance(FittedCovariance);
 
+type GraphResult = (Covariance, Vec<(f64, f64)>, usize, bool);
+type GraphOptions = (f64, f64, usize, bool);
+type Selection<'py> = (
+    GraphResult,
+    f64,
+    Bound<'py, PyArray1<f64>>,
+    Bound<'py, PyArray2<f64>>,
+);
+
+fn solver(alpha: f64, (tol, enet_tol, max_iter, assume_centered): GraphOptions) -> GraphicalLasso {
+    GraphicalLasso {
+        alpha,
+        tol,
+        enet_tol,
+        max_iter,
+        assume_centered,
+    }
+}
+
+fn diagnostics(fit: GraphicalFit) -> GraphResult {
+    (Covariance(fit.model), fit.costs, fit.n_iter, fit.converged)
+}
+
 #[pymethods]
 impl Covariance {
+    #[staticmethod]
+    fn graphical(
+        py: Python<'_>,
+        x: X<'_>,
+        alpha: f64,
+        precomputed: bool,
+        options: GraphOptions,
+    ) -> PyResult<GraphResult> {
+        let x = x.as_array().to_owned();
+        let cfg = solver(alpha, options);
+        py.detach(|| {
+            if precomputed {
+                cfg.fit_covariance(&x)
+            } else {
+                cfg.fit(&x)
+            }
+        })
+        .map(diagnostics)
+        .map_err(invalid)
+    }
+    #[staticmethod]
+    fn graphical_cv<'py>(
+        py: Python<'py>,
+        x: X<'_>,
+        options: GraphOptions,
+        cv: usize,
+        count: usize,
+        rounds: usize,
+        fixed: Option<Vec<f64>>,
+    ) -> PyResult<Selection<'py>> {
+        let x = x.as_array().to_owned();
+        let alphas = fixed.map_or(AlphaGrid::Refine { count, rounds }, AlphaGrid::Fixed);
+        let cfg = GraphicalLassoCV {
+            cv,
+            alphas,
+            solver: solver(0., options),
+        };
+        let fit = py.detach(|| cfg.fit(&x)).map_err(invalid)?;
+        Ok((
+            diagnostics(fit.fit),
+            fit.alpha,
+            fit.alphas.into_pyarray(py),
+            fit.scores.into_pyarray(py),
+        ))
+    }
     fn location<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
         self.0.location().clone().into_pyarray(py)
     }

@@ -42,4 +42,24 @@ theorem zero_below_threshold (a b t x : Int)
   · simpa using hi
   · simp [magnitude]
 
+-- Graphical lasso: solve W[-i,-i] β = W[-i,i] in each column.
+-- With θ[-i,i] = −β θ[i,i], off-diagonal entries of Wθ vanish.
+-- Each pair contains an entry of a row and the matching entry of β.
+theorem inverse_off_diagonal (pairs : List (Int × Int)) (w theta : Int)
+    (solve : (pairs.map (fun p => p.1*p.2)).sum = w) :
+    w*theta + (pairs.map (fun p => p.1*(-p.2*theta))).sum = 0 := by
+  subst w
+  induction pairs with
+  | nil => simp
+  | cons head tail ih =>
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
+-- The diagonal requires the reciprocal Schur complement. Clear a
+-- common denominator so all three quantities can be exact integers.
+theorem inverse_diagonal (variance cross theta scale : Int)
+    (reciprocal : (variance-cross)*theta = scale) :
+    variance*theta - cross*theta = scale := by
+  rw [← Int.sub_mul, reciprocal]
+
 end Coordinate

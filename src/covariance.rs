@@ -5,6 +5,11 @@ use ndarray::linalg::general_mat_mul;
 use rayon::prelude::*;
 use std::borrow::Cow;
 
+mod graphical;
+pub use graphical::{
+    AlphaGrid, GraphicalFit, GraphicalLasso, GraphicalLassoCV, GraphicalSelection,
+};
+
 #[cfg(feature = "full")]
 pub use ferrolearn_covariance as backend;
 #[cfg(feature = "full")]

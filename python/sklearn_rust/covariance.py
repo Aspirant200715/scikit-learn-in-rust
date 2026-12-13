@@ -1,4 +1,7 @@
 """Covariance, precision and Gaussian likelihoods. Distances are squared."""
+import warnings
+import numpy as np
+
 from . import _native
 from ._base import _Estimator, _array, _integer
 
@@ -81,3 +84,74 @@ class LedoitWolf(EmpiricalCovariance):
 class OAS(EmpiricalCovariance):
     """Oracle approximating shrinkage for Gaussian observations."""
     _method = "oas"
+
+
+class _Graphical(_Covariance):
+    _params = ("mode", "tol", "enet_tol", "max_iter", "assume_centered")
+
+    def __init__(self, mode, tol, enet_tol, max_iter, assume_centered):
+        self.mode = mode
+        self.tol = tol
+        self.enet_tol = enet_tol
+        self.max_iter = max_iter
+        self.assume_centered = assume_centered
+
+    def _options(self):
+        if self.mode != "cd":
+            raise ValueError("Expected mode='cd' for coordinate descent")
+        return self.tol, self.enet_tol, _integer(self.max_iter, "max_iter", 1), self.assume_centered
+
+    def _finish(self, result, x):
+        model, self.costs_, self.n_iter_, self.converged_ = result
+        if not self.converged_:
+            warnings.warn("Graphical lasso did not converge; inspect costs_ for the dual gap",
+                          stacklevel=3)
+        return self._store(model, x)
+
+
+class GraphicalLasso(_Graphical):
+    """Sparse inverse covariance by block coordinate descent."""
+    _params = _Graphical._params + ("alpha", "covariance")
+
+    def __init__(self, alpha=.01, *, mode="cd", covariance=None, tol=1e-4, enet_tol=1e-4,
+                 max_iter=100, assume_centered=False):
+        super().__init__(mode, tol, enet_tol, max_iter, assume_centered)
+        self.alpha = alpha
+        self.covariance = covariance
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        if self.covariance not in (None, "precomputed"):
+            raise ValueError("Expected covariance=None or 'precomputed'")
+        result = _native.Covariance.graphical(x, self.alpha, self.covariance is not None,
+                                              self._options())
+        return self._finish(result, x)
+
+
+class GraphicalLassoCV(_Graphical):
+    """Select a penalty by K-fold likelihood on a fixed or refined grid."""
+    _params = _Graphical._params + ("alphas", "n_refinements", "cv")
+
+    def __init__(self, *, alphas=4, n_refinements=4, cv=None, tol=1e-4, enet_tol=1e-4,
+                 max_iter=100, mode="cd", assume_centered=False):
+        super().__init__(mode, tol, enet_tol, max_iter, assume_centered)
+        self.alphas = alphas
+        self.n_refinements = n_refinements
+        self.cv = cv
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        cv = 5 if self.cv is None else _integer(self.cv, "cv", 2)
+        rounds = _integer(self.n_refinements, "n_refinements", 1)
+        if np.isscalar(self.alphas):
+            count, fixed = _integer(self.alphas, "alphas", 2), None
+        else:
+            count, fixed = 0, list(self.alphas)
+        result, self.alpha_, alphas, scores = _native.Covariance.graphical_cv(
+            x, self._options(), cv, count, rounds, fixed)
+        with np.errstate(invalid="ignore"):
+            self.cv_results_ = {"alphas": alphas, "mean_test_score": scores.mean(axis=1),
+                                "std_test_score": scores.std(axis=1)}
+        for i in range(cv):
+            self.cv_results_[f"split{i}_test_score"] = scores[:, i]
+        return self._finish(result, x)
