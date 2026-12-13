@@ -21,9 +21,6 @@ pub mod compose {
 pub mod cross_decomposition {
     pub use ferrolearn_decomp::{CCA, PLSCanonical, PLSRegression, PLSSVD};
 }
-pub mod isotonic {
-    pub use ferrolearn_linear::isotonic::*;
-}
 pub mod mixture {
     pub use ferrolearn_cluster::{
         BayesianCovType, BayesianGaussianMixture, CovarianceType, GaussianMixture,

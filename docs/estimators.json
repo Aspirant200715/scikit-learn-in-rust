@@ -89,7 +89,7 @@
   {"module": "impute", "name": "KNNImputer", "source": "ferrolearn"},
   {"module": "impute", "name": "MissingIndicator", "source": "core"},
   {"module": "impute", "name": "SimpleImputer", "source": "core", "python": true},
-  {"module": "isotonic", "name": "IsotonicRegression", "source": "ferrolearn"},
+  {"module": "isotonic", "name": "IsotonicRegression", "source": "core"},
   {"module": "kernel_approximation", "name": "AdditiveChi2Sampler", "source": "core", "python": true},
   {"module": "kernel_approximation", "name": "Nystroem", "source": "core", "python": true},
   {"module": "kernel_approximation", "name": "PolynomialCountSketch", "source": "core", "python": true},

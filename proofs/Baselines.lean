@@ -121,4 +121,20 @@ theorem sparse_cross (xy xSum count localX localY fullY : Int)
     xy - xSum*fullY = xy - xSum*localY + count*localX*(localY-fullY) := by
   grind
 
+-- PAVA replaces a downward step by the pooled value c. The residuals
+-- balance at c: a*(l-c) = b*(c-r) = t. No feasible u ≤ v improves it.
+theorem pool_violation (a b l r c t u v : Int)
+    (ha : 0 ≤ a) (hb : 0 ≤ b) (ht : 0 ≤ t)
+    (left : a*(l-c) = t) (right : b*(c-r) = t) (ordered : u ≤ v) :
+    a*(l-c)^2 + b*(r-c)^2 ≤ a*(l-u)^2 + b*(r-v)^2 := by
+  have identity : a*(l-u)^2 + b*(r-v)^2 - (a*(l-c)^2 + b*(r-c)^2) =
+      a*((u-c)*(u-c)) + b*((v-c)*(v-c)) + 2*t*(v-u) := by
+    have := congrArg (fun x => x*(u-c)) left
+    have := congrArg (fun x => x*(v-c)) right
+    grind
+  have := Int.mul_nonneg ha (square_nonneg (u-c))
+  have := Int.mul_nonneg hb (square_nonneg (v-c))
+  have := Int.mul_nonneg (show 0 ≤ 2*t by omega) (show 0 ≤ v-u by omega)
+  omega
+
 end Baselines
