@@ -104,4 +104,21 @@ theorem median_minimizes_odd (pairs : List (Int × Int)) (m c : Int)
   have := median_minimizes_pairs pairs m c straddle
   omega
 
+-- ANOVA: each class contributes its within-class sum of squares plus
+-- n times the squared distance between its mean and the global mean.
+-- Variables can be scaled by a common denominator to represent rational means.
+theorem anova_group (n total squares groupMean globalMean : Int)
+    (center : total = n*groupMean) :
+    leafLoss n total squares 1 globalMean =
+    leafLoss n total squares 1 groupMean + n*(groupMean-globalMean)^2 := by
+  unfold leafLoss
+  grind
+
+-- For a sparse feature, the cross moment about the full target mean
+-- equals the stored-row cross moment plus a mean-shift correction.
+theorem sparse_cross (xy xSum count localX localY fullY : Int)
+    (mean : xSum = count*localX) :
+    xy - xSum*fullY = xy - xSum*localY + count*localX*(localY-fullY) := by
+  grind
+
 end Baselines

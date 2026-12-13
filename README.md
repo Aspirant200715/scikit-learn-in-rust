@@ -286,6 +286,27 @@ also accepts sparse input and densifies one batch at a time. The
 [projection lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection)
 shows how centering changes the axis that gets retained.
 
+## 🔍 Select features
+
+Fit the selector on training rows. For cross-validation, refit it inside
+each fold. `SelectKBest` and `SelectPercentile` rank columns; `SelectFpr`,
+`SelectFwe` and `SelectFdr` threshold p-values per feature, with Bonferroni
+correction or with the Benjamini–Hochberg step-up rule, respectively.
+The Rust scoring functions accept dense and CSR inputs. Use `f_classif`
+for one-way ANOVA, `chi2` for nonnegative counts and `f_regression` for a
+continuous target. The fitted object exposes the original column indices.
+
+```rust
+use sklearn_rust::{array, feature_selection::{SelectKBest, f_classif}};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![[0.,1.], [2.,3.], [4.,1.], [6.,3.]];
+    let keep = SelectKBest(1).fit(&x, &array![5,5,11,11], f_classif)?;
+    assert_eq!(keep.transform(&array![[9.,4.]])?, array![[9.]]);
+    Ok(())
+}
+```
+
 ## 📏 Evaluate a model
 
 Fit `SimpleImputer` and `VarianceThreshold` on training rows, then reuse both
@@ -308,9 +329,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 87 | Semi-supervised classification, kernel ridge, kernel PCA, LDA, QDA, covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 92 | Feature selection, semi-supervised classification, kernel ridge, kernel PCA, LDA, QDA, covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 116 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 111 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
