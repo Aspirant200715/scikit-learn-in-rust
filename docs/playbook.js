@@ -1120,6 +1120,96 @@ println!("{}", stats.score(RegressionMetric::R2)?);`,
 y, pred = [0, 2, 4], [1, 3, 5]
 print(explained_variance_score(y, pred))
 print(r2_score(y, pred))`
+  },
+  {
+    title: "What if you can measure only two features?",
+    text: "Each column stands for a sensor. Orthogonal matching pursuit picks the sensor most correlated with the current error, then refits all selected slopes together. These three sensor columns are orthogonal. A budget of two recovers columns 0 and 2, counting from zero.",
+    try: "Set the budget to one. Then multiply column 2 by ten without changing the target. The order can change because the search uses raw inner products. Scale features first when their units are arbitrary.",
+    imports: "linear_model::OrthogonalMatchingPursuit",
+    rust: `let x = array![[1.,1.,1.], [1.,-1.,-1.],
+               [-1.,1.,-1.], [-1.,-1.,1.]];
+let y = array![2.,4.,0.,-2.];
+let fit = OrthogonalMatchingPursuit::new()
+    .with_n_nonzero_coefs(2).fit(&x,&y)?;
+println!("Order: {:?}, slopes: {}", fit.active, fit.coef);`,
+    python: `from sklearn_rust import OrthogonalMatchingPursuit
+
+x = [[1,1,1], [1,-1,-1], [-1,1,-1], [-1,-1,1]]
+fit = OrthogonalMatchingPursuit(n_nonzero_coefs=2)
+fit.fit(x, [2,4,0,-2])
+print("Slopes:", fit.coef_)`
+  },
+  {
+    title: "Can a selected feature leave and come back?",
+    text: "The columns move together, so they compete to explain the same variation. Least-angle Lasso traces a sequence of turning points called knots. The first slope starts positive, drops to zero at α = 0.6, then re-enters with a negative sign below 0.2.",
+    try: "Read the coefficient matrix from left to right. Refit at α = 0.1, between the last two knots. The slopes should be −0.3 and 1.3. Try a positivity constraint to prevent the sign change.",
+    imports: "linear_model::LassoLars",
+    rust: `let x = array![[-3.,-1.], [-1.,-1.], [1.,1.], [3.,1.]];
+let y = array![-0.2,-1.4,1.4,0.2];
+let path = LassoLars::new().with_alpha(0.).fit(&x,&y)?;
+println!("Penalties: {}", path.alphas);
+println!("Slopes: {}", path.coefficients());`,
+    python: `from sklearn_rust import LassoLars
+
+x = [[-3,-1], [-1,-1], [1,1], [3,1]]
+fit = LassoLars(alpha=0).fit(x, [-.2,-1.4,1.4,.2])
+print("Penalties:", fit.alphas_)
+print("Slopes:", fit.coef_path_)`
+  },
+  {
+    title: "How far can one reading pull the line?",
+    text: "Six readings rise by about two units per step. A seventh jumps to 60. Squared error gives that large residual a strong pull. Huber regression estimates a noise scale and caps the pull of each residual once its absolute value exceeds ε times the scale.",
+    try: "Change 60 to 600. Compare how much each slope moves. The Huber flag describes a large residual under this model; it does not establish that a reading is wrong.",
+    imports: "linear_model::{LinearRegression, HuberRegressor}",
+    rust: `let x = array![[0.],[1.],[2.],[3.],[4.],[5.],[6.]];
+let y = array![1.,3.2,4.8,7.1,8.9,11.,60.];
+let ols = LinearRegression.fit(&x,&y)?;
+let fit = HuberRegressor::default().fit(&x,&y)?;
+println!("Slopes: {} vs {}", ols.coef[0], fit.coef[0]);
+println!("Clipped: {:?}", fit.outliers);`,
+    python: `from sklearn_rust import LinearRegression, HuberRegressor
+
+x = [[i] for i in range(7)]
+y = [1,3.2,4.8,7.1,8.9,11,60]
+fit = HuberRegressor().fit(x, y)
+print("Slopes:", LinearRegression().fit(x,y).coef_, fit.coef_)
+print("Clipped:", fit.outliers_)`
+  },
+  {
+    title: "How many readings support the same line?",
+    text: "Two readings determine a candidate line. RANSAC counts all readings within half a unit of it, then refits on the largest group it found. The reported mask records that group before the refit. Compare it with the residual flags in the Huber lesson.",
+    try: "Lower the error limit to 0.05. How many points remain? A threshold smaller than the normal sensor noise can exclude useful observations.",
+    imports: "linear_model::RANSACRegressor",
+    rust: `let x = array![[0.],[1.],[2.],[3.],[4.],[5.],[6.]];
+let y = array![1.,3.2,4.8,7.1,8.9,11.,60.];
+let fit = RANSACRegressor::new().with_random_state(7)
+    .with_residual_threshold(0.5).fit(&x,&y)?;
+println!("Inliers: {:?}", fit.inlier_mask);
+println!("Slope: {}", fit.coef[0]);`,
+    python: `from sklearn_rust import RANSACRegressor
+
+x = [[i] for i in range(7)]
+y = [1,3.2,4.8,7.1,8.9,11,60]
+fit = RANSACRegressor(random_state=7, residual_threshold=.5).fit(x, y)
+print("Inliers:", fit.inlier_mask_)
+print("Slope:", fit.estimator_.coef_[0])`
+  },
+  {
+    title: "What is the middle of 21 different lines?",
+    text: "Seven readings give 21 pairs. Theil–Sen fits each pair and treats its intercept and slope as a point. It finds the point with the smallest total Euclidean distance to these estimates. Only six of the 21 pairs include the final, unusually high reading.",
+    try: "Replace 60 with 600, then compare the slope to the ordinary least-squares fit from the Huber example. With more predictors, check how many rows are needed per subset before counting the combinations.",
+    imports: "linear_model::{TheilSenRegressor, TheilSenOptions}",
+    rust: `let x = array![[0.],[1.],[2.],[3.],[4.],[5.],[6.]];
+let y = array![1.,3.2,4.8,7.1,8.9,11.,60.];
+let fit = TheilSenRegressor::default()
+    .fit_with_options(&x,&y,TheilSenOptions::default())?;
+println!("{} lines, slope {}", fit.n_subpopulation, fit.coef[0]);`,
+    python: `from sklearn_rust import TheilSenRegressor
+
+x = [[i] for i in range(7)]
+y = [1,3.2,4.8,7.1,8.9,11,60]
+fit = TheilSenRegressor(tol=1e-9).fit(x, y)
+print(fit.n_subpopulation_, "lines, slope", fit.coef_[0])`
   }
 ];
 

@@ -9,6 +9,7 @@ import {sites,lloyd,stream,divisions,modes,exemplars,wardCuts,birchTrees,visitOr
 import {stressMaps,trail,trailLength,paths,localMaps,islands} from "./manifold-data.js";
 import {crossSvd,canonical} from "./paired-data.js";
 import {groupFits,validations} from "./penalty-data.js";
+import {atoms,pursuitFits,angleFits,readings,huberFits,stations,consensusFits} from "./robust-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -292,6 +293,53 @@ function validation(noise) {
     probe,height:(x,z)=>(probe(x,z)-best)/spread,pitch:.76,
     pins:[[x,1-ratio,"LOWEST MSE"],[1,0,"L1 · α 0.805"]],
     readout:`α ${alpha.toFixed(3)} · L1 ratio ${ratio.toFixed(3)} · mean MSE ${best.toFixed(3)}`
+  };
+}
+
+function pursuit(k) {
+  const [ids,w,rmse]=pursuitFits[k-1];
+  const probe=(x,z)=>ids.reduce((s,j,i)=>s+w[i]*Math.exp(-sq(x,z,atoms[j])/.027),0);
+  const dots=ids.map(j=>atoms[j]);
+  return {
+    probe,height:(x,z)=>probe(x,z)/1.25,dots,pitch:.56,
+    pins:dots.slice(0,2).map((p,i)=>[...p,`WEIGHT ${fmt(w[i])}`]),
+    readout:`${k} of 8 bumps · training RMSE ${rmse.toFixed(4)}`
+  };
+}
+
+function angle(alpha) {
+  const [[a,b],best]=angleFits[Math.round(20*alpha)];
+  const probe=(x,z)=>{
+    const u=x-.7, v=2.5*z-.25;
+    return .5*(5*u*u+4*u*v+v*v-2*u-1.6*v+1)+alpha*(Math.abs(u)+Math.abs(v));
+  };
+  const dots=angleFits.map(([[u,v]])=>[u+.7,(v+.25)/2.5]);
+  return {
+    probe,height:(x,z)=>1/(1+3.5*(probe(x,z)-best)),dots,pitch:.83,
+    pins:[[a+.7,(b+.25)/2.5,"CURRENT FIT"]],
+    readout:`Slopes (${fmt(a)}, ${fmt(b)}) · ${Math.abs(a)<1e-9?"first slope is zero":a>0?"first slope is positive":"first slope is negative"}`
+  };
+}
+
+function huber(epsilon) {
+  const [bias,[a,b,c],threshold,outside]=huberFits[Math.round(10*epsilon)-11];
+  const fit=x=>{const t=2*x-1;return bias+t*(a+t*(b+t*c))};
+  const probe=(x,z)=>Math.min(1,threshold/Math.abs(z-fit(x)));
+  return {
+    probe,height:probe,dots:readings,pitch:.71,
+    pins:[[.2,.91,`WEIGHT ${fmt(probe(.2,.91))}`],[.76,fit(.76),"FULL WEIGHT"]],
+    readout:`${outside} of ${readings.length} residuals clipped · cutoff ${threshold.toFixed(3)}`
+  };
+}
+
+function consensus(threshold) {
+  const [slope,offset,count,trials]=consensusFits[Math.round(threshold/.03)-1];
+  const probe=(x,z)=>stations.reduce((n,[u,y])=>n+Number(Math.abs((2*x-1)*u+(2*z-1)-y)<=threshold),0);
+  const x=(slope+1)/2,z=(offset+1)/2;
+  return {
+    probe,height:(x,z)=>probe(x,z)/28,pitch:.69,
+    pins:[[x,z,`REFIT · ${probe(x,z)}`],[.175,.73,`RIVAL · ${probe(.175,.73)}`]],
+    readout:`${count} of ${stations.length} in the winning set · ${trials} trials · refitted slope ${fmt(slope)}`
   };
 }
 
@@ -751,5 +799,29 @@ export const models = [
     title:"How much shrinkage helps on new rows?",
     text:"Rust tries 289 penalty settings on four validation folds. From the back corner, α increases to the right and the penalty changes from L1 to L2 toward the left. Height is mean squared error above the best setting, rescaled for each view. Add noise to the same 64 targets and follow the minimum.",
     label:"Noise multiplier", range:[.25,3,.25,1.75]
+  },
+  {
+    id:"pursuit", name:"Orthogonal matching pursuit", build:pursuit,
+    title:"How many bumps rebuild a landscape?",
+    text:"Each of eight features is a Gaussian bump at a fixed location. Rust fits 529 height readings. At each step it chooses the bump most correlated with the remaining error, then refits every selected weight. Watch the weights change as the map fills in.",
+    label:"Feature budget", range:[1,8,1,4]
+  },
+  {
+    id:"lasso-lars", name:"Least-angle Lasso", build:angle,
+    title:"Can a slope come back with the opposite sign?",
+    text:"The axes are the two slopes from the code lesson. Higher ground means lower penalized loss. Mint dots trace the Rust fit as α changes. Start at α = 1 and move left: the first slope turns positive, sits at zero from 0.60 to 0.20, then returns negative.",
+    label:"Penalty α", range:[0,1,.05,.35]
+  },
+  {
+    id:"huber", name:"Huber regression", build:huber,
+    title:"How much does a bad reading count?",
+    text:"Time and sensor reading form the two axes. Rust fits a cubic curve to 41 readings, including six glitches. Height shows the weight relative to squared loss: 1 near the curve, smaller beyond ε times the fitted noise scale. Change ε to refit the curve and the scale together.",
+    label:"Cutoff ε", range:[1.1,3.1,.1,1.5]
+  },
+  {
+    id:"ransac", name:"RANSAC regression", build:consensus,
+    title:"Which line has the most witnesses?",
+    text:"From the back corner, slope increases to the right and intercept to the left. Height counts observations within the error limit of each candidate line. Rust samples pairs and refits on the winning set. The refitted line can bring a different number of points within range.",
+    label:"Error limit", range:[.03,.45,.03,.12]
   }
 ];

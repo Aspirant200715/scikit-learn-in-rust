@@ -115,6 +115,7 @@ pub fn stage() -> Result<()> {
         ("manifold", "manifold_surfaces"),
         ("paired", "paired_surfaces"),
         ("penalty", "penalty_surfaces"),
+        ("robust", "robust_surfaces"),
     ] {
         let data = fs::File::create(out.join(format!("{name}-data.js")))?;
         super::run(
