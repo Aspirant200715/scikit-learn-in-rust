@@ -143,3 +143,27 @@ fn local_density_compares_training_rows_and_novel_observations() -> Result<()> {
     assert!(cfg.with_contamination(0.6).fit(&x).is_err());
     Ok(())
 }
+
+#[test]
+fn radius_models_handle_empty_balls_boundaries_and_exact_matches() -> Result<()> {
+    let x = array![[0.], [0.], [1.], [2.]];
+    let y = array![7, 9, 7, 9];
+    let q = array![[0.], [1.], [20.]];
+    let cfg = RadiusNeighborsClassifier::new().with_weights(Weights::Distance);
+    assert!(cfg.fit(&x, &y)?.predict(&q).is_err());
+    let model = cfg.with_outlier_label(Some(15)).fit(&x, &y)?;
+    assert_eq!(model.predict(&q)?, array![7, 7, 15]);
+    assert_eq!(
+        model.predict_proba(&q)?,
+        array![[0.5, 0.5], [1., 0.], [0., 0.]]
+    );
+    assert_eq!(model.radius_neighbors(&q)?[1].len(), 4);
+    let reg = RadiusNeighborsRegressor::new()
+        .with_radius(0.)
+        .fit(&x, &array![0., 2., 7., 9.])?;
+    let pred = reg.predict(&q)?;
+    assert_eq!([pred[0], pred[1]], [1., 7.]);
+    assert!(pred[2].is_nan());
+    assert!(cfg.with_radius(-1.).fit(&x, &y).is_err());
+    Ok(())
+}

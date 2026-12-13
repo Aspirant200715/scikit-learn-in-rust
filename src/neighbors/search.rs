@@ -128,6 +128,9 @@ impl Search<'_, '_> {
 
 impl Index {
     fn build(train: Matrix, defaults: NearestNeighbors, by_radius: bool) -> Result<Self> {
+        if train.is_empty() {
+            return Err("expected nonempty training matrix");
+        }
         if defaults.n_neighbors == 0 || defaults.radius < 0. || !defaults.radius.is_finite() {
             return Err("require positive k and finite nonnegative radius");
         }
@@ -199,7 +202,7 @@ impl Index {
         &self,
         x: Option<&Matrix>,
         limits: (usize, f64),
-        f: impl Fn(&[Edge]) -> T + Sync,
+        f: impl Fn(&[Edge]) -> Result<T> + Sync,
     ) -> Result<Vec<T>> {
         if let Some(x) = x {
             check(x, self.train.ncols())?;
@@ -210,7 +213,7 @@ impl Index {
             .enumerate()
             .map_init(Vec::new, |edges, (i, row)| {
                 self.collect(row, x.is_none().then_some(i), limits, edges)?;
-                Ok(f(edges))
+                f(edges)
             })
             .collect()
     }
@@ -219,10 +222,17 @@ impl Index {
         x: &Matrix,
         f: impl Fn(&[Edge]) -> T + Sync,
     ) -> Result<Vec<T>> {
+        self.map(Some(x), self.limits(), |edges| Ok(f(edges)))
+    }
+    pub(super) fn try_map_neighbors<T: Send>(
+        &self,
+        x: &Matrix,
+        f: impl Fn(&[Edge]) -> Result<T> + Sync,
+    ) -> Result<Vec<T>> {
         self.map(Some(x), self.limits(), f)
     }
     pub(super) fn leave_one_out<T: Send>(&self, f: impl Fn(&[Edge]) -> T + Sync) -> Result<Vec<T>> {
-        self.map(None, self.limits(), f)
+        self.map(None, self.limits(), |edges| Ok(f(edges)))
     }
     /// Pass `None` to query all training rows with their own IDs excluded.
     pub fn kneighbors(&self, x: Option<&Matrix>, k: Option<usize>) -> Result<Graph> {
@@ -230,7 +240,7 @@ impl Index {
         if k == 0 || k > self.n_samples_fit() - usize::from(x.is_none()) {
             return Err("n_neighbors must be positive and cannot exceed available neighbors");
         }
-        self.map(x, (k, f64::INFINITY), <[_]>::to_vec)
+        self.map(x, (k, f64::INFINITY), |edges| Ok(edges.to_vec()))
     }
     /// Sorted neighbors at distance ≤ radius. As for `kneighbors`, implicit
     /// training queries exclude the row itself but keep all its duplicates.
@@ -239,7 +249,7 @@ impl Index {
         if r < 0. || !r.is_finite() {
             return Err("radius must be finite and nonnegative");
         }
-        self.map(x, (self.n_samples_fit(), r), <[_]>::to_vec)
+        self.map(x, (self.n_samples_fit(), r), |edges| Ok(edges.to_vec()))
     }
     pub fn transform(&self, x: &Matrix) -> Result<Graph> {
         if self.by_radius {

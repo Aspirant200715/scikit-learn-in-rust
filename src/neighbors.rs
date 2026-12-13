@@ -4,12 +4,13 @@ use rayon::prelude::*;
 
 mod exact;
 mod outlier;
-pub use outlier::{FittedLocalOutlierFactor, LocalOutlierFactor};
 mod search;
 pub use exact::{
-    FittedKNeighborsClassifier, FittedKNeighborsRegressor, KNeighborsClassifier,
-    KNeighborsRegressor, Weights,
+    FittedKNeighborsClassifier, FittedKNeighborsRegressor, FittedRadiusNeighborsClassifier,
+    FittedRadiusNeighborsRegressor, KNeighborsClassifier, KNeighborsRegressor,
+    RadiusNeighborsClassifier, RadiusNeighborsRegressor, Weights,
 };
+pub use outlier::{FittedLocalOutlierFactor, LocalOutlierFactor};
 pub use search::{Index, NearestNeighbors};
 
 /// The optional backend retains its KD-tree, ball-tree and generic estimators.

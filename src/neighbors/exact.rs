@@ -35,11 +35,28 @@ pub struct KNeighborsRegressor {
     pub weights: Weights,
 }
 
+/// Vote over every point in a closed Euclidean ball. By default an empty
+/// neighborhood is an error. An outlier label may be outside the known classes.
+#[derive(Clone, Copy, Debug)]
+pub struct RadiusNeighborsClassifier {
+    pub radius: f64,
+    pub weights: Weights,
+    pub outlier_label: Option<usize>,
+}
+
+/// Average targets inside a closed ball, returning NaN for empty balls.
+#[derive(Clone, Copy, Debug)]
+pub struct RadiusNeighborsRegressor {
+    pub radius: f64,
+    pub weights: Weights,
+}
+
 pub struct FittedKNeighborsClassifier {
     index: Index,
     weights: Weights,
     classes: Vec<usize>,
     encoded: Labels,
+    outlier_label: Option<usize>,
 }
 
 pub struct FittedKNeighborsRegressor {
@@ -47,6 +64,9 @@ pub struct FittedKNeighborsRegressor {
     weights: Weights,
     targets: Vector,
 }
+
+pub type FittedRadiusNeighborsClassifier = FittedKNeighborsClassifier;
+pub type FittedRadiusNeighborsRegressor = FittedKNeighborsRegressor;
 
 macro_rules! neighbor_options {
     ($config:ident, $fitted:ident, $targets:ty) => {
@@ -80,9 +100,15 @@ macro_rules! neighbor_options {
         }
 
         impl $fitted {
+            pub fn index(&self) -> &Index {
+                &self.index
+            }
             /// Sorted (training index, distance) pairs for each query.
             pub fn kneighbors(&self, x: &Matrix) -> Result<Graph> {
-                self.index.transform(x)
+                self.index.kneighbors(Some(x), None)
+            }
+            pub fn radius_neighbors(&self, x: &Matrix) -> Result<Graph> {
+                self.index.radius_neighbors(Some(x), None)
             }
         }
     };
@@ -90,6 +116,33 @@ macro_rules! neighbor_options {
 
 neighbor_options!(KNeighborsClassifier, FittedKNeighborsClassifier, Labels);
 neighbor_options!(KNeighborsRegressor, FittedKNeighborsRegressor, Vector);
+
+macro_rules! radius_options {
+    ($config:ident,$fitted:ident,$targets:ty $(,$field:ident)?) => {
+        impl Default for $config {
+            fn default()->Self {Self{radius:1.,weights:Weights::Uniform,$($field:None,)?}}
+        }
+        impl $config {
+            pub fn new()->Self {Self::default()}
+            pub fn with_radius(mut self,r:f64)->Self {self.radius=r;self}
+            pub fn with_weights(mut self,w:Weights)->Self {self.weights=w;self}
+            pub fn fit(&self,x:&Matrix,y:&$targets)->Result<$fitted> {
+                self.fit_owned(x.clone(),y.clone())
+            }
+        }
+    }
+}
+radius_options!(
+    RadiusNeighborsClassifier,
+    FittedRadiusNeighborsClassifier,
+    Labels,
+    outlier_label
+);
+radius_options!(
+    RadiusNeighborsRegressor,
+    FittedRadiusNeighborsRegressor,
+    Vector
+);
 
 // Scale inverse distances by the smallest one to keep all weights in [0, 1].
 // With exact matches, only those rows receive weight, including duplicates.
@@ -110,19 +163,44 @@ fn weighted(
 
 impl KNeighborsClassifier {
     pub fn fit_owned(&self, x: Matrix, y: Labels) -> Result<FittedKNeighborsClassifier> {
-        let classes = classes(&x, &y)?;
-        let index = Index::knn(x, self.n_neighbors)?;
-        let encoded = y.mapv_into(|label| classes.binary_search(&label).unwrap());
-        Ok(FittedKNeighborsClassifier {
-            index,
-            weights: self.weights,
-            classes,
-            encoded,
-        })
+        FittedKNeighborsClassifier::new(Index::knn(x, self.n_neighbors)?, y, self.weights, None)
     }
 }
 
+impl RadiusNeighborsClassifier {
+    pub fn with_outlier_label(mut self, label: Option<usize>) -> Self {
+        self.outlier_label = label;
+        self
+    }
+    pub fn fit_owned(&self, x: Matrix, y: Labels) -> Result<FittedRadiusNeighborsClassifier> {
+        FittedKNeighborsClassifier::new(
+            Index::radius(x, self.radius)?,
+            y,
+            self.weights,
+            self.outlier_label,
+        )
+    }
+}
+
+const EMPTY: &str = "no neighbors within radius; set outlier_label or increase radius";
+
 impl FittedKNeighborsClassifier {
+    fn new(
+        index: Index,
+        y: Labels,
+        weights: Weights,
+        outlier_label: Option<usize>,
+    ) -> Result<Self> {
+        let classes = classes(&index.train, &y)?;
+        let encoded = y.mapv_into(|label| classes.binary_search(&label).unwrap());
+        Ok(Self {
+            index,
+            weights,
+            classes,
+            encoded,
+            outlier_label,
+        })
+    }
     pub fn classes(&self) -> &[usize] {
         &self.classes
     }
@@ -135,10 +213,13 @@ impl FittedKNeighborsClassifier {
 
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
         self.index
-            .map_neighbors(x, |edges| {
+            .try_map_neighbors(x, |edges| {
+                if edges.is_empty() {
+                    return self.outlier_label.ok_or(EMPTY);
+                }
                 let mut votes = Vector::zeros(self.classes.len());
                 self.add_votes(edges, votes.view_mut());
-                self.classes[argmax(votes.view())]
+                Ok(self.classes[argmax(votes.view())])
             })
             .map(Labels::from_vec)
     }
@@ -152,8 +233,15 @@ impl FittedKNeighborsClassifier {
             .enumerate()
             .try_for_each_init(Vec::new, |edges, (i, mut row)| {
                 self.index.search(x.row(i), edges)?;
-                self.add_votes(edges, row.view_mut());
-                row /= row.sum();
+                if edges.is_empty() {
+                    let label = self.outlier_label.ok_or(EMPTY)?;
+                    if let Ok(j) = self.classes.binary_search(&label) {
+                        row[j] = 1.;
+                    }
+                } else {
+                    self.add_votes(edges, row.view_mut());
+                    row /= row.sum();
+                }
                 Ok(())
             })?;
         Ok(out)
@@ -172,10 +260,24 @@ impl KNeighborsRegressor {
     }
 }
 
+impl RadiusNeighborsRegressor {
+    pub fn fit_owned(&self, x: Matrix, y: Vector) -> Result<FittedRadiusNeighborsRegressor> {
+        supervised(&x, &y)?;
+        Ok(FittedKNeighborsRegressor {
+            index: Index::radius(x, self.radius)?,
+            weights: self.weights,
+            targets: y,
+        })
+    }
+}
+
 impl FittedKNeighborsRegressor {
     pub fn predict(&self, x: &Matrix) -> Result<Vector> {
         self.index
             .map_neighbors(x, |edges| {
+                if edges.is_empty() {
+                    return f64::NAN;
+                }
                 let neighbors = weighted(edges, self.weights);
                 let total: f64 = neighbors.clone().map(|(_, w)| w).sum();
                 neighbors.map(|(i, w)| self.targets[i] * (w / total)).sum()
