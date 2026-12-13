@@ -32,7 +32,7 @@ from .linear_model import (
     ARDRegression, BayesianRidge, ElasticNet, GammaRegressor, Lasso, LinearRegression,
     LogisticRegression, PoissonRegressor, Ridge, TweedieRegressor,
 )
-from .manifold import SpectralEmbedding
+from .manifold import ClassicalMDS, Isomap, LocallyLinearEmbedding, MDS, SpectralEmbedding
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 from .neighbors import (
     KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
@@ -47,6 +47,7 @@ __all__ = [
     "GaussianNB", "AffinityPropagation", "AgglomerativeClustering", "Birch", "BisectingKMeans",
     "DBSCAN", "FeatureAgglomeration", "HDBSCAN", "KMeans", "MeanShift", "MiniBatchKMeans", "OPTICS",
     "SpectralBiclustering", "SpectralClustering", "SpectralCoclustering", "SpectralEmbedding",
+    "ClassicalMDS", "Isomap", "LocallyLinearEmbedding", "MDS",
     "KNeighborsClassifier", "KNeighborsRegressor",
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",

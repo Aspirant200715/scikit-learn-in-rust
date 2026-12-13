@@ -12,7 +12,7 @@ use sklearn_rust::{
 type Labels<'py> = Bound<'py, PyArray1<isize>>;
 type Spans<'py> = Bound<'py, PyArray2<usize>>;
 
-fn distance(name: &str, p: f64) -> PyResult<DistanceMetric> {
+pub(super) fn distance(name: &str, p: f64) -> PyResult<DistanceMetric> {
     if name != "minkowski" {
         return metric(name);
     }
