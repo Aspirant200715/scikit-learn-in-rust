@@ -35,8 +35,9 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso),
 [decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree),
 [random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest),
-[gradient boosting](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting) and
-[local outlier detection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lof).
+[gradient boosting](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting),
+[local outlier detection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lof) and
+[covariance shrinkage](https://dmoliveira.github.io/scikit-learn-in-rust/#models/covariance).
 
 ## 🚀 Quick start
 
@@ -125,6 +126,29 @@ a linear distance metric with L-BFGS. It defaults to identity initialization
 and also accepts `"pca"`, `"random"` or an initial matrix. Pairwise work is
 quadratic, but training avoids allocating a square distance matrix.
 
+## 📐 Covariance and sparse precision
+
+`EmpiricalCovariance`, `ShrunkCovariance`, `LedoitWolf` and `OAS` support
+`partial_fit` with **O(p²)** state for `p` features. Rust’s `CovarianceStats`
+can also merge independent shards and choose shrinkage after the last batch.
+See the [million-row stream](examples/covariance_stream.rs).
+
+```python
+from sklearn_rust import LedoitWolf
+
+model = LedoitWolf().partial_fit([[0, 1], [2, 4]])
+model.partial_fit([[3, 6], [5, 8]])
+print(round(model.shrinkage_, 3))              # 0.394
+print(model.mahalanobis([[2, 3]]).round(3))  # [0.548] (squared distance)
+```
+
+`GraphicalLasso` uses block coordinate descent and checks the dual gap
+and inverse residual. `GraphicalLassoCV` compares fixed or refined penalty
+grids on parallel folds. `MinCovDet` and `EllipticEnvelope` estimate a robust
+center and covariance using seeded FastMCD. For large inputs, the search
+uses up to 500 starts on shuffled subsets before full-data refinement.
+See the [scikit-learn comparisons](tests/test_covariance.py).
+
 ## 🌳 Decision trees
 
 `DecisionTreeClassifier` and `DecisionTreeRegressor` fit dense inputs with
@@ -205,9 +229,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 70 | Local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 78 | Covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 133 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 125 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -226,11 +250,11 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 
 - [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn,
   including [sparse text and held-out handwritten digits](tests/test_text.py).
-- [Lean 4](proofs/) checks identities behind shard merging, clustering,
+- [Lean 4](proofs/) checks identities behind [shard merging, fourth moments and covariance shrinkage](proofs/Streaming.lean), clustering,
   [KD-tree pruning, voting and local density](proofs/Neighbors.lean),
   [tree split gains, forest averaging and residual shrinkage](proofs/Baselines.lean),
   [naive Bayes likelihoods](proofs/NaiveBayes.lean) and
-  [coordinate minimization](proofs/Coordinate.lean).
+  [coordinate minimization and block inversion](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
 - [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers,
   model persistence and additional bindings. Changes land by feature.

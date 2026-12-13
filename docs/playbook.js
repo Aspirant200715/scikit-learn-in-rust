@@ -331,6 +331,30 @@ print(-fit.score_samples(q).round(2))  # [2.43 0.96]
 print(fit.predict(q))  # [-1  1]`
   },
   {
+    title: "Which direction makes a point unusual?",
+    text: "The training data varies more along the diagonal than across it. Mahalanobis distance accounts for this by weighting displacements with the inverse covariance. Both probes are equally far from the center (0.5, 0.5) in Euclidean distance.",
+    try: "Set shrinkage to 0, then to 1. Watch the two squared distances become equal. Which entries of the covariance go to zero? Check that its diagonal still sums to 0.0782.",
+    imports: "covariance::ShrunkCovariance",
+    rust: `let x = array![
+    [0.20,0.25],[0.28,0.21],[0.38,0.47],[0.48,0.39],
+    [0.52,0.61],[0.62,0.53],[0.72,0.79],[0.80,0.75]
+];
+let model = ShrunkCovariance::new(0.25).fit(&x)?;
+let q = array![[0.7,0.7],[0.7,0.3]];
+println!("{}", model.covariance());
+println!("{:.2}", model.mahalanobis(&q)?); // [1.21, 6.68]`,
+    python: `from sklearn_rust import ShrunkCovariance
+
+x = [
+    [.20,.25],[.28,.21],[.38,.47],[.48,.39],
+    [.52,.61],[.62,.53],[.72,.79],[.80,.75],
+]
+model = ShrunkCovariance(shrinkage=.25).fit(x)
+q = [[.7,.7],[.7,.3]]
+print(model.covariance_)
+print(model.mahalanobis(q).round(2))  # [1.21 6.68]`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",

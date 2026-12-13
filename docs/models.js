@@ -168,6 +168,27 @@ function lof(k) {
   };
 }
 
+function shrinkage(alpha) {
+  const dots = [[.20,.25],[.28,.21],[.38,.47],[.48,.39],
+                [.52,.61],[.62,.53],[.72,.79],[.80,.75]];
+  // Population covariance of these eight observations, centered at (.5,.5).
+  const moment = (i,j) => dots.reduce((s,p)=>s+(p[i]-.5)*(p[j]-.5),0)/dots.length;
+  const target = (moment(0,0)+moment(1,1))/2;
+  const a = (1-alpha)*moment(0,0)+alpha*target;
+  const b = (1-alpha)*moment(0,1);
+  const c = (1-alpha)*moment(1,1)+alpha*target;
+  // Evaluate the quadratic form with the inverse of the 2×2 covariance.
+  function d2(x,z) {
+    x -= .5; z -= .5;
+    return (c*x*x-2*b*x*z+a*z*z)/(a*c-b*b);
+  }
+  return {
+    height:(x,z)=>Math.exp(-d2(x,z)/2), dots, pitch:.64,
+    pins:[[.7,.7],[.7,.3]].map(([x,z])=>[x,z,`D² ${fmt(d2(x,z))}`]),
+    readout:`Squared distances: ${fmt(d2(.7,.7))} and ${fmt(d2(.7,.3))}`
+  };
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -234,5 +255,11 @@ export const models = [
     title:"When does a point look isolated?",
     text:"The dots are training points. Higher ground means a new point lies in a sparser area than its neighbors. A factor of 1 means similar density. The default outlier cutoff of 1.5 sits halfway up the vertical scale.",
     label:"Neighbors k", range:[2,9,1,4]
+  },
+  {
+    id:"covariance", name:"Covariance shrinkage", build:shrinkage,
+    title:"Can two equally distant points look different?",
+    text:"Both probes are equally far from the mean. The fitted Gaussian gives more weight to points along the data’s diagonal. Height is density relative to the peak. Raise shrinkage to 1 to give every direction the same variance.",
+    label:"Shrinkage α", range:[0,1,.01,.25]
   }
 ];
