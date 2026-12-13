@@ -1,5 +1,6 @@
-//! Single-output scores. `native` is available in both configurations.
+//! Pairwise kernels and single-output scores. `native` is available in both configurations.
 //! `full` also retains the original FerroLearn metric signatures at module level.
+pub mod pairwise;
 #[cfg(feature = "full")]
 pub use ferrolearn_metrics::*;
 #[cfg(not(feature = "full"))]

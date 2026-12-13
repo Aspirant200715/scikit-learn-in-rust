@@ -1,17 +1,73 @@
 //! Explicit feature maps for radial, histogram and polynomial kernels.
+pub use crate::metrics::pairwise::Kernel;
 use crate::{
     Array2, Axis, Matrix, Result, Vector, check,
     csr::{CsrMatrix, Features},
     mt19937::Mt19937,
 };
+use crate::{covariance::symmetric_eigen, metrics::pairwise::Basis};
 use rayon::prelude::*;
 use rustfft::{FftPlanner, num_complex::Complex};
 use std::f64::consts::{PI, TAU};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_kernel as backend;
-#[cfg(feature = "full")]
-pub use ferrolearn_kernel::Nystroem;
+
+/// Sample kernel landmarks without replacement, then whiten their Gram matrix.
+pub struct Nystroem {
+    pub kernel: Kernel,
+    pub components: usize,
+    pub seed: u32,
+}
+
+pub struct LandmarkMap {
+    pub component_indices: Vec<usize>,
+    pub normalization: Matrix,
+    kernel: Kernel,
+    basis: Basis,
+}
+
+impl Nystroem {
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<LandmarkMap> {
+        let x = x.into();
+        self.kernel.validate(x)?;
+        if self.components == 0 || matches!(self.kernel, Kernel::Precomputed) {
+            return Err("expected positive landmark count and a feature kernel");
+        }
+        let mut ids = Mt19937::new(self.seed).permutation(x.shape().0);
+        ids.truncate(self.components);
+        let basis = Basis::select(x, Some(&ids))?;
+        let rows = basis.view().unwrap();
+        let k = self.kernel.matrix(rows, rows)?;
+        // For a symmetric Gram matrix the SVD whitening factor equals
+        // V diag(sign(lambda) / sqrt(abs(lambda))) Vᵀ.
+        let (values, v) = symmetric_eigen(&k)?;
+        let scale = values.mapv(|a| {
+            if a < -1e-12 {
+                -1. / (-a).sqrt()
+            } else {
+                a.max(1e-12).sqrt().recip()
+            }
+        });
+        let normalization = (&v * &scale).dot(&v.t());
+        Ok(LandmarkMap {
+            component_indices: ids,
+            normalization,
+            kernel: self.kernel,
+            basis,
+        })
+    }
+}
+
+impl LandmarkMap {
+    pub fn components(&self) -> Features<'_> {
+        self.basis.view().unwrap()
+    }
+    pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        self.kernel
+            .project(x.into(), &self.basis, &self.normalization)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct AdditiveChi2Sampler {
@@ -178,19 +234,22 @@ impl RBFSampler {
         x.validate(|_| true)?;
         let (n, p) = x.shape();
         let gamma = self.gamma.unwrap_or_else(|| {
-            let mut sum = 0.;
-            let mut nnz = 0_usize;
-            for i in 0..n {
-                x.visit(i, |_, v| {
-                    sum += v;
-                    nnz += 1;
-                });
-            }
+            // Shift before summation: a constant, non-binary decimal must
+            // still have exactly zero variance, even over many batches.
             let size = n as f64 * p as f64;
-            let mean = sum / size;
-            let mut squares = (size - nnz as f64) * mean * mean;
+            let (origin, implicit) = match x {
+                Features::Dense(a) => (a[[0, 0]], 0.),
+                Features::Sparse(a) if size == a.nnz() as f64 => (a.row(0).next().unwrap().1, 0.),
+                Features::Sparse(a) => (0., size - a.nnz() as f64),
+            };
+            let mut sum = 0.;
             for i in 0..n {
-                x.visit(i, |_, v| squares += (v - mean).powi(2));
+                x.visit(i, |_, v| sum += v - origin);
+            }
+            let mean = sum / size;
+            let mut squares = implicit * mean.powi(2);
+            for i in 0..n {
+                x.visit(i, |_, v| squares += (v - origin - mean).powi(2));
             }
             if squares == 0. {
                 1.

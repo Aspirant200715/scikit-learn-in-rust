@@ -24,9 +24,6 @@ pub mod cross_decomposition {
 pub mod isotonic {
     pub use ferrolearn_linear::isotonic::*;
 }
-pub mod kernel_ridge {
-    pub use ferrolearn_kernel::KernelRidge;
-}
 pub mod mixture {
     pub use ferrolearn_cluster::{
         BayesianCovType, BayesianGaussianMixture, CovarianceType, GaussianMixture,
