@@ -10,6 +10,7 @@ use sklearn_rust::{
 };
 
 mod baselines;
+mod decomposition;
 mod features;
 mod metrics;
 mod naive_bayes;
@@ -197,6 +198,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(metrics::classification_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::regression_score, m)?)?;
     m.add_class::<Scale>()?;
+    m.add_class::<decomposition::Axes>()?;
     m.add_class::<features::Input>()?;
     m.add_class::<features::Vocabulary>()?;
     m.add_class::<features::Tfidf>()?;

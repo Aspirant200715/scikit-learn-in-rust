@@ -1,0 +1,77 @@
+use super::{X, features::Input, invalid};
+use numpy::{IntoPyArray, PyArray2};
+use pyo3::prelude::*;
+use sklearn_rust::decomposition::{PCA, Projection, TruncatedSVD};
+
+#[pyclass]
+pub struct Axes(Projection);
+
+#[pymethods]
+impl Axes {
+    #[staticmethod]
+    fn pca(
+        py: Python<'_>,
+        x: X<'_>,
+        count: Option<usize>,
+        fraction: Option<f64>,
+        whiten: bool,
+    ) -> PyResult<Self> {
+        let cfg = match (count, fraction) {
+            (None, None) => PCA::auto(),
+            (Some(k), None) => PCA::new(k),
+            (None, Some(q)) => PCA::with_variance_ratio(q),
+            _ => return Err(invalid("choose a count or a variance fraction")),
+        }
+        .with_whiten(whiten);
+        let x = x.as_array().to_owned();
+        py.detach(|| cfg.fit_matrix(&x)).map(Self).map_err(invalid)
+    }
+    #[staticmethod]
+    fn svd(
+        py: Python<'_>,
+        x: &Input,
+        n_components: usize,
+        n_iter: usize,
+        seed: u64,
+    ) -> PyResult<Self> {
+        let cfg = TruncatedSVD {
+            n_components,
+            n_iter,
+            seed,
+        };
+        py.detach(|| cfg.fit_matrix(x.view()))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn components<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        self.0.components().clone().into_pyarray(py)
+    }
+    fn mean(&self) -> Vec<f64> {
+        self.0.mean().to_vec()
+    }
+    fn singular_values(&self) -> Vec<f64> {
+        self.0.singular_values().to_vec()
+    }
+    fn variance(&self) -> Vec<f64> {
+        self.0.explained_variance().to_vec()
+    }
+    fn ratio(&self) -> Vec<f64> {
+        self.0.explained_variance_ratio().to_vec()
+    }
+    fn noise(&self) -> f64 {
+        self.0.noise_variance()
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        Ok(py
+            .detach(|| self.0.transform(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+    fn inverse<'py>(&self, py: Python<'py>, z: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let z = z.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.inverse_transform(&z))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
