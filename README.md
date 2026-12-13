@@ -211,6 +211,12 @@ matrix and its transpose without materializing either one. The
 [wide-input test](tests/least_squares.rs) fits a 20,000 × 100,000
 design with 20,000 stored entries.
 
+`Ridge::new(alpha).solve` uses the same weighted design for one or many
+targets. A sparse fit applies the extra diagonal penalty rows implicitly.
+For streaming data, `RidgeStats` keeps just the centered cross-products.
+`RidgeClassifier` fits signed targets (−1 or +1), with one margin in
+binary problems and one per class otherwise. [Weighted examples →](tests/ridge.rs)
+
 ## 🎯 Shared feature selection for related targets
 
 `MultiTaskLasso` and `MultiTaskElasticNet` update all coefficients for one
@@ -834,8 +840,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 143 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, Huber, RANSAC, least-angle regression, orthogonal matching pursuit, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 64 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 144 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, ridge classification, Huber, RANSAC, least-angle regression, orthogonal matching pursuit, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 63 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

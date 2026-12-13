@@ -26,6 +26,8 @@ mod lars;
 pub use lars::{Lars, LarsKnot, LarsOptions, LarsPath, LassoLars};
 mod least_squares;
 pub use least_squares::{LinearRegression, MultiLinearModel};
+mod ridge;
+pub use ridge::{RidgeClassifier, RidgeDecision};
 mod robust;
 pub use robust::{
     HuberFit, HuberRegressor, RANSACRegressor, RansacFit, RansacLoss, TheilSenFit, TheilSenOptions,
@@ -38,8 +40,8 @@ pub use selection::{LarsCV, LarsCriterion, LarsSelection, LassoLarsCV, LassoLars
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::{
-    LogisticRegressionCV, QuantileRegressor, RidgeCV, RidgeClassifier, RidgeClassifierCV,
-    SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd,
+    LogisticRegressionCV, QuantileRegressor, RidgeCV, RidgeClassifierCV, SGDClassifier,
+    SGDOneClassSVM, SGDRegressor, sgd,
 };
 
 #[derive(Clone, Debug)]
@@ -118,6 +120,7 @@ impl LinearClassifier {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct Ridge {
     pub alpha: f64,
 }
@@ -125,13 +128,6 @@ pub struct Ridge {
 impl Ridge {
     pub fn new(alpha: f64) -> Self {
         Self { alpha }
-    }
-
-    pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<LinearModel> {
-        if self.alpha == 0.0 {
-            return LinearRegression.fit(x, y);
-        }
-        RidgeStats::from_batch(x, y)?.solve(self.alpha)
     }
 }
 

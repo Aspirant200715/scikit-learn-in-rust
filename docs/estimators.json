@@ -124,7 +124,7 @@
   {"module": "linear_model", "name": "RANSACRegressor", "source": "core", "python": true},
   {"module": "linear_model", "name": "Ridge", "source": "core", "python": true},
   {"module": "linear_model", "name": "RidgeCV", "source": "ferrolearn"},
-  {"module": "linear_model", "name": "RidgeClassifier", "source": "ferrolearn"},
+  {"module": "linear_model", "name": "RidgeClassifier", "source": "core"},
   {"module": "linear_model", "name": "RidgeClassifierCV", "source": "ferrolearn"},
   {"module": "linear_model", "name": "SGDClassifier", "source": "ferrolearn"},
   {"module": "linear_model", "name": "SGDOneClassSVM", "source": "ferrolearn"},

@@ -246,4 +246,14 @@ theorem consensus_trials (q d : Int) (k : Nat) :
   rw [Int.pow_succ', Int.pow_succ']
   grind
 
+-- In a singular direction with value s, adding the implicit damping
+-- row d changes the curvature to s²+d². The gap to the optimum is a
+-- squared displacement, even with repeated or zero singular values.
+theorem damped_ridge_gap (s d y x w : Int)
+    (normal : (s*s+d*d)*w = s*y) :
+    ((s*x-y)^2 + (d*x)^2) - ((s*w-y)^2 + (d*w)^2) =
+      (s*s+d*d)*(x-w)^2 := by
+  have := congrArg (fun a => a*(x-w)) normal
+  grind
+
 end Coordinate

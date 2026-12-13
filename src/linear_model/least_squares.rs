@@ -45,7 +45,7 @@ pub(super) fn predict(x: Features<'_>, coef: &Matrix, intercept: &Vector) -> Res
 /// Dense input uses an SVD, CSR input uses matrix-free LSQR.
 pub struct LinearRegression;
 
-fn tolerance(x: Features<'_>) -> f64 {
+pub(super) fn tolerance(x: Features<'_>) -> f64 {
     match x {
         Features::Dense(x) => f64::EPSILON * x.nrows().max(x.ncols()) as f64,
         Features::Sparse(_) => 1e-10,
@@ -110,6 +110,15 @@ pub(super) struct RegressionData<'a> {
     pub weights: Option<&'a Vector>,
 }
 
+/// Normalize weights before centering. Penalties in the summed objective
+/// must be divided by `scale` as well.
+pub(super) struct Centering {
+    pub root: Vector,
+    pub mx: Vector,
+    pub my: Vector,
+    pub scale: f64,
+}
+
 impl<'a> RegressionData<'a> {
     pub fn new(
         x: Features<'a>,
@@ -130,11 +139,8 @@ impl<'a> RegressionData<'a> {
         Ok(Self { x, y, weights })
     }
 
-    pub fn solve(&self, rows: &[usize], intercept: bool, tol: f64) -> Result<MultiLinearModel> {
-        if !tol.is_finite() || tol <= 0. {
-            return Err("expected positive finite tolerance");
-        }
-        let (n, p, k) = (rows.len(), self.x.shape().1, self.y.ncols());
+    pub fn center(&self, rows: &[usize], intercept: bool) -> Result<Centering> {
+        let (p, k) = (self.x.shape().1, self.y.ncols());
         let mut root = Vector::from_iter(rows.iter().map(|&i| self.weights.map_or(1., |w| w[i])));
         let largest = root.iter().copied().fold(0., f64::max);
         if largest == 0. {
@@ -174,6 +180,42 @@ impl<'a> RegressionData<'a> {
             my += &self.y.row(first);
         }
         root.mapv_inplace(f64::sqrt);
+        if mx.iter().chain(&my).any(|v| !v.is_finite()) {
+            return Err("weighted centering overflow");
+        }
+        Ok(Centering {
+            root,
+            mx,
+            my,
+            scale: largest,
+        })
+    }
+
+    pub fn solve(&self, rows: &[usize], intercept: bool, tol: f64) -> Result<MultiLinearModel> {
+        self.ridge(rows, intercept, tol, 0.)
+    }
+
+    pub fn ridge(
+        &self,
+        rows: &[usize],
+        intercept: bool,
+        tol: f64,
+        alpha: f64,
+    ) -> Result<MultiLinearModel> {
+        if !tol.is_finite() || tol <= 0. || !alpha.is_finite() || alpha < 0. {
+            return Err("expected positive finite tolerance and nonnegative finite alpha");
+        }
+        let (n, p, k) = (rows.len(), self.x.shape().1, self.y.ncols());
+        let Centering {
+            root,
+            mx,
+            my,
+            scale,
+        } = self.center(rows, intercept)?;
+        let damp = alpha.sqrt() / scale.sqrt();
+        if !damp.is_finite() {
+            return Err("ridge penalty overflow; rescale weights");
+        }
         let centered = |i: usize, j: usize| {
             if root[i] == 0. {
                 0.
@@ -195,8 +237,16 @@ impl<'a> RegressionData<'a> {
                     return Err("weighted centering overflow");
                 }
                 let svd = a.svd(true, true);
-                let cutoff = tol * svd.singular_values.max();
-                let solution = svd.solve(&b, cutoff)?;
+                let solution = if damp == 0. {
+                    svd.solve(&b, tol * svd.singular_values.max())?
+                } else {
+                    let mut projected = svd.u.unwrap().tr_mul(&b);
+                    for (i, &s) in svd.singular_values.iter().enumerate() {
+                        let norm = s.hypot(damp);
+                        projected.row_mut(i).scale_mut((s / norm) / norm);
+                    }
+                    svd.v_t.unwrap().tr_mul(&projected)
+                };
                 Matrix::from_shape_fn((k, p), |(i, j)| solution[(j, i)])
             }
             Features::Sparse(x) => {
@@ -210,6 +260,13 @@ impl<'a> RegressionData<'a> {
                         let dot = x.row(row).map(|(j, a)| a * v[j]).sum::<f64>();
                         u[i] = scale * u[i] + root[i] * (dot - offset);
                     }
+                    // Append sqrt(alpha) I implicitly. This also keeps the
+                    // LSQR stopping test valid for the penalized system.
+                    if damp != 0. {
+                        for j in 0..p {
+                            u[n + j] = scale * u[n + j] + damp * v[j];
+                        }
+                    }
                 };
                 let transpose = |u: &Vector, v: &mut Vector, scale: f64| {
                     *v *= scale;
@@ -222,10 +279,17 @@ impl<'a> RegressionData<'a> {
                         }
                     }
                     v.scaled_add(-sum, &mx);
+                    if damp != 0. {
+                        for j in 0..p {
+                            v[j] += damp * u[n + j];
+                        }
+                    }
                 };
                 let mut coef = Matrix::zeros((k, p));
                 for (j, mut row) in coef.rows_mut().into_iter().enumerate() {
-                    let target = Vector::from_shape_fn(n, |i| centered(i, j));
+                    let len = if damp == 0. { n } else { n + p };
+                    let target =
+                        Vector::from_shape_fn(len, |i| if i < n { centered(i, j) } else { 0. });
                     row.assign(&lsqr(p, target, tol, apply, transpose)?);
                 }
                 coef
