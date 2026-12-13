@@ -42,6 +42,35 @@ theorem zero_below_threshold (a b t x : Int)
   · simpa using hi
   · simp [magnitude]
 
+-- One NMF coordinate with curvature a and partial correlation b net
+-- of the L1 penalty. Its projected derivative is zero iff the gradient
+-- is nonnegative and complementary to the current nonnegative weight.
+theorem nmf_minimum (a b w x : Int) (ha : 0 ≤ a) (hx : 0 ≤ x)
+    (gradient : 0 ≤ a*w-b) (active : (a*w-b)*w = 0) :
+    a*w^2 - 2*b*w ≤ a*x^2 - 2*b*x := by
+  have sq : 0 ≤ (x-w)*(x-w) := by
+    by_cases side : 0 ≤ x-w
+    · exact Int.mul_nonneg side side
+    · have neg : 0 ≤ w-x := by omega
+      have := Int.mul_nonneg neg neg
+      grind
+  have := Int.mul_nonneg ha sq
+  have := Int.mul_nonneg gradient hx
+  grind
+
+-- Per prediction in a CSR row, start with its full squared energy.
+-- Only stored entries need the correction (x-y)²-y², zero for x=0.
+theorem nmf_sparse_energy (stored : List (Int × Int)) (implicit : Int) :
+    implicit + (stored.map (fun (_,y) => y^2)).sum +
+      (stored.map (fun (x,y) => x^2 - 2*x*y)).sum =
+    implicit + (stored.map (fun (x,y) => (x-y)^2)).sum := by
+  induction stored with
+  | nil => simp
+  | cons head tail ih =>
+    rcases head with ⟨x,y⟩
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
 -- Graphical lasso: solve W[-i,-i] β = W[-i,i] in each column.
 -- With θ[-i,i] = −β θ[i,i], off-diagonal entries of Wθ vanish.
 -- Each pair contains an entry of a row and the matching entry of β.

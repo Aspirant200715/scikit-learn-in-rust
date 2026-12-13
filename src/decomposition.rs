@@ -5,12 +5,14 @@ use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 mod kernel;
 mod latent;
+mod nonnegative;
 mod projection;
 pub use kernel::{KernelPCA, KernelProjection};
 pub use latent::{
     FactorAnalysis, FactorModel, FactorRotation, FactorSolver, FastICA, IcaAlgorithm, IcaContrast,
     IcaSolver, IcaWhiten, IndependentSources,
 };
+pub use nonnegative::{NMF, NmfInit, NmfModel, NmfOptions, NmfSolver};
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 
