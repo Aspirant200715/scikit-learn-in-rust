@@ -33,8 +33,9 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [K-means](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kmeans),
 [k-NN](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn),
 [Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso),
-[decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree) and
-[random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest).
+[decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree),
+[random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest) and
+[gradient boosting](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting).
 
 ## 🚀 Quick start
 
@@ -112,6 +113,12 @@ gets a prediction using only trees that skipped it. Check `oob_counts_` for
 rows without votes. The [forest lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest)
 uses [32 trees trained in Rust](examples/forest_surface.rs) when the site is built.
 
+`GradientBoostingRegressor` fits successive residuals under squared loss.
+`GradientBoostingClassifier` supports binary and multiclass log loss. Both
+accept sample weights and row subsampling. Use `staged_predict` to evaluate
+each stage on validation rows after a single fit. [Compare every stage to
+scikit-learn](tests/test_boosting.py) or [explore the same grid as the forest](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting).
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -170,9 +177,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 64 | Random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, nearest neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 66 | Gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, nearest neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 139 | Boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 137 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -192,7 +199,7 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 - [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn,
   including [sparse text and held-out handwritten digits](tests/test_text.py).
 - [Lean 4](proofs/) checks identities behind shard merging, clustering, k-NN pruning,
-  voting, [mean and median baselines and tree split gains](proofs/Baselines.lean),
+  voting, [tree split gains, forest averaging and residual shrinkage](proofs/Baselines.lean),
   [naive Bayes likelihoods](proofs/NaiveBayes.lean) and
   [coordinate minimization](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.

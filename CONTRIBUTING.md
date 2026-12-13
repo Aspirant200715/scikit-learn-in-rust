@@ -42,7 +42,8 @@ uses Playwright and Chrome to check both layouts and execute the displayed
 examples in both languages. `docs/models.js` defines the example surfaces and
 `docs/viewer.js` renders them with Three.js. Staging copies the two browser
 modules and their MIT license from the pinned npm dependency and runs
-`examples/forest_surface.rs` to prepare per-tree predictions. After staging,
+`examples/forest_surface.rs` to export tree splits and leaf values for the forest
+and gradient boosting labs. After staging,
 `python tools/figures.py` uses Playwright, Chrome and Pillow to export the
 default PNGs to `target/figures` and update the WebGL-free previews in
 `docs/figures`. Stage again to preview them. `tools/terrain.py` generates

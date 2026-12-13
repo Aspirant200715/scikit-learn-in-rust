@@ -1,4 +1,18 @@
 const $ = id => document.getElementById(id);
+const gridRust = `let x = Matrix::from_shape_fn((64, 2), |(i,j)| {
+    let k = if j == 0 { i % 8 } else { i / 8 };
+    (k as f64 + 0.5) / 8.
+});
+let y = x.map_axis(Axis(1), |p| {
+    let (u,v) = (p[0],p[1]);
+    0.5 + 0.23*(6.*u).sin() + 0.19*(5.*v).sin()
+        + 0.06*(7.*(u-v)).cos()
+});`;
+const gridPython = `x = np.array([[(i % 8 + .5)/8, (i // 8 + .5)/8]
+              for i in range(64)])
+u, v = x.T
+y = (.5 + .23*np.sin(6*u) + .19*np.sin(5*v)
+     + .06*np.cos(7*(u-v)))`;
 const lessons = [
   {
     title: $("question").textContent, text: $("explanation").textContent,
@@ -247,17 +261,9 @@ for depth in (1, 2, 3):
   {
     title: "How does a forest smooth a prediction?",
     text: "Train on the same 8 × 8 grid used by the 3D forest. Each tree sees a different sample drawn with replacement. The forest averages their predictions. Fixing the seed lets you compare the first tree with the full ensemble.",
-    try: "Compare 1, 16 and 32 trees at (0.8, 0.3). The lab rounds individual tree predictions to four decimals. A smoother surface does not guarantee a lower error on unseen points.",
+    try: "Compare 1, 16 and 32 trees at (0.8, 0.3). A smoother surface does not guarantee a lower error on unseen points. How would you test that?",
     imports: "Axis, Matrix, ensemble::{MaxFeatures, RandomForestRegressor}",
-    rust: `let x = Matrix::from_shape_fn((64, 2), |(i,j)| {
-    let k = if j == 0 { i % 8 } else { i / 8 };
-    (k as f64 + 0.5) / 8.
-});
-let y = x.map_axis(Axis(1), |p| {
-    let (u,v) = (p[0],p[1]);
-    0.5 + 0.23*(6.*u).sin() + 0.19*(5.*v).sin()
-        + 0.06*(7.*(u-v)).cos()
-});
+    rust: `${gridRust}
 let fit = RandomForestRegressor::new()
     .with_n_estimators(16).with_max_depth(Some(5))
     .with_max_features(MaxFeatures::Count(1))
@@ -266,15 +272,37 @@ println!("{:.3}", fit.predict(&array![[0.8,0.3]])?[0]);`,
     python: `import numpy as np
 from sklearn_rust import RandomForestRegressor
 
-x = np.array([[(i % 8 + .5)/8, (i // 8 + .5)/8]
-              for i in range(64)])
-u, v = x.T
-y = (.5 + .23*np.sin(6*u) + .19*np.sin(5*v)
-     + .06*np.cos(7*(u-v)))
+${gridPython}
 fit = RandomForestRegressor(
     16, max_depth=5, max_features=1, random_state=19
 ).fit(x, y)
 print(fit.predict([[.8, .3]]).round(3))`
+  },
+  {
+    title: "Which errors does the next tree see?",
+    text: "A residual is the target minus the current prediction. Each depth-two tree learns the mean residual in each leaf. Add 18% of its prediction, recalculate the residuals and repeat. The stage iterator lets you inspect every step after a single fit.",
+    try: "Lower the learning rate to 0.05. How many stages does it take to reach the previous training error? Compare the error on held-out rows before choosing a stopping point.",
+    imports: "Axis, Matrix, ensemble::GradientBoostingRegressor",
+    rust: `${gridRust}
+let fit = GradientBoostingRegressor::new()
+    .with_n_estimators(32).with_max_depth(Some(2))
+    .with_learning_rate(0.18).with_random_state(19)
+    .fit(&x, &y)?;
+let stages = fit.staged_predict(array![[0.8,0.3]])?;
+for (p, mse) in stages.zip(&fit.train_score) {
+    println!("{:.3}  {mse:.4}", p[0]);
+}`,
+    python: `import numpy as np
+from sklearn_rust import GradientBoostingRegressor
+
+${gridPython}
+fit = GradientBoostingRegressor(
+    n_estimators=32, max_depth=2,
+    learning_rate=.18, random_state=19
+).fit(x, y)
+stages = fit.staged_predict([[.8, .3]])
+for p, mse in zip(stages, fit.train_score_):
+    print(f"{p[0]:.3f}  {mse:.4f}")`
   },
   {
     title: "Keep the offset or the variation?",

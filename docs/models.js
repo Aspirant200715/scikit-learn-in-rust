@@ -1,4 +1,4 @@
-import {trees} from "./forest-data.js";
+import {trees,corrections,mean,rate,mse} from "./forest-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -114,16 +114,37 @@ function tree(depth) {
   return {height,pins,pitch:.52,readout:`${2**depth} leaves · prediction at (0.8, 0.3): ${fmt(height(.8,.3))}`};
 }
 
-function forest(count) {
-  const values = new Float64Array(256);
-  for (const tree of trees.slice(0,count)) {
-    tree.forEach((v,i) => { values[i] += v/(count*10000); });
-  }
-  // Training coordinates are odd sixteenths. Exact thresholds go left.
-  const cell = v => Math.max(0, Math.min(15,Math.ceil(16*v)-1));
+function ensemble(stages,count,base,weight) {
+  // On this 8×8 grid every possible threshold is a multiple of 1/16.
+  // Cache the 256 regions once per slider change, including left-closed ties.
+  const values = Float64Array.from({length:256}, (_,i) => {
+    const point = [(i%16+.5)/16,(Math.floor(i/16)+.5)/16];
+    let y = base;
+    for (let j=0;j<count;j++) {
+      const tree = stages[j];
+      let id = 0;
+      while (Array.isArray(tree[id])) {
+        const [feature,threshold,right] = tree[id];
+        id = point[feature]<=threshold ? id+1 : right;
+      }
+      y += weight*tree[id];
+    }
+    return y;
+  });
+  const cell = v => Math.max(0, Math.min(15,Math.ceil(16*Math.fround(v))-1));
   const height = (x,z) => values[cell(x)+16*cell(z)];
   const pins = [[.18,.72],[.8,.3]].map(([x,z]) => [x,z,`FIT ${fmt(height(x,z))}`]);
-  return {height,pins,pitch:.51,readout:`Mean prediction at (0.8, 0.3): ${height(.8,.3).toFixed(3)}`};
+  return {height,pins,pitch:.51};
+}
+
+function forest(count) {
+  const field = ensemble(trees,count,0,1/count);
+  return {...field,readout:`Mean prediction at (0.8, 0.3): ${field.height(.8,.3).toFixed(3)}`};
+}
+
+function boosting(count) {
+  const field = ensemble(corrections,count,mean,rate);
+  return {...field,readout:`At (0.8, 0.3): ${field.height(.8,.3).toFixed(3)} · training MSE ${mse[count-1].toFixed(4)}`};
 }
 
 export const models = [
@@ -180,5 +201,11 @@ export const models = [
     title:"What changes when trees disagree?",
     text:"Rust trained 32 trees on bootstrap samples of the same 64 points. Each split considers one random feature. Start with a single tree and add more: the height is the mean prediction of the first N trees.",
     label:"Trees N", range:[1,trees.length,1,16]
+  },
+  {
+    id:"boosting", name:"Gradient boosting regression", build:boosting,
+    title:"What does the next tree fix?",
+    text:"Start with the mean on the forest’s 64 points. Each new tree predicts the remaining error. Add 18% of that correction to the surface and watch the training mean squared error (MSE) fall.",
+    label:"Boosting stage", range:[1,corrections.length,1,16]
   }
 ];
