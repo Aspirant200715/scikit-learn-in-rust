@@ -256,6 +256,16 @@ knots the residuals are linear, so each fold stores a quadratic error
 curve instead of every held-out prediction. `LassoLarsIC` chooses a knot
 by AIC or BIC. [Sign changes, interpolation and selection checks →](tests/lars.rs)
 
+### Fit a robust trend
+
+`HuberRegressor` fits slopes and a noise scale together. A residual beyond
+`epsilon * scale` has bounded influence on the gradient. At each trial
+Rust finds the scale by partitioning the residuals around successive
+medians, then updates the slopes with L-BFGS. The solver accepts dense
+or CSR input, sample weights and warm starts. Inspect `outliers` to see
+which rows reached the linear part of the loss.
+[Scale and gradient checks →](tests/huber.rs)
+
 ## 📉 Regression with uncertainty
 
 `BayesianRidge` learns the noise precision α and one coefficient precision
@@ -798,8 +808,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 141 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, least-angle regression, orthogonal matching pursuit, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 66 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 142 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, Huber, least-angle regression, orthogonal matching pursuit, cross-validated multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 65 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

@@ -3,6 +3,35 @@ use crate::{Axis, Matrix, Result, Vector, supervised};
 use rand::{SeedableRng, rngs::StdRng, seq::index};
 use rayon::prelude::*;
 
+mod huber;
+pub use huber::{HuberFit, HuberRegressor};
+
+fn validate(n: usize, y: &Vector, weights: Option<&Vector>) -> Result<f64> {
+    if n != y.len() || n == 0 || y.iter().any(|v| !v.is_finite()) {
+        return Err("expected one finite target per row");
+    }
+    if let Some(w) = weights {
+        let mass = w.sum();
+        if w.len() != n || w.iter().any(|v| *v < 0.) || !mass.is_finite() || mass <= 0. {
+            return Err("expected nonnegative weights with positive finite sum");
+        }
+        Ok(mass)
+    } else {
+        Ok(n as f64)
+    }
+}
+
+fn median(values: &mut [f64]) -> f64 {
+    let middle = values.len() / 2;
+    let even = values.len().is_multiple_of(2);
+    let (lower, pivot, _) = values.select_nth_unstable_by(middle, f64::total_cmp);
+    if even {
+        pivot.midpoint(lower.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+    } else {
+        *pivot
+    }
+}
+
 /// Spatial median of least-squares estimates on p+1 rows.
 pub struct TheilSenRegressor {
     pub max_subpopulation: usize,

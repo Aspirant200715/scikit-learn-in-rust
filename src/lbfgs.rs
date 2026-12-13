@@ -63,7 +63,7 @@ pub(super) fn minimize(
     params: Vec<f64>,
     max_iter: usize,
     tol: f64,
-    evaluate: impl Fn(&[f64], &mut [f64]) -> f64,
+    evaluate: impl FnMut(&[f64], &mut [f64]) -> f64,
 ) -> Result<Solution> {
     minimize_l1(params, max_iter, tol, 0, 0., evaluate)
 }
@@ -77,10 +77,10 @@ pub(super) fn minimize_l1(
     tol: f64,
     width: usize,
     l1: f64,
-    evaluate: impl Fn(&[f64], &mut [f64]) -> f64,
+    mut evaluate: impl FnMut(&[f64], &mut [f64]) -> f64,
 ) -> Result<Solution> {
     let width = if l1 == 0. { 0 } else { width };
-    let objective = |w: &[f64], g: &mut [f64]| {
+    let mut objective = |w: &[f64], g: &mut [f64]| {
         evaluate(w, g) + l1 * w[..width].iter().map(|v| v.abs()).sum::<f64>()
     };
     let mut gradient = vec![0.; params.len()];

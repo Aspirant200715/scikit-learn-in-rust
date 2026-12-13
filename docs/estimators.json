@@ -101,7 +101,7 @@
   {"module": "linear_model", "name": "ElasticNet", "source": "core", "python": true},
   {"module": "linear_model", "name": "ElasticNetCV", "source": "core", "python": true},
   {"module": "linear_model", "name": "GammaRegressor", "source": "core", "python": true},
-  {"module": "linear_model", "name": "HuberRegressor", "source": "ferrolearn"},
+  {"module": "linear_model", "name": "HuberRegressor", "source": "core"},
   {"module": "linear_model", "name": "Lars", "source": "core", "python": true},
   {"module": "linear_model", "name": "LarsCV", "source": "core", "python": true},
   {"module": "linear_model", "name": "Lasso", "source": "core", "python": true},

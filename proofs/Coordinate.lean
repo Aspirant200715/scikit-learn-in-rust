@@ -198,4 +198,25 @@ theorem qr_rotation (c s scale x y u v : Int) (unit : c^2+s^2 = scale^2) :
 theorem validation_interpolation (a b t d : Int) :
     ((d-t)*a+t*b)^2 = d*((d-t)*a^2+t*b^2)-t*(d-t)*(a-b)^2 := by grind
 
+-- The Huber contribution 2*z*r - s*z² maximizes over |z| ≤ epsilon.
+-- The clip condition says the remaining residual r-s*z points outward,
+-- so replacing z by any feasible u cannot increase the value.
+theorem huber_clipped (s r z u : Int) (scale : 0 ≤ s)
+    (clip : (r-s*z)*(u-z) ≤ 0) :
+    2*u*r-s*u^2 ≤ 2*z*r-s*z^2 := by
+  have sq : 0 ≤ (u-z)*(u-z) := by
+    by_cases h : 0 ≤ u-z
+    · exact Int.mul_nonneg h h
+    · have neg : 0 ≤ z-u := by omega
+      have := Int.mul_nonneg neg neg
+      grind
+  have := Int.mul_nonneg scale sq
+  grind
+
+-- With a fixed clipping set the scale-dependent terms are a*s + b/s,
+-- where a = total mass - epsilon² * clipped mass, b = inlier SSE.
+-- At b = a*s² the excess at t, multiplied by t, is an exact square.
+theorem huber_scale_excess (a b s t : Int) (stationary : b = a*s^2) :
+    a*t^2 + b - 2*a*s*t = a*(t-s)^2 := by grind
+
 end Coordinate
