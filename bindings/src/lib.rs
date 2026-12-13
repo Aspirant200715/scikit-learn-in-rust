@@ -11,6 +11,7 @@ use sklearn_rust::{
 
 mod baselines;
 mod boosting;
+mod covariance;
 mod decomposition;
 mod features;
 mod forest;
@@ -257,6 +258,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(metrics::classification_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::regression_score, m)?)?;
     m.add_class::<Scale>()?;
+    m.add_class::<covariance::Moments>()?;
+    m.add_class::<covariance::Covariance>()?;
     m.add_class::<decomposition::Axes>()?;
     m.add_class::<features::Input>()?;
     m.add_class::<features::Vocabulary>()?;
