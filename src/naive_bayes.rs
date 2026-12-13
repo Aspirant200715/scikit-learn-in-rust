@@ -1,10 +1,13 @@
-//! Incremental Gaussian likelihoods in log space. New classes can arrive in later batches.
+//! Incremental Gaussian and discrete likelihoods in log space.
 use crate::{Axis, Labels, Matrix, Result, argmax, check, classes, preprocessing::StandardScaler};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
+mod discrete;
+pub use discrete::{BernoulliNB, ComplementNB, DiscreteModel, MultinomialNB};
+
 #[cfg(feature = "full")]
-pub use ferrolearn_bayes::{BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB};
+pub use ferrolearn_bayes::{self as backend, CategoricalNB};
 
 #[derive(Clone)]
 pub struct GaussianNB {
