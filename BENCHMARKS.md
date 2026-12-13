@@ -100,3 +100,23 @@ trace preservation and checks a variance against its generating distribution.
 One local run used **2,326,528 bytes (2.22 MiB) peak RSS** including the
 generator. A dense copy of all observations would occupy 122.07 MiB. State
 grows quadratically with feature count, independently of the row count.
+
+## A million nonlinear training rows
+
+```sh
+cargo build --locked --release --example kernel_stream
+/usr/bin/time -l target/release/examples/kernel_stream  # macOS; use -v on Linux
+```
+
+The [random Fourier example](examples/kernel_stream.rs) trains two ridge
+models on 250 batches of 4,000 uniform points in [−1, 1]². The noiseless
+target is `sin(3x) cos(2z)`. One model uses the original coordinates; the
+other reuses 64 seeded random features with `gamma=1`. On 10,000 fresh
+points their R² scores were **0.349156** and **0.999670**, respectively.
+The entire process, including generation and evaluation, used **23,248,896
+bytes (22.17 MiB) peak RSS** in one local run. Storing all 64-feature rows
+at once would require 488.28 MiB for the transformed values alone.
+
+The map approximates an RBF kernel. Accuracy depends on the target, feature
+count, seed and bandwidth. Exact kernel ridge would need a square training
+matrix, so this example compares two streaming models instead.
