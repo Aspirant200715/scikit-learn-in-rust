@@ -170,6 +170,27 @@ x = words.fit_transform(docs)
 fit = MultinomialNB().fit(x, [0, 0, 1, 1])
 test = words.transform(["rose bloom", "goal kick"])
 print(fit.predict(test))  # [0 1]`
+  },
+  {
+    title: "Keep the offset or the variation?",
+    text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
+    try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",
+    imports: "decomposition::{PCA, TruncatedSVD}",
+    rust: `let x = array![[10., -2.], [10., 0.], [10., 2.]];
+let test = array![[10., 3.]];
+let pca = PCA::new(1).fit_matrix(&x)?;
+let svd = TruncatedSVD::new(1).fit_matrix(&x)?;
+for fit in [pca, svd] {
+    let z = fit.transform(&test)?;
+    println!("{:?}", fit.inverse_transform(&z)?);
+}`,
+    python: `from sklearn_rust import PCA, TruncatedSVD
+
+x = [[10, -2], [10, 0], [10, 2]]
+test = [[10, 3]]
+for model in [PCA(1), TruncatedSVD(1)]:
+    z = model.fit(x).transform(test)
+    print(model.inverse_transform(z))`
   }
 ];
 
@@ -182,7 +203,7 @@ function showLesson() {
   $("question").textContent = lesson.title;
   $("explanation").textContent = lesson.text;
   $("challenge").textContent = lesson.try;
-  $("next").textContent = current === lessons.length - 1 ? "Open ridge lab ↓" : "Next lesson →";
+  $("next").textContent = current === lessons.length - 1 ? "Open projection lab ↓" : "Next lesson →";
   steps.forEach((button,i) => button.setAttribute("aria-pressed", i === current));
   for (const lang of ["rust","python"]) $(lang).setAttribute("aria-pressed", lang === language);
   const code = $("sample");
@@ -201,7 +222,7 @@ steps.forEach((button,i) => button.onclick = () => {
 });
 for (const lang of ["rust","python"]) $(lang).onclick = () => { language = lang; showLesson(); };
 $("next").onclick = () => {
-  if (current === lessons.length - 1) { location.hash = "lab"; return; }
+  if (current === lessons.length - 1) { location.hash = "projection"; return; }
   current++;
   showLesson();
   $("lesson").scrollIntoView({block:"start"});
@@ -244,6 +265,32 @@ function draw() {
 }
 $("alpha").oninput = draw;
 draw();
+
+function project(center) {
+  const a = Number($("offset").value);
+  const horizontal = !center && 3*a*a > 8;
+  const x = center || horizontal ? a : 0;
+  const y = horizontal ? 0 : 3;
+  const px = 50 + 29*x, py = 133 - 29*y;
+  $("shift").value = a;
+  $("pca").setAttribute("aria-pressed", center);
+  $("svd").setAttribute("aria-pressed", !center);
+  const line = horizontal ? [20,133,395,133] : [px,14,px,222];
+  ["x1","y1","x2","y2"].forEach((attr,i) => $("axis").setAttribute(attr,line[i]));
+  $("trainLine").setAttribute("transform", `translate(${50 + 29*a} 0)`);
+  $("residual").setAttribute("x1", 50 + 29*a);
+  $("residual").setAttribute("x2", px);
+  $("residual").setAttribute("y2", py);
+  $("reconstruction").setAttribute("transform", `translate(${px} ${py})`);
+  $("projectionResult").value = `(${a}, 3) → (${x}, ${y}) · error ${Math.hypot(a-x,3-y).toFixed(2)}`;
+  $("projectionHint").textContent = center ?
+    "PCA subtracts the training mean. All variation is vertical, regardless of the shift." :
+    `Truncated SVD keeps the ${horizontal ? "horizontal" : "vertical"} axis. Squared column lengths: ${(3*a*a).toFixed(2)} versus 8. Its axis must pass through the origin.`;
+}
+$("pca").onclick = () => project(true);
+$("svd").onclick = () => project(false);
+$("offset").oninput = () => project($("pca").getAttribute("aria-pressed") === "true");
+project(true);
 
 const names = {core:"Rust core", composed:"Composed", ferrolearn:"FerroLearn"};
 let inventory = [], page = 0;

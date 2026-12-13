@@ -91,7 +91,11 @@ input[type=range]{accent-color:var(--orange);width:100%;margin:16px 0 0}
 .legend{gap:25px;font-size:11px;letter-spacing:1px;color:var(--muted)}
 .legend span:before{content:"";display:inline-block;background:var(--mint);width:8px;height:8px;border-radius:50%;margin-right:9px}
 .legend span+span:before{background:var(--orange);height:3px;border-radius:0;width:18px;vertical-align:middle}
-#equation{font-size:15px;display:block}
+#equation,#projectionResult{font-size:15px;display:block}
+.methods{display:inline-flex;gap:5px;padding:4px;border:1px solid var(--line);border-radius:9px;background:#0c1013}
+.methods button{padding:7px 14px;border-radius:6px;font:14px var(--mono)}
+.methods [aria-pressed=true]{background:#ff875a20;color:var(--orange)}
+#projection .hint{margin:8px 0 13px}
 .plot details{border-top:1px solid var(--line);margin-top:22px;padding-top:15px}
 .plot details p{margin-bottom:0}
 .filters{gap:14px;margin:32px 0 22px}

@@ -33,6 +33,13 @@ def examples(url):
         snippets = []
         for width in [1280, 390]:
             page.set_viewport_size({"width": width, "height": 850})
+            page.locator("#offset").fill("10")
+            page.locator("#svd").click()
+            assert "(10, 0) · error 3.00" in page.locator("#projectionResult").text_content()
+            page.locator("#offset").fill("1")
+            assert "(0, 3) · error 1.00" in page.locator("#projectionResult").text_content()
+            page.locator("#pca").click()
+            assert "(1, 3) · error 0.00" in page.locator("#projectionResult").text_content()
             for button in page.locator(".lessons button").all():
                 button.click()
                 assert button.get_attribute("aria-pressed") == "true"

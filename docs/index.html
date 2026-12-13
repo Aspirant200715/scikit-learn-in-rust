@@ -31,7 +31,7 @@
   <nav class="wrap" aria-label="Main">
     <a class="brand" href="#home"><img src="mark.svg" alt="" width="33" height="33">Scikit-learn in Rust</a>
     <div class="links">
-      <a href="#playbook">Playbook</a><a href="#lab">Ridge lab</a><a href="#catalog">Estimators</a><a href="#speed">Benchmarks</a>
+      <a href="#playbook">Playbook</a><a href="#lab">Labs</a><a href="#catalog">Estimators</a><a href="#speed">Benchmarks</a>
     </div>
     <a class="repo" href="https://github.com/dmoliveira/scikit-learn-in-rust">GitHub <span aria-hidden="true">↗</span></a>
   </nav>
@@ -84,6 +84,7 @@
         <button aria-pressed="false"><small>08</small>Fill gaps &amp; select</button>
         <button aria-pressed="false"><small>09</small>Beat a baseline</button>
         <button aria-pressed="false"><small>10</small>Classify short texts</button>
+        <button aria-pressed="false"><small>11</small>Choose a projection</button>
       </div>
       <article id="lesson">
         <h3 id="question">Why split before scaling?</h3>
@@ -104,12 +105,13 @@
   </section>
   <section class="wrap lab" id="lab">
     <div>
-      <div class="eyebrow">02 / Interactive lab</div>
+      <div class="eyebrow">02 / Regression lab</div>
       <h2>What does ridge shrink?</h2>
       <p>Six observations, one input and a fitted line. Increase the penalty α to pull the slope toward zero. The intercept stays unpenalized, so the line still passes through the sample mean.</p>
       <label for="alpha">Penalty α <output id="penalty" for="alpha">5</output></label>
       <input id="alpha" type="range" min="0" max="80" step="0.5" value="5">
       <p class="hint">Try 0 for ordinary least squares. In a real experiment, choose α on validation data and reserve a final test split.</p>
+      <a class="textlink" href="#projection">Explore centering next ↓</a>
     </div>
     <div class="plot">
       <div class="legend"><span>Training rows</span><span>Ridge fit</span></div>
@@ -125,8 +127,41 @@
       </details>
     </div>
   </section>
+  <section class="wrap lab" id="projection">
+    <div>
+      <div class="eyebrow">03 / Projection lab</div>
+      <h2>What does centering change?</h2>
+      <p>Three training points sit on a vertical line. Keep just one axis and reconstruct a new point at height 3. Move the training line away from zero and switch methods.</p>
+      <div class="methods" role="group" aria-label="Projection method">
+        <button id="pca" aria-pressed="true">PCA</button>
+        <button id="svd" aria-pressed="false">Truncated SVD</button>
+      </div>
+      <label for="offset">Horizontal shift <output id="shift" for="offset">10</output></label>
+      <input id="offset" type="range" min="0" max="10" step="0.25" value="10">
+      <p id="projectionHint" class="hint">PCA subtracts the training mean. All variation is vertical, regardless of the shift.</p>
+    </div>
+    <div class="plot">
+      <div class="legend"><span>Training rows</span><span>Retained axis</span></div>
+      <svg viewBox="0 0 420 246" role="img" aria-label="Three training points and a test point projected onto one retained axis">
+        <path d="M50 14V222M20 133H395M50 75H395M50 191H395" fill="none" stroke="#39484e"/>
+        <g fill="#acb8ba" font-size="11"><text x="27" y="79">2</text><text x="19" y="195">−2</text><text x="46" y="239">0</text><text x="191" y="239">5</text><text x="333" y="239">10</text></g>
+        <line id="axis" x1="340" y1="14" x2="340" y2="222" stroke="#ff875a" stroke-width="3"/>
+        <g id="trainLine" transform="translate(340 0)" fill="#91e8d0" stroke="#101417" stroke-width="2">
+          <circle cy="75" r="6"/><circle cy="133" r="6"/><circle cy="191" r="6"/>
+          <circle cy="46" r="10" stroke="#f5f1e9" fill="none"/>
+        </g>
+        <line id="residual" stroke="#f5f1e9" stroke-width="1.5" stroke-dasharray="4 4" x1="340" y1="46" x2="340" y2="46"/>
+        <path id="reconstruction" transform="translate(340 46)" d="M-5 -5L5 5M-5 5L5 -5" stroke="#ff875a" stroke-width="3"/>
+      </svg>
+      <p class="hint">○ Held-out point &nbsp; × Reconstruction</p>
+      <output id="projectionResult" for="offset" aria-live="polite"></output>
+      <details><summary>Show the calculation</summary>
+        <p>For (a, −2), (a, 0), (a, 2), the columns are orthogonal. Their squared lengths are 3a² and 8. Uncentered SVD picks the larger. PCA subtracts (a, 0) first, so the horizontal column becomes zero. Only the training rows determine the axis.</p>
+      </details>
+    </div>
+  </section>
   <section class="wrap" id="catalog">
-    <div class="eyebrow" id="python-api">03 / Reference</div>
+    <div class="eyebrow" id="python-api">04 / Reference</div>
     <h2>Find an estimator.</h2>
     <p>Search the scikit-learn 1.10 inventory by model or module. Each link opens its Rust API. All paths compile; parameters, defaults and numerical behavior can differ.</p>
     <div class="filters">
@@ -146,7 +181,7 @@
   </section>
   <section class="wrap speed" id="speed">
     <div>
-      <div class="eyebrow">04 / Measurements</div>
+      <div class="eyebrow">05 / Measurements</div>
       <h2>Measure your workload.</h2>
       <p>Median milliseconds across seven runs, including NumPy input copies. On an Apple M5 Pro with default thread settings, these three examples favored Rust. Results depend on hardware, dimensions and data.</p>
       <a class="textlink" href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Reproduce the measurements ↗</a>

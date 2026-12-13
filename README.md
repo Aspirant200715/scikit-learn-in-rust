@@ -16,6 +16,7 @@ on an Apple M5 Pro. [Measurements and limitations →](BENCHMARKS.md)
 
 **[📘 Open the playbook](https://dmoliveira.github.io/scikit-learn-in-rust/)** ·
 [Interactive ridge lab](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) ·
+[PCA vs. SVD lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection) ·
 [Estimator finder](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog) ·
 [Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/)
 
@@ -87,6 +88,19 @@ sparse inputs directly. Discrete Bayes models use positive scalar smoothing.
 The [Rust example](examples/sparse_text.rs) trained on 100,000 documents
 with 50,003 terms at [26.47 MiB peak RSS](BENCHMARKS.md#a-wide-text-vocabulary).
 
+## 🧩 Choosing a projection
+
+| Estimator | Training method | When to use it |
+|---|---|---|
+| `PCA` | Full centered SVD; optional whitening and variance-fraction selection | Dense data that fits in memory |
+| `IncrementalPCA` | Update a truncated basis with `partial_fit` | Dense batches; batch boundaries can affect the result |
+| `TruncatedSVD` | Full uncentered SVD on dense data, seeded randomized SVD on CSR | Sparse text where centering would fill in zeros |
+
+All three support `transform` and `inverse_transform`. Python `IncrementalPCA.fit`
+also accepts sparse input and densifies one batch at a time. The
+[projection lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection)
+shows how centering changes the axis that gets retained.
+
 ## 📏 Evaluate a model
 
 Fit `SimpleImputer` and `VarianceThreshold` on training rows, then reuse both
@@ -109,9 +123,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 49 | Ridge, KMeans, nearest neighbors, scalers, naive Bayes, sparse coding, TF-IDF |
+| Rust core in this repository | 52 | PCA, ridge, KMeans, nearest neighbors, scalers, naive Bayes, sparse coding, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 154 | Forests, boosting, SVMs, PCA, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 151 | Forests, boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
