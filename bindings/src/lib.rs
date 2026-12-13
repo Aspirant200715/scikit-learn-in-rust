@@ -1,0 +1,196 @@
+//! Copy potentially strided Python inputs once before detaching from the interpreter.
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use pyo3::{exceptions::PyValueError, prelude::*};
+use sklearn_rust::{
+    cluster::{Clusters, KMeans},
+    linear_model::{LinearModel, LinearRegression, RidgeStats},
+    naive_bayes::GaussianNB,
+    neighbors::KernelDensity,
+    preprocessing::StandardScaler,
+};
+
+type X<'a> = PyReadonlyArray2<'a, f64>;
+type Y<'a> = PyReadonlyArray1<'a, f64>;
+type Classes<'a> = PyReadonlyArray1<'a, usize>;
+
+fn invalid(reason: &'static str) -> PyErr {
+    PyValueError::new_err(reason)
+}
+
+#[pyclass]
+struct Scale(StandardScaler);
+#[pymethods]
+impl Scale {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        py.detach(|| StandardScaler::fit(&x))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn update(&mut self, py: Python<'_>, x: X<'_>) -> PyResult<()> {
+        let x = x.as_array().to_owned();
+        py.detach(|| self.0.partial_fit(&x)).map_err(invalid)
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let mut x = x.as_array().to_owned();
+        py.detach(|| self.0.transform_inplace(&mut x))
+            .map_err(invalid)?;
+        Ok(x.into_pyarray(py))
+    }
+    fn mean(&self) -> Vec<f64> {
+        self.0.mean().to_vec()
+    }
+    fn scale(&self) -> Vec<f64> {
+        self.0.scale().to_vec()
+    }
+    fn variance(&self) -> Vec<f64> {
+        self.0.variance().to_vec()
+    }
+}
+
+#[pyclass]
+struct NormalEquations(RidgeStats);
+#[pymethods]
+impl NormalEquations {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>, y: Y<'_>) -> PyResult<Self> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        py.detach(|| RidgeStats::from_batch(&x, &y))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn update(&mut self, py: Python<'_>, x: X<'_>, y: Y<'_>) -> PyResult<()> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        py.detach(|| self.0.partial_fit(&x, &y)).map_err(invalid)
+    }
+    fn solve(&self, py: Python<'_>, alpha: f64) -> PyResult<Linear> {
+        py.detach(|| self.0.solve(alpha))
+            .map(Linear)
+            .map_err(invalid)
+    }
+}
+#[pyclass]
+struct Linear(LinearModel);
+#[pymethods]
+impl Linear {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>, y: Y<'_>) -> PyResult<Self> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        py.detach(|| LinearRegression.fit(&x, &y))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.predict(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+    fn parameters(&self) -> (Vec<f64>, f64) {
+        (self.0.coef.to_vec(), self.0.intercept)
+    }
+}
+
+#[pyclass]
+struct Bayes(GaussianNB);
+#[pymethods]
+impl Bayes {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<Self> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        py.detach(|| GaussianNB::fit(&x, &y))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn update(&mut self, py: Python<'_>, x: X<'_>, y: Classes<'_>) -> PyResult<()> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        py.detach(|| self.0.partial_fit(&x, &y)).map_err(invalid)
+    }
+    fn classes(&self) -> Vec<usize> {
+        self.0.classes()
+    }
+    fn probabilities<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.predict_proba(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
+#[pyclass]
+struct Centroids(Clusters);
+#[pymethods]
+impl Centroids {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: X<'_>,
+        n_clusters: usize,
+        max_iter: usize,
+        seed: u64,
+    ) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        py.detach(|| {
+            KMeans {
+                n_clusters,
+                max_iter,
+                seed,
+            }
+            .fit(&x)
+        })
+        .map(Self)
+        .map_err(invalid)
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.predict(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+    fn centers<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        self.0.centers.clone().into_pyarray(py)
+    }
+    fn labels<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<usize>> {
+        self.0.labels.clone().into_pyarray(py)
+    }
+    fn inertia(&self) -> f64 {
+        self.0.inertia
+    }
+    fn iterations(&self) -> usize {
+        self.0.iterations
+    }
+}
+
+#[pyclass]
+struct Density(KernelDensity);
+#[pymethods]
+impl Density {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>, bandwidth: f64) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        py.detach(move || KernelDensity::fit_owned(x, bandwidth))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn score_samples<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.score_samples(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
+#[pymodule]
+fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Scale>()?;
+    m.add_class::<NormalEquations>()?;
+    m.add_class::<Linear>()?;
+    m.add_class::<Bayes>()?;
+    m.add_class::<Centroids>()?;
+    m.add_class::<Density>()
+}

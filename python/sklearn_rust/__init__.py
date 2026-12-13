@@ -1,0 +1,204 @@
+"""Dense NumPy interface to the Rust core. No scikit-learn runtime dependency."""
+
+import numpy as np
+
+from . import _native
+
+__all__ = ["GaussianNB", "KMeans", "KernelDensity", "LinearRegression", "Ridge", "StandardScaler"]
+
+
+def _array(x):
+    return np.asarray(x, dtype=np.float64)
+
+
+class _Estimator:
+    _params = ()
+
+    def get_params(self, deep=True):
+        return {key: getattr(self, key) for key in self._params}
+
+    def set_params(self, **params):
+        for key, value in params.items():
+            if key not in self._params:
+                raise ValueError(f"Unknown parameter: {key}")
+            setattr(self, key, value)
+        return self
+
+    def _fitted(self):
+        if not hasattr(self, "_model"):
+            raise ValueError("Call fit first")
+        return self._model
+
+    def _store(self, model, x):
+        self._model = model
+        self.n_features_in_ = x.shape[1]
+        return self
+
+
+class StandardScaler(_Estimator):
+    """Population standard deviation, with mergeable training statistics."""
+
+    def _stats(self):
+        self.mean_ = np.asarray(self._model.mean())
+        self.scale_ = np.asarray(self._model.scale())
+        self.var_ = np.asarray(self._model.variance())
+        return self
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        return self._store(_native.Scale(x), x)._stats()
+
+    def partial_fit(self, X, y=None):
+        if not hasattr(self, "_model"):
+            return self.fit(X)
+        self._model.update(_array(X))
+        return self._stats()
+
+    def transform(self, X):
+        return self._fitted().transform(_array(X))
+
+    def fit_transform(self, X, y=None):
+        return self.fit(X).transform(X)
+
+    def inverse_transform(self, X):
+        self._fitted()
+        return _array(X) * self.scale_ + self.mean_
+
+
+class LinearRegression(_Estimator):
+    """Single-output least squares with intercept."""
+
+    def _linear(self, model, x):
+        weights, self.intercept_ = model.parameters()
+        self.coef_ = np.asarray(weights)
+        return self._store(model, x)
+
+    def fit(self, X, y):
+        x = _array(X)
+        return self._linear(_native.Linear(x, _array(y)), x)
+
+    def predict(self, X):
+        return self._fitted().predict(_array(X))
+
+    def score(self, X, y):
+        actual, predicted = _array(y), self.predict(X)
+        if actual.shape != predicted.shape:
+            raise ValueError("Expected one target per row")
+        sse = np.sum((actual - predicted) ** 2)
+        total = np.sum((actual - actual.mean()) ** 2)
+        return 1 - sse / total if total else float(sse == 0)
+
+
+class Ridge(LinearRegression):
+    """Positive-alpha streaming ridge. Batch alpha=0 uses least squares."""
+    _params = ("alpha",)
+
+    def __init__(self, alpha=1.0):
+        self.alpha = alpha
+
+    def fit(self, X, y):
+        if self.alpha == 0:
+            super().fit(X, y)
+            self._stats = None
+            return self
+        x = _array(X)
+        stats = _native.NormalEquations(x, _array(y))
+        self._linear(stats.solve(self.alpha), x)
+        self._stats = stats
+        return self
+
+    def partial_fit(self, X, y):
+        if not np.isfinite(self.alpha) or self.alpha <= 0:
+            raise ValueError("Streaming ridge requires positive finite alpha")
+        if not hasattr(self, "_model"):
+            return self.fit(X, y)
+        if self._stats is None:
+            raise ValueError("Refit with positive alpha before partial_fit")
+        x = _array(X)
+        self._stats.update(x, _array(y))
+        return self._linear(self._stats.solve(self.alpha), x)
+
+
+class GaussianNB(_Estimator):
+    """Gaussian naive Bayes. Supply all classes on the first partial_fit."""
+
+    def fit(self, X, y):
+        return self._start(X, y, np.unique(y))
+
+    @staticmethod
+    def _encode(y, classes):
+        y = np.asarray(y)
+        if y.ndim != 1 or not np.isin(y, classes).all():
+            raise ValueError("Expected a vector of known labels")
+        return np.searchsorted(classes, y).astype(np.uintp)
+
+    def _start(self, X, y, classes):
+        x = _array(X)
+        model = _native.Bayes(x, self._encode(y, classes))
+        self.classes_ = classes
+        return self._store(model, x)
+
+    def partial_fit(self, X, y, classes=None):
+        if not hasattr(self, "_model"):
+            if classes is None:
+                raise ValueError("Supply classes for the first batch")
+            return self._start(X, y, np.unique(classes))
+        if classes is not None and not np.array_equal(np.unique(classes), self.classes_):
+            raise ValueError("Classes cannot change during partial_fit")
+        self._model.update(_array(X), self._encode(y, self.classes_))
+        return self
+
+    def predict_proba(self, X):
+        probs = self._fitted().probabilities(_array(X))
+        if probs.shape[1] == self.classes_.size:
+            return probs
+        out = np.zeros((len(probs), self.classes_.size))
+        out[:, self._model.classes()] = probs
+        return out
+
+    def predict(self, X):
+        indices = self.predict_proba(X).argmax(axis=1)
+        return self.classes_[indices]
+
+    def score(self, X, y):
+        return np.mean(self.predict(X) == y)
+
+
+class KMeans(_Estimator):
+    """A single seeded k-means++ initialization with Euclidean distances."""
+    _params = ("n_clusters", "max_iter", "random_state")
+
+    def __init__(self, n_clusters=8, max_iter=300, random_state=0):
+        self.n_clusters = n_clusters
+        self.max_iter = max_iter
+        self.random_state = random_state
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        model = _native.Centroids(x, self.n_clusters, self.max_iter, self.random_state)
+        self.labels_ = model.labels()
+        self.cluster_centers_ = model.centers()
+        self.inertia_ = model.inertia()
+        self.n_iter_ = model.iterations()
+        return self._store(model, x)
+
+    def predict(self, X):
+        return self._fitted().predict(_array(X))
+
+    def fit_predict(self, X, y=None):
+        return self.fit(X).labels_
+
+
+class KernelDensity(_Estimator):
+    """Gaussian kernel density with a scalar bandwidth."""
+    _params = ("bandwidth",)
+
+    def __init__(self, bandwidth=1.0):
+        self.bandwidth = bandwidth
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        return self._store(_native.Density(x, self.bandwidth), x)
+
+    def score_samples(self, X):
+        return self._fitted().score_samples(_array(X))

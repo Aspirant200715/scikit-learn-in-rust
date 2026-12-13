@@ -1,0 +1,14 @@
+[package]
+name = "sklearn-rust-python"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+sklearn_rust = { package = "scikit-learn-in-rust", path = ".." }
+numpy = "0.28"
+pyo3 = "0.28"

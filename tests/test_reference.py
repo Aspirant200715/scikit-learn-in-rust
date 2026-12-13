@@ -1,0 +1,93 @@
+"""Numerical checks against the independent Python implementations."""
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+from sklearn import cluster, linear_model, naive_bayes, neighbors, preprocessing
+from sklearn.metrics import adjusted_rand_score
+from sklearn.base import clone
+
+import sklearn_rust as rust
+
+
+@pytest.fixture
+def data():
+    rng = np.random.default_rng(14)
+    x = rng.normal(size=(4103, 9))
+    x[:, 3] = 1.0
+    x[:, -1] = x[:, 1] + x[:, 2]
+    y = x @ rng.normal(size=x.shape[1]) + rng.normal(size=len(x))
+    return x, y, rng.normal(size=(150, 9))
+
+
+def test_strided_scaling_and_independent_batches(data):
+    x, _, query = data
+    x = x[::-1, ::2]
+    reference = preprocessing.StandardScaler().fit(x)
+    scaler = rust.StandardScaler()
+    for chunk in np.array_split(x, 17):
+        scaler.partial_fit(chunk)
+    assert_allclose(scaler.var_, reference.var_, atol=1e-12)
+    z = scaler.transform(query[:, ::2])
+    assert_allclose(z, reference.transform(query[:, ::2]), atol=1e-12)
+    assert_allclose(scaler.inverse_transform(z), query[:, ::2], atol=1e-12)
+
+
+@pytest.mark.parametrize("alpha", [0.05, 10, 1000])
+def test_streaming_ridge(data, alpha):
+    x, y, query = data
+    reference = linear_model.Ridge(alpha=alpha).fit(x, y)
+    model = rust.Ridge(alpha)
+    for batch in np.array_split(np.arange(len(x)), 11):
+        model.partial_fit(x[batch], y[batch])
+    assert_allclose(model.predict(query), reference.predict(query), atol=1e-9)
+    assert_allclose(model.coef_, reference.coef_, atol=1e-9)
+    assert clone(model).alpha == alpha
+
+
+def test_minimum_norm_solution(data):
+    x, y, query = data
+    reference = linear_model.LinearRegression().fit(x, y)
+    model = rust.LinearRegression().fit(x, y)
+    assert_allclose(model.coef_, reference.coef_, atol=1e-9)
+    assert_allclose(model.predict(query), reference.predict(query), atol=1e-9)
+
+
+def test_class_posteriors_with_late_class(data):
+    x, _, query = data
+    x, query = x[:, :3], query[:, :3]
+    labels = np.where(x[:, 0] > 0, "green", "blue")
+    model = rust.GaussianNB()
+    for cls in np.unique(labels):
+        keep = labels == cls
+        model.partial_fit(x[keep], labels[keep], classes=["blue", "green"])
+    reference = naive_bayes.GaussianNB().fit(x, labels)
+    assert_allclose(model.predict_proba(query), reference.predict_proba(query), atol=1e-10)
+    assert_array_equal(model.predict(query), reference.predict(query))
+
+
+def test_cluster_partition_and_inertia():
+    rng = np.random.default_rng(0)
+    x = np.vstack([rng.normal(center, 0.1, (200, 2)) for center in [-4, 0, 4]])
+    model = rust.KMeans(3, random_state=5).fit(x)
+    reference = cluster.KMeans(3, random_state=5).fit(x)
+    assert adjusted_rand_score(reference.labels_, model.predict(x)) == 1.0
+    assert_allclose(model.inertia_, reference.inertia_)
+
+
+def test_density(data):
+    x, _, query = data
+    model = rust.KernelDensity(0.8).fit(x)
+    reference = neighbors.KernelDensity(bandwidth=0.8).fit(x)
+    assert_allclose(model.score_samples(query), reference.score_samples(query), atol=1e-10)
+
+
+def test_reject_bad_batches_without_corrupting_model():
+    model = rust.Ridge().fit([[0], [1]], [0, 1])
+    before = model.predict([[2]])
+    with pytest.raises(ValueError):
+        model.partial_fit([[1, 2]], [3])
+    assert_allclose(model.predict([[2]]), before)
+    with pytest.raises(ValueError):
+        rust.StandardScaler().fit([[np.inf]])
+    with pytest.raises(ValueError):
+        rust.GaussianNB().predict([[0]])

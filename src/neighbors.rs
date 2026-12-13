@@ -82,12 +82,16 @@ pub struct KernelDensity {
 
 impl KernelDensity {
     pub fn fit(x: &Matrix, bandwidth: f64) -> Result<Self> {
-        check(x, x.ncols())?;
+        Self::fit_owned(x.clone(), bandwidth)
+    }
+
+    pub fn fit_owned(x: Matrix, bandwidth: f64) -> Result<Self> {
+        check(&x, x.ncols())?;
         if !bandwidth.is_finite() || bandwidth <= 0. {
             return Err("invalid bandwidth");
         }
         Ok(Self {
-            train: x.clone(),
+            train: x,
             bandwidth,
         })
     }

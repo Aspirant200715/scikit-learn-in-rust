@@ -12,6 +12,11 @@ categories = ["science", "algorithms"]
 [lib]
 name = "sklearn_rust"
 
+[workspace]
+members = ["bindings"]
+default-members = ["."]
+resolver = "3"
+
 [features]
 full = [
     "dep:ferrolearn-bayes", "dep:ferrolearn-cluster", "dep:ferrolearn-core",

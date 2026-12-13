@@ -35,7 +35,7 @@ def compile_paths(rows, full):
         path = Path(directory)
         features = '["full"]' if full else "[]"
         (path / "Cargo.toml").write_text(
-            '[package]\nname="api-check"\nversion="0.0.0"\nedition="2024"\n'
+            '[workspace]\n[package]\nname="api-check"\nversion="0.0.0"\nedition="2024"\n'
             '[dependencies]\nsklearn_rust={package="scikit-learn-in-rust",'
             f'path="../..",features={features}}}\n[lib]\npath="lib.rs"\n'
         )
