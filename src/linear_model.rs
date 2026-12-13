@@ -2,6 +2,13 @@
 use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
 use nalgebra::{DMatrix, DVector};
 
+mod robust;
+pub use robust::TheilSenRegressor;
+#[cfg(feature = "full")]
+mod selection;
+#[cfg(feature = "full")]
+pub use selection::{LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV};
+
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::{
     ARDRegression, BayesianRidge, ElasticNet, ElasticNetCV, GammaRegressor, HuberRegressor, Lars,
