@@ -9,6 +9,33 @@ theorem mean_excess (n total squares c : Int) :
       (n*c-total)*(n*c-total) := by
   grind
 
+-- A CART split with positive child masses a and b removes the same
+-- nonnegative term from squared loss (l,r are target sums) and each
+-- Gini contribution (l,r are class masses). Clear the factor a*b*(a+b).
+def splitGain (a b l r : Int) : Int :=
+  (a+b)*(b*l*l + a*r*r) - a*b*(l+r)*(l+r)
+
+theorem split_gain_square (a b l r : Int) :
+    splitGain a b l r = (b*l-a*r)*(b*l-a*r) := by
+  unfold splitGain
+  grind
+
+theorem split_gain_nonneg (a b l r : Int) : 0 ≤ splitGain a b l r := by
+  rw [split_gain_square]
+  by_cases h : 0 ≤ b*l-a*r
+  · exact Int.mul_nonneg h h
+  · have neg : 0 ≤ -(b*l-a*r) := by omega
+    have := Int.mul_nonneg neg neg
+    grind
+
+theorem gini_gain_nonneg (a b : Int) (bins : List (Int × Int)) :
+    0 ≤ (bins.map (fun p => splitGain a b p.1 p.2)).sum := by
+  induction bins with
+  | nil => simp
+  | cons p ps ih =>
+    simp only [List.map_cons, List.sum_cons]
+    exact Int.add_nonneg (split_gain_nonneg _ _ _ _) ih
+
 -- Pair the smallest target with the largest, and so on. Any median m
 -- lies in every resulting interval, including for an even number of rows.
 def pairCost (p : Int × Int) (c : Int) : Nat :=
