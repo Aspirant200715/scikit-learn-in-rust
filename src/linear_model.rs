@@ -2,6 +2,15 @@
 use crate::{Axis, Matrix, Result, Vector, check, supervised};
 use nalgebra::{DMatrix, DVector};
 
+#[cfg(feature = "full")]
+pub use ferrolearn_linear::{
+    ARDRegression, BayesianRidge, ElasticNet, ElasticNetCV, GammaRegressor, HuberRegressor, Lars,
+    Lasso, LassoCV, LassoLars, LogisticRegression, LogisticRegressionCV, MultiTaskElasticNet,
+    MultiTaskElasticNetCV, MultiTaskLasso, MultiTaskLassoCV, OrthogonalMatchingPursuit,
+    PoissonRegressor, QuantileRegressor, RANSACRegressor, RidgeCV, RidgeClassifier,
+    RidgeClassifierCV, SGDClassifier, SGDOneClassSVM, SGDRegressor, TweedieRegressor, sgd,
+};
+
 #[derive(Clone, Debug)]
 pub struct LinearModel {
     pub coef: Vector,

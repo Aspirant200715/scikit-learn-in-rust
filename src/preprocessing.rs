@@ -2,6 +2,14 @@
 use crate::{Axis, Matrix, Result, Vector, check};
 use rayon::prelude::*;
 
+#[cfg(feature = "full")]
+pub use ferrolearn_preprocess::{
+    Binarizer, FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MaxAbsScaler,
+    MinMaxScaler, MultiLabelBinarizer, Normalizer, OneHotEncoder, OrdinalEncoder,
+    PolynomialFeatures, PowerTransformer, QuantileTransformer, RobustScaler, SplineTransformer,
+    TargetEncoder,
+};
+
 #[derive(Clone, Debug)]
 pub struct StandardScaler {
     count: usize,

@@ -12,7 +12,32 @@ categories = ["science", "algorithms"]
 [lib]
 name = "sklearn_rust"
 
+[features]
+full = [
+    "dep:ferrolearn-bayes", "dep:ferrolearn-cluster", "dep:ferrolearn-core",
+    "dep:ferrolearn-covariance", "dep:ferrolearn-datasets", "dep:ferrolearn-decomp",
+    "dep:ferrolearn-kernel", "dep:ferrolearn-linear", "dep:ferrolearn-metrics",
+    "dep:ferrolearn-model-sel", "dep:ferrolearn-neighbors", "dep:ferrolearn-neural",
+    "dep:ferrolearn-preprocess", "dep:ferrolearn-sparse", "dep:ferrolearn-tree",
+]
+
 [dependencies]
 ndarray = { version = "0.17", features = ["rayon"] }
 nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 rayon = "1.11"
+rand = "0.9"
+ferrolearn-bayes = { version = "0.5", optional = true }
+ferrolearn-cluster = { version = "0.5", optional = true }
+ferrolearn-core = { version = "0.5", optional = true }
+ferrolearn-covariance = { version = "0.5", optional = true }
+ferrolearn-datasets = { version = "0.5", optional = true }
+ferrolearn-decomp = { version = "0.5", optional = true }
+ferrolearn-kernel = { version = "0.5", optional = true }
+ferrolearn-linear = { version = "0.5", optional = true }
+ferrolearn-metrics = { version = "0.5", optional = true }
+ferrolearn-model-sel = { version = "0.5", optional = true }
+ferrolearn-neighbors = { version = "0.5", optional = true }
+ferrolearn-neural = { version = "0.5", optional = true }
+ferrolearn-preprocess = { version = "0.5", optional = true }
+ferrolearn-sparse = { version = "0.5", optional = true }
+ferrolearn-tree = { version = "0.5", optional = true }

@@ -17,6 +17,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub mod linear_model;
 pub mod preprocessing;
 
+#[cfg(feature = "full")]
+mod catalog;
+#[cfg(feature = "full")]
+pub use catalog::*;
+
 fn check(x: &Matrix, width: usize) -> Result<()> {
     if x.is_empty() || x.ncols() != width {
         return Err("expected non-empty X with matching feature count");
