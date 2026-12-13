@@ -61,6 +61,9 @@ five independent standard deviation checks per set of training pairs.
 `examples/validation_surfaces.rs` trains the ridge, logistic and quantile
 labs. Its leave-one-out probes refit on the other 16 rows to check the
 deleted residuals independently of the fast solver.
+`examples/online_surfaces.rs` exports successive SGD updates, novelty scores,
+an ICA filter and sensor likelihoods. The browser checks each slider position
+against predictions from the corresponding fitted Rust model.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered

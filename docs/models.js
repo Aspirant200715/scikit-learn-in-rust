@@ -11,6 +11,7 @@ import {crossSvd,canonical} from "./paired-data.js";
 import {groupFits,validations} from "./penalty-data.js";
 import {atoms,pursuitFits,angleFits,readings,huberFits,stations,consensusFits} from "./robust-data.js";
 import {planes,deletedFits,marginFits,logitFits,durationFits} from "./validation-data.js";
+import {windFits,frontFits,normalSites,supportFits,audioFits,factorFits} from "./online-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -393,6 +394,68 @@ function duration(q) {
   return {
     probe,height:(x,z)=>(probe(x,z)-8)/32,pins,pitch:.58,
     readout:`${covered} of 507 trips at or below forecast · ${(100*covered/507).toFixed(1)}% observed`
+  };
+}
+
+const turn = 2*Math.PI;
+
+function wind(batch) {
+  const [bias,[a,b,c],error]=windFits[batch-1];
+  const probe=(x,z)=>bias+a*Math.sin(turn*x)+b*Math.cos(turn*z)+c*Math.sin(turn*(x+z));
+  return {
+    probe,height:(x,z)=>.5+.45*probe(x,z),pitch:.55,
+    pins:[[.22,.74,"WEST"],[.75,.28,"EAST"]].map(([x,z,t])=>[x,z,`${t} ${fmt(probe(x,z))}`]),
+    readout:`${batch*25} readings · ${batch<9?"before":"after"} reversal · map RMSE ${error.toFixed(3)}`
+  };
+}
+
+function front(epoch) {
+  const [bias,[a,b,c],count]=frontFits[epoch-1];
+  const drift=z=>bias+b*Math.cos(turn*z)+c*Math.sin(2*turn*z);
+  const probe=(x,z)=>1/(1+Math.exp(-a*(2*x-1)-drift(z)));
+  const dots=Array.from({length:48},(_,i)=>[(1-drift(i/47)/a)/2,i/47])
+    .filter(([x])=>x>=0 && x<=1);
+  return {
+    height:probe,probe,dots,pitch:.85,
+    pins:[[.17,.53],[.78,.32]].map(([x,z])=>[x,z,`P = ${fmt(probe(x,z))}`]),
+    readout:`${epoch*121} updates · ${count} of 121 training labels correct · dots mark P = 0.50`
+  };
+}
+
+function support(nu) {
+  const [offset,weights,count]=supportFits[Math.round(20*nu)-1];
+  const probe=rbf([[.26,.66],[.72,.34]],weights,18,offset);
+  const pins=[[.26,.66],[.91,.14]].map(([x,z])=>[x,z,`S ${fmt(probe(x,z))}`]);
+  return {
+    probe,height:(x,z)=>.5+.48*Math.tanh(9*probe(x,z)),dots:normalSites,pins,pitch:.58,
+    readout:`${count} of 80 outside · fitted offset ${offset.toFixed(3)} · negative scores flag outliers`
+  };
+}
+
+function separate(percent) {
+  const [bias,[a,b],bleed]=audioFits[percent/5];
+  const probe=(x,z)=>{
+    const first=Math.sin(turn*x)+.28*Math.sin(2*turn*x);
+    const second=Math.tanh(2*Math.cos(turn*z));
+    return bias+a*(first+.88*second)+b*(.35*first+1.2*second);
+  };
+  return {
+    probe,height:(x,z)=>.5+.23*probe(x,z),pitch:.57,
+    pins:[[.18,.82,"VOICE A"],[.76,.18,"MIX"]],
+    readout:`Track B amplitude ${Math.abs(bleed).toFixed(3)} · microphone weights ${fmt(a)} and ${fmt(b)}`
+  };
+}
+
+function instruments(noise) {
+  const [[a,b,c],r,variance]=factorFits[Math.round(10*noise)-2];
+  const probe=(x,z)=>{
+    const u=6*x-3,v=6*z-3;
+    return Math.exp(-.5*(a*u*u+2*b*u*v+c*v*v));
+  };
+  return {
+    height:probe,probe,pitch:.65,
+    pins:[[.33,.33,"AGREE"],[.76,.24,"DISAGREE"]],
+    readout:`Fitted correlation ${r.toFixed(3)} · estimated noise variance ${variance.toFixed(3)}`
   };
 }
 
@@ -900,5 +963,35 @@ export const models = [
     title:"How early should you leave?",
     text:"The axes show departure time and trip distance. Height shows predicted travel time on the same scale for every quantile. At 0.50 you see the median. At 0.90 a late arrival costs nine times as much per minute as an early one. Compare the two rush hours.",
     label:"Quantile",range:[.1,.9,.05,.8]
+  },
+  {
+    id:"sgd-regression",name:"Online SGD regression",build:wind,
+    title:"Can a map follow a wind shift?",
+    text:"Height shows predicted eastward wind across a square region. Each batch adds 25 readings to a linear model of three waves. The wind pattern reverses at batch 9. Watch the error jump and then fall as new readings arrive, without replaying any old ones.",
+    label:"Batch",range:[1,16,1,7]
+  },
+  {
+    id:"sgd-classifier",name:"Online SGD classification",build:front,
+    title:"How quickly does a front take shape?",
+    text:"Height estimates the chance of rain from a position and two wave features. Each pass updates a logistic classifier one station at a time. The surface uses the average of the weights seen so far. Follow the mint dots where rain and dry weather are equally likely.",
+    label:"Passes",range:[1,24,1,6]
+  },
+  {
+    id:"one-class",name:"One-class SGD",build:support,
+    title:"Which readings fall outside normal operation?",
+    text:"Two sensors record 80 normal operating points. A one-class model uses two Gaussian features to learn their usual range. Height shows the signed score, compressed at the extremes. Increasing ν usually leaves more training points outside, but the exact count depends on the fit.",
+    label:"ν",range:[.05,.6,.05,.25]
+  },
+  {
+    id:"fastica",name:"Independent components",build:separate,
+    title:"Can you remove the second track?",
+    text:"Two microphones pick up two independent tones. The axes are the phases of tracks A and B. Height starts as the first microphone’s signal. Blend in the track recovered by FastICA. At 100%, moving along B’s axis should barely change the height.",
+    label:"Separation %",range:[0,100,5,35]
+  },
+  {
+    id:"factor-analysis",name:"Factor analysis",build:instruments,
+    title:"When should two sensors agree?",
+    text:"Both sensors measure one hidden signal, each with its own noise. The axes show their readings. Height is the fitted Gaussian density relative to its peak. Add independent noise to the training readings and see how the narrow ridge of agreement broadens.",
+    label:"Noise σ",range:[.2,1.5,.1,.5]
   }
 ];

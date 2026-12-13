@@ -118,6 +118,7 @@ pub fn stage() -> Result<()> {
         ("penalty", "penalty_surfaces"),
         ("robust", "robust_surfaces"),
         ("validation", "validation_surfaces"),
+        ("online", "online_surfaces"),
     ] {
         let data = fs::File::create(out.join(format!("{name}-data.js")))?;
         super::run(

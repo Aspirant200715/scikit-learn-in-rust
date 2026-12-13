@@ -1294,6 +1294,118 @@ for q in [.5,.9]:
     fit = QuantileRegressor(quantile=q, alpha=0).fit(x, y)
     loss = mean_pinball_loss(y, fit.predict(x), alpha=.9)
     print("q", q, "minutes", fit.predict([[3]])[0], "loss", loss)`
+  },
+  {
+    title: "How quickly can an online forecast change direction?",
+    text: "Wind sensors first report a positive slope. Then the wind reverses. A partial fit visits each new reading once, starting from the previous weights. Keeping a constant learning rate lets recent readings move the forecast even after a long stream.",
+    try: "Change the step from 0.2 to 0.02. How many batches does the forecast need to change sign? What if a single reading is wrong?",
+    imports: "linear_model::{SGDRegressor, SgdRate}",
+    rust: `let x = array![[-1.],[1.],[-1.],[1.]];
+let y = array![-1.,1.,-1.,1.];
+let mut cfg = SGDRegressor::default();
+cfg.options.learning_rate = SgdRate::Constant(0.2);
+cfg.options.shuffle = false;
+let mut fit = cfg.partial_fit(&x, &y, None)?;
+for _ in 0..4 {
+    println!("{} rows: {}", fit.samples_seen(), fit.coef[0]);
+    fit.partial_fit(&x, &(-&y), None)?;
+}`,
+    python: `import numpy as np
+from sklearn_rust import SGDRegressor
+
+x = [[-1],[1],[-1],[1]]
+y = np.array([-1.,1.,-1.,1.])
+fit = SGDRegressor(learning_rate="constant", eta0=.2, shuffle=False)
+fit.partial_fit(x, y)
+for _ in range(4):
+    print(int(fit.t_ - 1), "rows:", fit.coef_[0])
+    fit.partial_fit(x, -y)`
+  },
+  {
+    title: "What if the first batch contains only dry days?",
+    text: "A streaming classifier needs to know the possible labels before seeing them all. Declare dry (0) and wet (1) at the start. Log loss produces probabilities. Averaging keeps a running mean of successive models for predictions while training continues with the latest weights.",
+    try: "Move the averaging start from the first reading to the fourth. Compare the wet-day probability for a reading of 1.",
+    imports: "linear_model::{SGDClassifier, SgdLoss, SgdRate}",
+    rust: `let mut cfg = SGDClassifier {
+    loss: SgdLoss::LogLoss, ..Default::default()
+};
+cfg.options.learning_rate = SgdRate::Constant(0.4);
+cfg.options.average = Some(1);
+cfg.options.shuffle = false;
+let mut fit = cfg.partial_fit(&array![[-2.],[-1.]],
+    &array![0,0], &[0,1], None)?;
+fit.partial_fit(&array![[1.],[2.]], &array![1,1], None)?;
+println!("{}", fit.predict_proba(&array![[1.]])?);`,
+    python: `from sklearn_rust import SGDClassifier
+
+fit = SGDClassifier(loss="log_loss", learning_rate="constant",
+                    eta0=.4, average=1, shuffle=False)
+fit.partial_fit([[-2],[-1]], [0,0], classes=[0,1])
+fit.partial_fit([[1],[2]], [1,1])
+print(fit.predict_proba([[1]]))`
+  },
+  {
+    title: "Can normal readings alone reveal an anomaly?",
+    text: "Fit a one-class model to readings from a healthy machine. It learns a direction and an offset. Subtracting the offset from a raw score produces the decision value. A negative value flags an outlier, even though the model has never seen a failure label.",
+    try: "Add a reading near zero and raise ν from 0.2 to 0.6. Compare the decisions and check whether a negative value still maps to −1.",
+    imports: "linear_model::SGDOneClassSVM",
+    rust: `let healthy = array![[1.1],[1.2],[0.9],[1.],[1.05]];
+let cfg = SGDOneClassSVM { nu: 0.2, ..Default::default() };
+let fit = cfg.fit(&healthy)?;
+let test = array![[1.2],[-0.2]];
+println!("Offset {}", fit.offset());
+println!("Decisions {}", fit.decision_function(&test)?);
+println!("Labels {}", fit.predict(&test)?);`,
+    python: `from sklearn_rust import SGDOneClassSVM
+
+healthy = [[1.1],[1.2],[.9],[1.],[1.05]]
+fit = SGDOneClassSVM(nu=.2, random_state=0).fit(healthy)
+test = [[1.2],[-.2]]
+print("Offset", fit.offset_)
+print("Decisions", fit.decision_function(test))
+print("Labels", fit.predict(test))`
+  },
+  {
+    title: "Can two microphones recover two tracks?",
+    text: "Each microphone records a different mixture of the same two sources. FastICA first removes correlation, then rotates the data to separate independent signals. A recovered track may swap places or flip sign. Check the reconstruction and compare each track with a known source.",
+    try: "Replace the second microphone with a copy of the first. Why can’t two identical recordings reveal both tracks? Try fitting one component instead.",
+    imports: "decomposition::FastICA",
+    rust: `let s = array![[-3.,-1.],[-1.,-1.],[1.,-1.],[3.,-1.],
+               [-3.,1.],[-1.,1.],[1.,1.],[3.,1.]];
+let x = s.dot(&array![[1.,0.35],[0.88,1.2]]);
+let fit = FastICA::new(2).fit(&x)?;
+let tracks = fit.transform(&x)?;
+let error = fit.inverse_transform(&tracks)? - &x;
+println!("Tracks {tracks}");
+println!("Absolute error {}", error.mapv(f64::abs).sum());`,
+    python: `import numpy as np
+from sklearn_rust import FastICA
+
+s = np.array([[a,b] for b in [-1,1] for a in [-3,-1,1,3]])
+x = s @ [[1,.35],[.88,1.2]]
+fit = FastICA(2, random_state=0).fit(x)
+tracks = fit.transform(x)
+print("Tracks", tracks)
+print("Absolute error", np.abs(fit.inverse_transform(tracks) - x).sum())`
+  },
+  {
+    title: "How surprising is a disagreement between sensors?",
+    text: "Two instruments tend to move together because they share one hidden signal. Factor analysis estimates each sensor’s noise separately. Score two new pairs. A lower log likelihood means the pair is less typical under the fitted Gaussian model.",
+    try: "Set the factor count to zero. That model ignores the correlation. Which of the test pairs changes most in log likelihood?",
+    imports: "decomposition::FactorAnalysis",
+    rust: `let x = array![[-2.,-1.7],[-1.,-1.3],[0.,0.2],
+               [0.,-0.2],[1.,1.3],[2.,1.7]];
+let fit = FactorAnalysis::new(1).fit(&x)?;
+let test = array![[1.,1.],[1.,-1.]];
+println!("Noise {}", fit.noise_variance());
+println!("Log likelihoods {}", fit.score_samples(&test)?);`,
+    python: `from sklearn_rust import FactorAnalysis
+
+x = [[-2,-1.7],[-1,-1.3],[0,.2],[0,-.2],[1,1.3],[2,1.7]]
+fit = FactorAnalysis(1).fit(x)
+test = [[1,1],[1,-1]]
+print("Noise", fit.noise_variance_)
+print("Log likelihoods", fit.score_samples(test))`
   }
 ];
 
