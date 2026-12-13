@@ -8,6 +8,7 @@ import {sites,lloyd,stream,divisions,modes,exemplars,wardCuts,birchTrees,visitOr
         coreRadius,prefixes,arcSamples,strengths,orbit,partitions} from "./cluster-data.js";
 import {stressMaps,trail,trailLength,paths,localMaps,islands} from "./manifold-data.js";
 import {crossSvd,canonical} from "./paired-data.js";
+import {groupFits,validations} from "./penalty-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -199,15 +200,19 @@ function isomap(k) {
   };
 }
 
-function localMap(k) {
-  const [grid,error]=localMaps[k-3];
+function interpolate(grid,scale=1) {
   const n=Math.sqrt(grid.length)-1;
-  const probe=(x,z)=>{
+  return (x,z)=>{
     const u=Math.max(0,Math.min(n,x*n)), v=Math.max(0,Math.min(n,z*n));
     const i=Math.min(n-1,Math.floor(u)), j=Math.min(n-1,Math.floor(v));
     const row=b=>grid[b*(n+1)+i]*(1-u+i)+grid[b*(n+1)+i+1]*(u-i);
-    return (row(j)*(1-v+j)+row(j+1)*(v-j))/1e6;
+    return (row(j)*(1-v+j)+row(j+1)*(v-j))/scale;
   };
+}
+
+function localMap(k) {
+  const [grid,error]=localMaps[k-3];
+  const probe=interpolate(grid,1e6);
   return {
     height:probe,probe,dots:trail,pitch:.78,
     pins:[[...trail[0],"START"],[...trail.at(-1),"FINISH"]],
@@ -264,6 +269,29 @@ function lasso(alpha) {
     height:(x,z) => (loss(2*x-1,2*z-1)-min)/(loss(-1,1)-min), pitch:.76,
     pins:[[(a+1)/2,(b+1)/2,"MINIMUM"]],
     readout:`Optimal weights: (${fmt(a)}, ${fmt(b)})`
+  };
+}
+
+function multitask(alpha) {
+  const [[a,b]]=groupFits[4*alpha-1];
+  const probe=(x,z)=>Math.max(0,Math.hypot(10*x-5,5-10*z)-alpha);
+  const peak=probe(0,0);
+  return {
+    probe,height:(x,z)=>probe(x,z)/peak,pitch:.82,
+    pins:[[.8,.1,`3, 4 → ${fmt(probe(.8,.1))}`],[.3,.6,`−2, −1 → ${fmt(probe(.3,.6))}`]],
+    readout:`For (3, 4) · fitted slopes (${fmt(a)}, ${fmt(b)}) · length ${fmt(Math.hypot(a,b))}`
+  };
+}
+
+function validation(noise) {
+  const [grid,alpha,ratio]=validations[4*noise-1];
+  const probe=interpolate(grid);
+  const best=Math.min(...grid), spread=Math.max(...grid)-best;
+  const x=(alpha-.005)/.8;
+  return {
+    probe,height:(x,z)=>(probe(x,z)-best)/spread,pitch:.76,
+    pins:[[x,1-ratio,"LOWEST MSE"],[1,0,"L1 · α 0.805"]],
+    readout:`α ${alpha.toFixed(3)} · L1 ratio ${ratio.toFixed(3)} · mean MSE ${best.toFixed(3)}`
   };
 }
 
@@ -711,5 +739,17 @@ export const models = [
     title:"Can you turn up a correlation?",
     text:"Try the same instruments as in partial least squares. Each axis rotates a projection. CCA divides covariance by both score deviations. Height is squared correlation relative to the peak. Amplify B and watch the ridges change shape while A keeps the highest correlation.",
     label:"Signal B gain", range:[.6,2.4,.1,1.6]
+  },
+  {
+    id:"multitask", name:"Multi-task Lasso", build:multitask,
+    title:"When do two slopes disappear together?",
+    text:"One feature predicts two targets. Each axis gives one unpenalized slope from −5 to 5. Height is the fitted pair’s length, scaled to the tallest corner. Rust shrinks the length by α. Watch the flat floor expand: inside it, the feature drops out of both predictions.",
+    label:"Penalty α", range:[.25,5,.25,3]
+  },
+  {
+    id:"elastic-cv", name:"Elastic net cross-validation", build:validation,
+    title:"How much shrinkage helps on new rows?",
+    text:"Rust tries 289 penalty settings on four validation folds. From the back corner, α increases to the right and the penalty changes from L1 to L2 toward the left. Height is mean squared error above the best setting, rescaled for each view. Add noise to the same 64 targets and follow the minimum.",
+    label:"Noise multiplier", range:[.25,3,.25,1.75]
   }
 ];

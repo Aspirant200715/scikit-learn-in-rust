@@ -1067,6 +1067,59 @@ x = [[0,0], [1,0], [0,1], [1,1]]
 y = [[1,2], [3,3], [2,5], [4,6]]
 fit = PLSRegression(2).fit(x, y)
 print(fit.predict([[.75,.25]]))`
+  },
+  {
+    title: "Can two weak slopes keep a feature?",
+    text: "These targets have slopes 3 and 4. Two separate Lasso fits at α = 4 would erase both. Multi-task Lasso looks at their length, √(3² + 4²) = 5. Shrinking by 4 leaves length 1 in the original direction, with slopes 0.6 and 0.8.",
+    try: "Raise α to 5, then double the second target. Because the two tasks share a penalty, changing the units of one target can affect both slopes.",
+    imports: "linear_model::MultiTaskLasso",
+    rust: `let x = array![[-1.], [1.]];
+let y = array![[-3.,-4.], [3.,4.]];
+let fit = MultiTaskLasso::new().with_alpha(4.).fit(&x,&y)?;
+println!("Slopes: {}", fit.coef.column(0));`,
+    python: `from sklearn_rust import MultiTaskLasso
+
+x = [[-1], [1]]
+y = [[-3,-4], [3,4]]
+fit = MultiTaskLasso(alpha=4).fit(x, y)
+print("Slopes:", fit.coef_[:,0])`
+  },
+  {
+    title: "Which penalty predicts held-out rows best?",
+    text: "Reserve two rows at a time, fit on the remaining six and record the mean squared prediction error. Each row of the error table tests one penalty across four folds. The model with the lowest mean error is refit on all eight rows.",
+    try: "Change the two largest targets and compare the chosen penalty. Keep a separate test set if you need an unbiased estimate of the selected model’s performance.",
+    imports: "linear_model::{LassoCV, PathOptions, AlphaGrid}",
+    rust: `let x = array![[-1.],[1.],[-2.],[2.],[-1.],[1.],[-2.],[2.]];
+let y = array![-1.,2.,-4.,3.,-1.,1.,-3.,5.];
+let options = PathOptions {
+    cv: 4, alphas: AlphaGrid::Fixed(vec![1.,0.2,0.01]),
+    ..Default::default()
+};
+let fit = LassoCV { options, positive: false }.fit(&x,&y)?;
+println!("α = {}\\n{}", fit.alpha, fit.paths[0].mse);`,
+    python: `from sklearn_rust import LassoCV
+
+x = [[-1],[1],[-2],[2],[-1],[1],[-2],[2]]
+y = [-1,2,-4,3,-1,1,-3,5]
+fit = LassoCV(cv=4, alphas=[1.,.2,.01]).fit(x, y)
+print("α =", fit.alpha_)
+print(fit.mse_path_)`
+  },
+  {
+    title: "Can a model explain all the variation and still be wrong?",
+    text: "The model overpredicts every value by one. The residuals have zero variance, so explained variance is 1. R² also counts the constant error. Its value is 1 − 3/8 = 0.625.",
+    try: "Replace the predictions with [1, 2, 3]. Now the residuals average zero, so the scores agree. For streaming data, merge the summaries before computing either score.",
+    imports: "metrics::native::{RegressionMetric, RegressionStats}",
+    rust: `let y = array![0., 2., 4.];
+let pred = array![1., 3., 5.];
+let stats = RegressionStats::from_vectors(&y, &pred)?;
+println!("{}", stats.score(RegressionMetric::ExplainedVariance)?);
+println!("{}", stats.score(RegressionMetric::R2)?);`,
+    python: `from sklearn_rust.metrics import explained_variance_score, r2_score
+
+y, pred = [0, 2, 4], [1, 3, 5]
+print(explained_variance_score(y, pred))
+print(r2_score(y, pred))`
   }
 ];
 

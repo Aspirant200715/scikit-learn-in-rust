@@ -48,6 +48,8 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [canonical correlation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/cca),
 [k-NN](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn),
 [Lasso](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lasso),
+[multi-task selection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/multitask),
+[elastic net cross-validation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/elastic-cv),
 [decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree),
 [random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest),
 [gradient boosting](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting),

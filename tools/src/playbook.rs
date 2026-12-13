@@ -241,12 +241,14 @@ pub fn lessons() -> Result<()> {
                prefixes,strengths,partitions}=await import('./cluster-data.js');
         const {mapChecks,stressMaps,paths,localMaps,islands}=await import('./manifold-data.js');
         const {pairedChecks,crossSvd,canonical}=await import('./paired-data.js');
+        const {penaltyChecks,groupFits,validations}=await import('./penalty-data.js');
         const specs=[['kmeans',lloyd],['mini-batch',stream],['bisecting',divisions],
                      ['mean-shift',modes],['affinity',exemplars],['ward',wardCuts],
                      ['birch',birchTrees],['optics',prefixes],['hdbscan',strengths],['spectral',partitions],
                      ['mds',stressMaps,mapChecks],['isomap',paths,mapChecks],
                      ['lle',localMaps,mapChecks],['tsne',islands,mapChecks],
-                     ['pls',crossSvd,pairedChecks],['cca',canonical,pairedChecks]];
+                     ['pls',crossSvd,pairedChecks],['cca',canonical,pairedChecks],
+                     ['multitask',groupFits,penaltyChecks],['elastic-cv',validations,penaltyChecks]];
         let max=0;
         for(const [id,fits,checks=clusterChecks] of specs) {
             const model=models.find(m=>m.id===id);
