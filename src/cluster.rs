@@ -1,4 +1,6 @@
 //! Clustering by Euclidean distance, density or spectral embedding.
+mod bisect;
+pub use bisect::{BisectingClusters, BisectingKMeans, BisectingStrategy};
 mod centroid;
 pub use centroid::{CentroidInit, Clusters, KMeans};
 mod density;
@@ -12,6 +14,6 @@ pub use spectral::{Biclusters, SpectralBiclustering, SpectralCoclustering};
 pub use ferrolearn_cluster as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_cluster::{
-    AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, FeatureAgglomeration,
-    Hdbscan as HDBSCAN, Linkage, MeanShift, OPTICS, SpectralClustering,
+    AffinityPropagation, AgglomerativeClustering, Birch, FeatureAgglomeration, Hdbscan as HDBSCAN,
+    Linkage, MeanShift, OPTICS, SpectralClustering,
 };

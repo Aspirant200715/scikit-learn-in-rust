@@ -3,7 +3,7 @@
   {"module": "cluster", "name": "AffinityPropagation", "source": "ferrolearn"},
   {"module": "cluster", "name": "AgglomerativeClustering", "source": "ferrolearn"},
   {"module": "cluster", "name": "Birch", "source": "ferrolearn"},
-  {"module": "cluster", "name": "BisectingKMeans", "source": "ferrolearn"},
+  {"module": "cluster", "name": "BisectingKMeans", "source": "core"},
   {"module": "cluster", "name": "DBSCAN", "source": "core", "python": true},
   {"module": "cluster", "name": "FeatureAgglomeration", "source": "ferrolearn"},
   {"module": "cluster", "name": "HDBSCAN", "source": "ferrolearn"},

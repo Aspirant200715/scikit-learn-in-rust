@@ -390,6 +390,11 @@ weighted batches with replacement and monitors smoothed inertia. Set
 [stream example](examples/cluster_stream.rs) clusters a million sparse
 documents in [9.05 MiB peak RSS](BENCHMARKS.md#clustering-a-million-sparse-rows).
 
+`BisectingKMeans` grows a tree by repeatedly splitting the group with the
+greatest inertia or the most rows. `predict` follows the two-way decision
+at each branch. The nearest final center can be in another branch;
+[compare the two decisions](tests/cluster.rs) with `fit.leaves.predict`.
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -535,9 +540,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 110 | Mini-batch K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
+| Rust core in this repository | 111 | Mini-batch and bisecting K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 93 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 92 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

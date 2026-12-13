@@ -59,6 +59,20 @@ theorem mini_batch_step (a b old total squares next candidate : Int)
   unfold sse at *
   grind
 
+-- With fixed child memberships, fitting separate weighted means never
+-- increases the parent loss. The same inequality sums across coordinates.
+theorem bisect_sse (a b left right u v old x y : Int)
+    (ha : 0 ≤ a) (hb : 0 ≤ b) (hx : left = a*x) (hy : right = b*y) :
+    sse a left u x + sse b right v y ≤
+    sse (a+b) (left+right) (u+v) old := by
+  have hl := centroid_step a left u old x ha hx
+  have hr := centroid_step b right v old y hb hy
+  have split : sse (a+b) (left+right) (u+v) old =
+      sse a left u old + sse b right v old := by
+    unfold sse
+    grind
+  omega
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by

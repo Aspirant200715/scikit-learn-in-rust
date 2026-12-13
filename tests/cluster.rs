@@ -1,5 +1,5 @@
 use sklearn_rust::{
-    cluster::{CentroidInit, DBSCAN, KMeans, MiniBatchKMeans},
+    cluster::{BisectingKMeans, BisectingStrategy, CentroidInit, DBSCAN, KMeans, MiniBatchKMeans},
     csr::Features,
     *,
 };
@@ -165,5 +165,53 @@ fn sparse_center_distance_keeps_small_unshared_coordinates() -> Result<()> {
         KMeans::new(2).fit_with_options(&x, None, &CentroidInit::Centers(x.clone()), None, 0.)?;
     assert_eq!(centers.transform(&query)?, array![[1., 2.]]);
     assert_eq!(centers.predict(&query)?, array![0]);
+    Ok(())
+}
+
+#[test]
+fn bisecting_prediction_preserves_the_parent_decision() -> Result<()> {
+    // Root centers 2 and 20 split at 11. After splitting the left child,
+    // the flat nearest-center boundary between 4 and 20 would be at 12.
+    let x = array![[0.], [0.], [4.], [4.], [20.], [20.]];
+    let sparse = Features::from(&x).to_csr()?;
+    for strategy in [
+        BisectingStrategy::BiggestInertia,
+        BisectingStrategy::LargestCluster,
+    ] {
+        let fit = BisectingKMeans {
+            strategy,
+            n_init: 4,
+            ..BisectingKMeans::new(3)
+        }
+        .fit(&sparse)?;
+        assert_eq!(fit.inertia, 0.);
+        assert_eq!(fit.labels, fit.predict(&x)?);
+        let test = Features::from(&array![[11.5]]).to_csr()?;
+        assert_eq!(fit.predict(&test)?[0], fit.labels[4]);
+        assert_eq!(fit.leaves.predict(&test)?[0], fit.labels[2]);
+        assert_eq!(fit.score(&test)?, -7.5 * 7.5);
+    }
+    Ok(())
+}
+
+#[test]
+fn bisections_use_weighted_child_means_and_allow_a_single_root() -> Result<()> {
+    let x = array![[0.], [4.], [17.], [21.]];
+    let root = BisectingKMeans::new(1).fit(&x)?;
+    assert_eq!(root.centers, array![[10.5]]);
+    assert_eq!(root.labels, Labels::zeros(4));
+    let weights = array![3., 1., 1., 3.];
+    let split = BisectingKMeans {
+        init: CentroidInit::KMeansPlusPlus,
+        ..BisectingKMeans::new(2)
+    }
+    .fit_with_sample_weight(&x, &weights)?;
+    assert_eq!(split.centers[[split.labels[0], 0]], 1.);
+    assert_eq!(split.centers[[split.labels[3], 0]], 20.);
+    assert_eq!(split.inertia, 24.);
+    assert!(BisectingKMeans::new(5).fit(&x).is_err());
+    let same = BisectingKMeans::new(4).fit(&Matrix::ones((5, 2)))?;
+    assert_eq!(same.inertia, 0.);
+    assert_eq!(same.predict(&Matrix::ones((5, 2)))?, same.labels);
     Ok(())
 }

@@ -93,7 +93,7 @@ impl<'a> Batch<'a> {
     fn row(self, i: usize) -> usize {
         self.ids.map_or(i, |ids| ids[i])
     }
-    fn weight(self, i: usize) -> f64 {
+    pub fn weight(self, i: usize) -> f64 {
         self.weights.map_or(1., |w| w[self.row(i)])
     }
     pub fn copy_row(self, i: usize, to: &mut Matrix, j: usize) {
@@ -245,6 +245,35 @@ impl<'a> Batch<'a> {
         Ok(Assignments { rows, inertia })
     }
 
+    /// One Lloyd run on either the full input or the current bisection.
+    pub fn lloyd(
+        self,
+        mut centers: Matrix,
+        max_iter: usize,
+        threshold: f64,
+    ) -> Result<(Matrix, Assignments, usize)> {
+        let mut assigned = self.assign(&centers)?;
+        let mut iterations = 0;
+        let mut previous = Labels::from_elem(self.len(), usize::MAX);
+        while iterations < max_iter {
+            iterations += 1;
+            if assigned.rows.iter().zip(&previous).all(|(a, &b)| a.0 == b) {
+                break;
+            }
+            for (v, pair) in previous.iter_mut().zip(&assigned.rows) {
+                *v = pair.0;
+            }
+            let (next, _) = self.update(&centers, &assigned, None)?;
+            let moved = shift(&centers, &next);
+            centers = next;
+            assigned = self.assign(&centers)?;
+            if moved <= threshold {
+                break;
+            }
+        }
+        Ok((centers, assigned, iterations))
+    }
+
     /// Sum in sample order for reproducibility, including repeated row IDs.
     pub fn update(
         self,
@@ -336,14 +365,14 @@ impl Assignments {
 
 // Cache the energy of each dense center. A CSR distance then needs only
 // the stored input coordinates, without a dense temporary per sample.
-struct Distances<'a> {
+pub(super) struct Distances<'a> {
     x: Features<'a>,
     centers: &'a Matrix,
     energy: Vec<(f64, usize)>,
 }
 
 impl<'a> Distances<'a> {
-    fn new(x: Features<'a>, centers: &'a Matrix) -> Result<Self> {
+    pub fn new(x: Features<'a>, centers: &'a Matrix) -> Result<Self> {
         check(centers, x.shape().1)?;
         let energy = match x {
             Features::Dense(_) => vec![],
@@ -355,7 +384,7 @@ impl<'a> Distances<'a> {
         };
         Ok(Self { x, centers, energy })
     }
-    fn squared(&self, i: usize, j: usize) -> f64 {
+    pub fn squared(&self, i: usize, j: usize) -> f64 {
         let center = self.centers.row(j);
         match self.x {
             Features::Dense(a) => distance2(a.row(i), center),
@@ -476,26 +505,8 @@ impl KMeans {
         let mut rng = Mt19937::new((self.seed ^ (self.seed >> 32)) as u32);
         let mut best: Option<Clusters> = None;
         for _ in 0..restarts(init, n_init, 10)? {
-            let mut centers = batch.initialize(init, self.n_clusters, &mut rng)?;
-            let mut assigned = batch.assign(&centers)?;
-            let mut iterations = 0;
-            let mut previous = Labels::from_elem(batch.len(), usize::MAX);
-            while iterations < self.max_iter {
-                iterations += 1;
-                if assigned.rows.iter().zip(&previous).all(|(a, &b)| a.0 == b) {
-                    break;
-                }
-                for (v, pair) in previous.iter_mut().zip(&assigned.rows) {
-                    *v = pair.0;
-                }
-                let (next, _) = batch.update(&centers, &assigned, None)?;
-                let moved = shift(&centers, &next);
-                centers = next;
-                assigned = batch.assign(&centers)?;
-                if moved <= threshold {
-                    break;
-                }
-            }
+            let start = batch.initialize(init, self.n_clusters, &mut rng)?;
+            let (centers, assigned, iterations) = batch.lloyd(start, self.max_iter, threshold)?;
             if best.as_ref().is_none_or(|m| assigned.inertia < m.inertia) {
                 best = Some(Clusters {
                     centers,
