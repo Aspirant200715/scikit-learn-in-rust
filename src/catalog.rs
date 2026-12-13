@@ -65,12 +65,3 @@ pub mod svm {
         RbfKernel, SVC, SVR, SigmoidKernel,
     };
 }
-pub mod ensemble {
-    pub use ferrolearn_tree::*;
-}
-pub mod feature_selection {
-    pub use ferrolearn_preprocess::{
-        RFE, RFECV, ScoreFunc, SelectFdr, SelectFpr, SelectFromModel, SelectFwe, SelectKBest,
-        SelectPercentile, SequentialFeatureSelector, VarianceThreshold,
-    };
-}

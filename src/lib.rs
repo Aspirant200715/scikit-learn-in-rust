@@ -16,7 +16,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 pub mod cluster;
 pub mod decomposition;
+pub mod ensemble;
 pub mod feature_extraction;
+pub mod feature_selection;
+pub mod frozen;
 pub mod impute;
 pub mod kernel_approximation;
 pub mod linear_model;
@@ -65,4 +68,13 @@ fn classes(x: &Matrix, y: &Labels) -> Result<Vec<usize>> {
 
 fn argmax(scores: ndarray::ArrayView1<f64>) -> usize {
     (1..scores.len()).fold(0, |best, j| if scores[j] > scores[best] { j } else { best })
+}
+
+fn folds(n: usize, count: usize) -> Result<Vec<(Vec<usize>, Vec<usize>)>> {
+    if count < 2 || count > n {
+        return Err("require 2 <= folds <= n_samples");
+    }
+    Ok((0..count)
+        .map(|f| (0..n).partition(|&i| i % count != f))
+        .collect())
 }

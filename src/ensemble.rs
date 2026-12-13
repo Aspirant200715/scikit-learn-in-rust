@@ -1,0 +1,123 @@
+//! Stack heterogeneous estimators using out-of-fold predictions.
+use crate::{Array1, Axis, Labels, Matrix, Result, Vector, check, classes, folds, supervised};
+#[cfg(feature = "full")]
+pub use ferrolearn_tree::*;
+
+pub type Predictor<T> = Box<dyn Fn(&Matrix) -> Result<Array1<T>> + Send + Sync>;
+pub type Trainer<T> = Box<dyn Fn(&Matrix, &Array1<T>) -> Result<Predictor<T>>>;
+
+pub struct StackingRegressor {
+    pub folds: usize,
+    pub base: Vec<Trainer<f64>>,
+    pub final_estimator: Trainer<f64>,
+}
+
+pub struct StackingClassifier {
+    pub folds: usize,
+    pub base: Vec<Trainer<usize>>,
+    pub final_estimator: Trainer<usize>,
+}
+
+pub struct Stack<T> {
+    models: Vec<Predictor<T>>,
+    meta: Predictor<T>,
+    width: usize,
+    encode: Encoder<T>,
+}
+
+type Encoder<T> = Box<dyn Fn(&Array1<T>) -> Result<Matrix> + Send + Sync>;
+
+fn stack<T: Clone>(
+    x: &Matrix,
+    y: &Array1<T>,
+    n: usize,
+    base: &[Trainer<T>],
+    meta: &Trainer<T>,
+    encode: Encoder<T>,
+) -> Result<Stack<T>> {
+    if base.is_empty() {
+        return Err("empty ensemble");
+    }
+    let mut models = Vec::new();
+    let splits = folds(x.nrows(), n)?;
+    let cols = encode(y)?.ncols();
+    let mut z = Matrix::zeros((x.nrows(), cols * base.len()));
+    for (j, train) in base.iter().enumerate() {
+        for (fit, test) in &splits {
+            let model = train(&x.select(Axis(0), fit), &y.select(Axis(0), fit))?;
+            let pred = model(&x.select(Axis(0), test))?;
+            if pred.len() != test.len() {
+                return Err("base estimator returned wrong row count");
+            }
+            let block = encode(&pred)?;
+            for ((r, c), &v) in block.indexed_iter() {
+                z[[test[r], j * cols + c]] = v;
+            }
+        }
+        models.push(train(x, y)?);
+    }
+    Ok(Stack {
+        models,
+        meta: meta(&z, y)?,
+        width: x.ncols(),
+        encode,
+    })
+}
+
+impl<T> Stack<T> {
+    pub fn predict(&self, x: &Matrix) -> Result<Array1<T>> {
+        check(x, self.width)?;
+        let parts = self
+            .models
+            .iter()
+            .map(|m| (self.encode)(&m(x)?))
+            .collect::<Result<Vec<_>>>()?;
+        let views: Vec<_> = parts.iter().map(|p| p.view()).collect();
+        let z = ndarray::concatenate(Axis(1), &views).map_err(|_| "invalid base predictions")?;
+        if z.nrows() != x.nrows() {
+            return Err("unexpected prediction length");
+        }
+        (self.meta)(&z)
+    }
+}
+
+impl StackingRegressor {
+    pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<Stack<f64>> {
+        supervised(x, y)?;
+        stack(
+            x,
+            y,
+            self.folds,
+            &self.base,
+            &self.final_estimator,
+            Box::new(|pred| Ok(pred.clone().insert_axis(Axis(1)))),
+        )
+    }
+}
+
+impl StackingClassifier {
+    /// One-hot encode hard predictions. Interleave each class for stratified folds.
+    pub fn fit(&self, x: &Matrix, y: &Labels) -> Result<Stack<usize>> {
+        let labels = classes(x, y)?;
+        let mut order: Vec<_> = (0..y.len()).collect();
+        order.sort_by_key(|&i| y[i]);
+        let encode = move |pred: &Labels| {
+            let mut block = Matrix::zeros((pred.len(), labels.len()));
+            for (i, v) in pred.iter().enumerate() {
+                let j = labels
+                    .binary_search(v)
+                    .map_err(|_| "unknown class prediction")?;
+                block[[i, j]] = 1.;
+            }
+            Ok(block)
+        };
+        stack(
+            &x.select(Axis(0), &order),
+            &y.select(Axis(0), &order),
+            self.folds,
+            &self.base,
+            &self.final_estimator,
+            Box::new(encode),
+        )
+    }
+}
