@@ -104,7 +104,8 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 ## 🔬 Validation and next steps
 
 - [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn.
-- [Lean 4](proofs/) checks identities behind shard merging, clustering, k-NN pruning and voting.
+- [Lean 4](proofs/) checks identities behind shard merging, clustering, k-NN pruning,
+  voting and [mean and median baselines](proofs/Baselines.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
 - [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse Python input,
   model persistence and additional bindings. Changes land by feature.
