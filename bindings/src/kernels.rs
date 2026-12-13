@@ -13,9 +13,9 @@ use sklearn_rust::{
     preprocessing::KernelCenterer,
 };
 
-type Options = (String, Option<f64>, u32, f64);
+pub(super) type Options = (String, Option<f64>, u32, f64);
 
-fn kernel((name, g, degree, coef0): Options, width: usize) -> PyResult<Kernel> {
+pub(super) fn kernel((name, g, degree, coef0): Options, width: usize) -> PyResult<Kernel> {
     let gamma = g.unwrap_or(1. / width as f64);
     Ok(match name.as_str() {
         "linear" => Kernel::Linear,

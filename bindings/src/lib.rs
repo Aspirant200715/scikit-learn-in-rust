@@ -30,6 +30,7 @@ mod random_projection;
 mod reachability;
 mod selection;
 mod semi_supervised;
+mod spectral;
 mod transforms;
 mod tree;
 
@@ -264,6 +265,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<hierarchy::SummaryTree>()?;
     m.add_class::<reachability::Reachability>()?;
     m.add_class::<reachability::DensityTree>()?;
+    m.add_function(wrap_pyfunction!(spectral::spectral_fit, m)?)?;
+    m.add_function(wrap_pyfunction!(spectral::bicluster, m)?)?;
     m.add_class::<modes::Modes>()?;
     m.add_class::<modes::Exemplars>()?;
     m.add_function(wrap_pyfunction!(modes::estimate_bandwidth, m)?)?;

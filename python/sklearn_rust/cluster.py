@@ -3,6 +3,7 @@ import numpy as np
 
 from . import _native
 from ._base import _array, _Estimator, _features, _integer, _seed, _unpack
+from .manifold import _spectral
 
 
 def _names(model, input_features, size):
@@ -431,3 +432,96 @@ class Birch(_Estimator):
     def get_feature_names_out(self, input_features=None):
         self._fitted()
         return _names(self, input_features, len(self.subcluster_centers_))
+
+
+class SpectralClustering(_Estimator):
+    """Partition a normalized affinity graph using K-means, QR or discretization."""
+    _params = ("n_clusters", "n_components", "random_state", "n_init", "gamma", "affinity",
+               "n_neighbors", "assign_labels", "degree", "coef0")
+
+    def __init__(self, n_clusters=8, *, n_components=None, random_state=0, n_init=10,
+                 gamma=1., affinity="rbf", n_neighbors=10, assign_labels="kmeans",
+                 degree=3, coef0=1.):
+        self.n_clusters, self.n_components = n_clusters, n_components
+        self.random_state, self.n_init = random_state, n_init
+        self.gamma, self.affinity, self.n_neighbors = gamma, affinity, n_neighbors
+        self.assign_labels, self.degree, self.coef0 = assign_labels, degree, coef0
+
+    def fit(self, X, y=None):
+        x = _features(X)
+        k = _integer(self.n_clusters, "n_clusters", 1)
+        components = k if self.n_components is None else self.n_components
+        options = (self.affinity, self.gamma, _integer(self.degree, "degree", 0), self.coef0)
+        mode = (k, _integer(self.n_init, "n_init", 1), self.assign_labels)
+        attrs = _spectral(x, options, self.n_neighbors, components, self.random_state, mode)
+        attrs["labels_"] = attrs["labels_"].view(np.intp)
+        self.__dict__.update(attrs)
+        self.n_features_in_ = x.shape[1]
+        return self
+
+    def fit_predict(self, X, y=None):
+        return self.fit(X).labels_
+
+
+class _Biclusters(_Estimator):
+    _params = ("n_clusters", "mini_batch", "init", "n_init", "random_state")
+
+    def __init__(self, n_clusters=3, *, mini_batch=False, init="k-means++", n_init=10, random_state=0):
+        self.n_clusters, self.mini_batch = n_clusters, mini_batch
+        self.init, self.n_init, self.random_state = init, n_init, random_state
+
+    def _fit(self, X, rows, columns, selection):
+        x = _features(X)
+        settings = (self.init, _integer(self.n_init, "n_init", 1), self.mini_batch, _seed(self.random_state))
+        attrs = _native.bicluster(x, (rows, columns), selection, settings)
+        self.row_labels_ = attrs["row_labels_"].view(np.intp)
+        self.column_labels_ = attrs["column_labels_"].view(np.intp)
+        row_ids = col_ids = np.arange(rows)
+        if columns is not None:
+            row_ids, col_ids = row_ids.repeat(columns), np.tile(np.arange(columns), rows)
+        self.rows_ = row_ids[:, None] == self.row_labels_
+        self.columns_ = col_ids[:, None] == self.column_labels_
+        self.n_features_in_ = x.shape[1]
+        return self
+
+    @property
+    def biclusters_(self):
+        return self.rows_, self.columns_
+
+    def get_indices(self, i):
+        return np.flatnonzero(self.rows_[i]), np.flatnonzero(self.columns_[i])
+
+    def get_shape(self, i):
+        return tuple(map(len, self.get_indices(i)))
+
+    def get_submatrix(self, i, data):
+        rows, columns = self.get_indices(i)
+        if not hasattr(data, "shape"):
+            data = np.asarray(data)
+        return data[rows][:, columns]
+
+
+class SpectralCoclustering(_Biclusters):
+    """Partition rows and columns jointly, pairing each row group with a column group."""
+
+    def fit(self, X, y=None):
+        return self._fit(X, _integer(self.n_clusters, "n_clusters", 2), None, ("scale", 1, 1))
+
+
+class SpectralBiclustering(_Biclusters):
+    """Learn a checkerboard of row and column groups."""
+    _params = _Biclusters._params + ("method", "n_components", "n_best")
+
+    def __init__(self, n_clusters=3, *, method="bistochastic", n_components=6, n_best=3,
+                 mini_batch=False, init="k-means++", n_init=10, random_state=0):
+        super().__init__(n_clusters, mini_batch=mini_batch, init=init, n_init=n_init, random_state=random_state)
+        self.method, self.n_components, self.n_best = method, n_components, n_best
+
+    def fit(self, X, y=None):
+        groups = self.n_clusters
+        if isinstance(groups, (int, np.integer)):
+            groups = (groups, groups)
+        rows, cols = (_integer(k, "n_clusters", 1) for k in groups)
+        selection = (self.method, _integer(self.n_components, "n_components", 1),
+                     _integer(self.n_best, "n_best", 1))
+        return self._fit(X, rows, cols, selection)

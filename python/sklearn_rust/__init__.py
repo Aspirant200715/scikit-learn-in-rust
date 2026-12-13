@@ -7,6 +7,7 @@ from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
     FeatureAgglomeration, HDBSCAN, KMeans, MeanShift, MiniBatchKMeans, OPTICS,
+    SpectralBiclustering, SpectralClustering, SpectralCoclustering,
 )
 from .covariance import (
     EllipticEnvelope, EmpiricalCovariance, GraphicalLasso, GraphicalLassoCV, LedoitWolf,
@@ -31,6 +32,7 @@ from .linear_model import (
     ARDRegression, BayesianRidge, ElasticNet, GammaRegressor, Lasso, LinearRegression,
     LogisticRegression, PoissonRegressor, Ridge, TweedieRegressor,
 )
+from .manifold import SpectralEmbedding
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 from .neighbors import (
     KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
@@ -44,6 +46,7 @@ from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassi
 __all__ = [
     "GaussianNB", "AffinityPropagation", "AgglomerativeClustering", "Birch", "BisectingKMeans",
     "DBSCAN", "FeatureAgglomeration", "HDBSCAN", "KMeans", "MeanShift", "MiniBatchKMeans", "OPTICS",
+    "SpectralBiclustering", "SpectralClustering", "SpectralCoclustering", "SpectralEmbedding",
     "KNeighborsClassifier", "KNeighborsRegressor",
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
