@@ -72,6 +72,11 @@ fn uneven_batches_keep_the_clock_and_rejected_updates_are_atomic() -> Result<()>
         stream.partial_fit(&x.select(Axis(0), rows), &y.select(Axis(0), rows), None)?;
     }
     let before = stream.predict(&x)?;
+    assert!(
+        stream
+            .partial_fit(&x, &y, Some(&Vector::zeros(71)))
+            .is_err()
+    );
     assert!((&before - expected.predict(&x)?).mapv(f64::abs).sum() < 1e-12);
     assert!(stream.partial_fit(&x, &y, Some(&array![-1.])).is_err());
     assert!(stream.partial_fit(&(&x * 1e308), &y, None).is_err());

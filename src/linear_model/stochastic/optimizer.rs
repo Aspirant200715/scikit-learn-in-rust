@@ -240,7 +240,6 @@ impl Solver {
                 shuffle(ids, seed);
             }
             let mut objective = 0.;
-            let mut updated = false;
             for row in 0..n {
                 let i = order.as_ref().map_or(row, |ids| ids[row]);
                 let (y, weight) = target(i);
@@ -277,7 +276,6 @@ impl Solver {
                     }
                 };
                 let step = step * weight;
-                updated |= step != 0.;
                 if !step.is_finite() || !prediction.is_finite() {
                     return Err("SGD update overflow; rescale inputs");
                 }
@@ -295,15 +293,6 @@ impl Solver {
             iterations = epoch;
             if !bias.is_finite() || !objective.is_finite() || !w.l2.is_finite() {
                 return Err("SGD objective overflow; rescale inputs");
-            }
-            if !updated
-                && self.loss == SgdLoss::Perceptron
-                && cfg.penalty == SgdPenalty::None
-                && cfg.tol.is_none()
-                && cfg.average.is_none()
-                && !cfg.shuffle
-            {
-                break;
             }
             if let Some(tol) = cfg.tol {
                 let value = objective / n as f64;
