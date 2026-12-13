@@ -62,6 +62,25 @@ class HuberRegressor(_Linear):
         return self._linear(model, x)
 
 
+class QuantileRegressor(_Linear):
+    """Minimize weighted pinball loss with an L1 penalty on slopes."""
+    _params = ("quantile", "alpha", "fit_intercept", "max_iter", "tol")
+
+    def __init__(self, *, quantile=.5, alpha=1., fit_intercept=True, max_iter=10000, tol=1e-10):
+        self.quantile, self.alpha, self.fit_intercept = quantile, alpha, fit_intercept
+        self.max_iter, self.tol = max_iter, tol
+
+    def fit(self, X, y, sample_weight=None):
+        x = _features(X)
+        settings = (self.quantile, self.alpha, self.fit_intercept, _integer(self.max_iter, "max_iter", 1), self.tol)
+        w = None if sample_weight is None else _array(sample_weight)
+        result = _native.quantile_regression(x, _targets(y, single=True)[0], settings, w)
+        if not result[2]:
+            warnings.warn("Quantile regression reached max_iter", RuntimeWarning, stacklevel=2)
+        model, self.n_iter_, self.converged_, self.objective_, self.dual_, self.max_violation_ = result
+        return self._linear(model, x)
+
+
 class RANSACRegressor(_Regressor, _Estimator):
     """Random sample consensus with a weighted linear least-squares estimator."""
     _params = ("estimator", "min_samples", "residual_threshold", "max_trials", "max_skips",

@@ -5,6 +5,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import linear_model as ref
 from sklearn.base import clone
+from sklearn.metrics import mean_pinball_loss
 
 import sklearn_rust as rust
 
@@ -57,6 +58,46 @@ def test_huber_scale_influence_and_restart(noisy, eps, intercept):
         before = model.loss_
         model.fit(data, y, sample_weight=w)
         assert model.loss_ <= before + 1e-10
+
+
+@pytest.mark.parametrize("q", [.08, .5, .93])
+@pytest.mark.parametrize("alpha", [0., .045, 1.])
+@pytest.mark.parametrize("intercept", [True, False])
+def test_weighted_quantiles_against_highs(noisy, q, alpha, intercept):
+    x, y, w = noisy
+    y = y[:, 0]
+    w[::11] = 0.
+    args = dict(quantile=q, alpha=alpha, fit_intercept=intercept)
+    expected = ref.QuantileRegressor(**args).fit(x, y, sample_weight=w)
+    for data in [x, sparse.csc_array(x)]:
+        fit = rust.QuantileRegressor(**args).fit(data, y, sample_weight=w)
+        assert clone(fit).get_params() == fit.get_params()
+        assert fit.converged_ and fit.max_violation_ <= fit.tol
+        assert_allclose(fit.coef_, expected.coef_, atol=1e-8)
+        assert_allclose(fit.intercept_, expected.intercept_, atol=1e-8)
+        pred = fit.predict(data)
+        assert_allclose(pred, expected.predict(x), atol=1e-8)
+        loss = mean_pinball_loss(y, pred, alpha=q, sample_weight=w)
+        assert_allclose(rust.metrics.mean_pinball_loss(y, pred, alpha=q, sample_weight=w), loss)
+        assert_allclose(fit.objective_, loss + alpha * np.abs(expected.coef_).sum(), atol=1e-9)
+        assert_allclose(fit.objective_, fit.dual_ @ y, atol=1e-9)
+
+
+def test_nonunique_quantile_fit_and_failed_refit(noisy):
+    x, y, w = noisy
+    x = np.column_stack((x, x))
+    y = np.round(y[:, 0])
+    model = rust.QuantileRegressor(quantile=.7, alpha=.02).fit(x, y)
+    ref_fit = ref.QuantileRegressor(quantile=.7, alpha=.02).fit(x, y)
+    expected = mean_pinball_loss(y, ref_fit.predict(x), alpha=.7) + .02 * abs(ref_fit.coef_).sum()
+    assert_allclose(model.objective_, expected, atol=1e-9)
+    before = model.predict(x)
+    with pytest.raises(ValueError):
+        model.fit(x, y, sample_weight=-w)
+    assert_array_equal(before, model.predict(x))
+    with pytest.warns(RuntimeWarning, match="max_iter"):
+        model.set_params(max_iter=1).fit(x, y)
+    assert model.n_iter_ == 1 and not model.converged_
 
 
 @pytest.mark.parametrize("options", [

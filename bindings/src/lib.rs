@@ -267,6 +267,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<robust::Responses>()?;
     m.add_function(wrap_pyfunction!(robust::least_squares, m)?)?;
     m.add_function(wrap_pyfunction!(robust::huber, m)?)?;
+    m.add_function(wrap_pyfunction!(robust::quantile_regression, m)?)?;
     m.add_function(wrap_pyfunction!(robust::ransac, m)?)?;
     m.add_function(wrap_pyfunction!(robust::theil_sen, m)?)?;
     m.add_function(wrap_pyfunction!(active::pursuit, m)?)?;

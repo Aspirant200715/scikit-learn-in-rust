@@ -4,8 +4,8 @@ use pyo3::prelude::*;
 use sklearn_rust::{
     Axis,
     linear_model::{
-        HuberRegressor, LinearModel, LinearRegression, MultiLinearModel, RANSACRegressor,
-        RansacLoss, TheilSenOptions, TheilSenRegressor,
+        HuberRegressor, LinearModel, LinearRegression, MultiLinearModel, QuantileRegressor,
+        RANSACRegressor, RansacLoss, TheilSenOptions, TheilSenRegressor,
     },
 };
 
@@ -99,6 +99,42 @@ pub fn huber<'py>(
         fit.converged,
         fit.gradient_norm,
         fit.loss,
+    ))
+}
+
+type Quantile<'py> = (Linear, usize, bool, f64, Bound<'py, PyArray1<f64>>, f64);
+
+#[pyfunction]
+pub fn quantile_regression<'py>(
+    py: Python<'py>,
+    x: &Input,
+    y: Y<'_>,
+    settings: (f64, f64, bool, usize, f64),
+    w: Option<Y<'_>>,
+) -> PyResult<Quantile<'py>> {
+    let (quantile, alpha, fit_intercept, max_iter, tol) = settings;
+    let cfg = QuantileRegressor {
+        quantile,
+        alpha,
+        fit_intercept,
+        max_iter,
+        tol,
+    };
+    let y = y.as_array().to_owned();
+    let w = w.map(|w| w.as_array().to_owned());
+    let fit = py
+        .detach(|| match w {
+            Some(ref w) => cfg.fit_with_sample_weight(x.view(), &y, w),
+            None => cfg.fit(x.view(), &y),
+        })
+        .map_err(invalid)?;
+    Ok((
+        Linear(fit.model),
+        fit.n_iter,
+        fit.converged,
+        fit.objective,
+        fit.dual.into_pyarray(py),
+        fit.max_violation,
     ))
 }
 

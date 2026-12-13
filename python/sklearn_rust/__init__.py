@@ -33,7 +33,7 @@ from .linear_model import (
     ARDRegression, BayesianRidge, ElasticNet, ElasticNetCV, GammaRegressor, HuberRegressor, Lars, LarsCV,
     Lasso, LassoCV, LassoLars, LassoLarsCV, LassoLarsIC, LinearRegression, LogisticRegression, LogisticRegressionCV,
     MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskLasso, MultiTaskLassoCV,
-    OrthogonalMatchingPursuit, OrthogonalMatchingPursuitCV, PoissonRegressor, RANSACRegressor, Ridge,
+    OrthogonalMatchingPursuit, OrthogonalMatchingPursuitCV, PoissonRegressor, QuantileRegressor, RANSACRegressor, Ridge,
     RidgeCV, RidgeClassifier, RidgeClassifierCV, TheilSenRegressor, TweedieRegressor,
 )
 from .manifold import ClassicalMDS, Isomap, LocallyLinearEmbedding, MDS, SpectralEmbedding, TSNE
@@ -71,7 +71,7 @@ __all__ = [
     "Lars", "LarsCV", "LassoLars", "LassoLarsCV", "LassoLarsIC",
     "OrthogonalMatchingPursuit", "OrthogonalMatchingPursuitCV",
     "GammaRegressor", "PoissonRegressor", "TweedieRegressor",
-    "HuberRegressor", "RANSACRegressor", "TheilSenRegressor",
+    "HuberRegressor", "QuantileRegressor", "RANSACRegressor", "TheilSenRegressor",
     "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
     "RandomForestClassifier", "RandomForestRegressor", "ExtraTreesClassifier", "ExtraTreesRegressor",
     "GradientBoostingClassifier", "GradientBoostingRegressor",
