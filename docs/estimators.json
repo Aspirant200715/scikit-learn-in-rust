@@ -35,7 +35,7 @@
   {"module": "decomposition", "name": "KernelPCA", "source": "core", "python": true},
   {"module": "decomposition", "name": "LatentDirichletAllocation", "source": "ferrolearn"},
   {"module": "decomposition", "name": "MiniBatchDictionaryLearning", "source": "core"},
-  {"module": "decomposition", "name": "MiniBatchNMF", "source": "ferrolearn"},
+  {"module": "decomposition", "name": "MiniBatchNMF", "source": "core"},
   {"module": "decomposition", "name": "MiniBatchSparsePCA", "source": "core"},
   {"module": "decomposition", "name": "NMF", "source": "core"},
   {"module": "decomposition", "name": "PCA", "source": "core", "python": true},

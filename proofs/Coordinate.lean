@@ -71,6 +71,16 @@ theorem nmf_sparse_energy (stored : List (Int × Int)) (implicit : Int) :
     simp only [List.map_cons, List.sum_cons]
     grind
 
+-- Online NMF blends old and batch ratios with denominator weights.
+-- The displacement of the blend from the old value, after clearing
+-- the new denominator, equals the weighted batch displacement.
+theorem nmf_discount (a b c d rho old batch next : Int)
+    (prior : b*old = a) (incoming : d*batch = c)
+    (update : (rho*b+d)*next = rho*a+c) :
+    (rho*b+d)*(next-old) = d*(batch-old) := by
+  rw [Int.mul_sub, update, Int.add_mul, Int.mul_assoc, prior, Int.mul_sub, incoming]
+  omega
+
 -- Graphical lasso: solve W[-i,-i] β = W[-i,i] in each column.
 -- With θ[-i,i] = −β θ[i,i], off-diagonal entries of Wθ vanish.
 -- Each pair contains an entry of a row and the matching entry of β.

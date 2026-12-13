@@ -717,6 +717,7 @@ with 50,003 terms at [26.47 MiB peak RSS](BENCHMARKS.md#a-wide-text-vocabulary).
 | `FastICA` | Whiten, then rotate to separate statistically independent signals | Recover sources mixed across several sensors |
 | `FactorAnalysis` | Estimate common factors and a separate noise variance for each feature | Compare latent dimensions by held-out log likelihood |
 | `NMF` | Alternate nonnegative updates of sample weights and dictionary rows | Explain counts as sums of parts |
+| `MiniBatchNMF` | Discount earlier dictionary updates as new batches arrive | Learn topics from a stream of document counts |
 | `GaussianRandomProjection` | Seeded Gaussian axes with variance `1/k` | Reuse a fixed map across batches without a decomposition |
 | `SparseRandomProjection` | Signed weights with default density `1/√p` | Wide CSR inputs where a dense map would be expensive |
 
@@ -744,6 +745,10 @@ with the dictionary fixed. Coordinate descent minimizes squared error;
 `NmfSolver::Multiplicative` also supports KL (`beta_loss = 1.`) and
 Itakura–Saito (`0.`, positive data only). For CSR counts the squared-error
 and KL solvers [fit and score without forming the dense product](tests/nmf.rs).
+`MiniBatchNMF::new(3).partial_fit(&counts)` starts an online model.
+Each subsequent `partial_fit` estimates weights just for the new rows.
+The model keeps the dictionary and two running sums, three values per
+topic and feature. Set `forget_factor` closer to zero to adapt faster.
 
 `SpectralEmbedding` places nearby rows together using the low-frequency
 modes of a graph Laplacian. It embeds the training set as a whole. Use
@@ -930,8 +935,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 154 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 53 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 155 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 52 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

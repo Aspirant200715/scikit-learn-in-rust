@@ -5,6 +5,8 @@ use ndarray::{ArrayView2, ArrayViewMut2, Zip, s};
 
 mod init;
 mod loss;
+mod online;
+pub use online::{MiniBatchNMF, OnlineNmf};
 
 type View<'a> = ArrayView2<'a, f64>;
 type Mut<'a> = ArrayViewMut2<'a, f64>;

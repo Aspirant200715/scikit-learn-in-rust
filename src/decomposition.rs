@@ -12,7 +12,7 @@ pub use latent::{
     FactorAnalysis, FactorModel, FactorRotation, FactorSolver, FastICA, IcaAlgorithm, IcaContrast,
     IcaSolver, IcaWhiten, IndependentSources,
 };
-pub use nonnegative::{NMF, NmfInit, NmfModel, NmfOptions, NmfSolver};
+pub use nonnegative::{MiniBatchNMF, NMF, NmfInit, NmfModel, NmfOptions, NmfSolver, OnlineNmf};
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 
