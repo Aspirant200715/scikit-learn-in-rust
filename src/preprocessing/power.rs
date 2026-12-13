@@ -58,6 +58,10 @@ fn power(t: f64, k: f64) -> f64 {
     if k == 0. { t } else { (k * t).exp_m1() / k }
 }
 
+fn inverse_power(y: f64, k: f64) -> f64 {
+    if k == 0. { y } else { (k * y).ln_1p() / k }
+}
+
 // T, dT/dλ and d²T/dλ². Near a logarithmic limit evaluate the two
 // derivatives by integrating the exponential series to avoid cancellation.
 fn derivatives(t: f64, k: f64) -> (f64, f64, f64) {
@@ -98,7 +102,7 @@ fn score(logs: &[(f64, f64)], lambda: f64, mean_log: f64) -> Result<(f64, f64)> 
     Ok((ratio - mean_log, curve / var - 2. * ratio * ratio))
 }
 
-fn optimum(logs: &[(f64, f64)], method: PowerMethod, mean_log: f64) -> Result<f64> {
+fn optimum(logs: &[(f64, f64)], method: PowerMethod, shift: f64, mean_log: f64) -> Result<f64> {
     // Each squared pairwise difference is the square of an integral
     // of positive exponentials. Its log is convex in λ; hence the score
     // is monotone. Safeguard Newton steps with a shrinking bracket.
@@ -109,8 +113,15 @@ fn optimum(logs: &[(f64, f64)], method: PowerMethod, mean_log: f64) -> Result<f6
     };
     let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
     for &(t, offset) in logs {
-        if t != 0. {
-            let span = 300. / t.abs();
+        // The likelihood uses shifted logs, but Yeo–Johnson predictions
+        // also need the original powers. Leave room to square both.
+        let size = if method == PowerMethod::BoxCox {
+            t.abs()
+        } else {
+            t.abs().max((t + shift).abs())
+        };
+        if size != 0. {
+            let span = 300. / size;
             lo = lo.max(offset - span);
             hi = hi.min(offset + span);
         }
@@ -181,8 +192,8 @@ impl PowerTransformer {
         let avg = logs.iter().map(|(t, _)| t - first).sum::<f64>() / n + first;
         // Within a single branch, shifting t by its mean just rescales
         // and translates the transformed feature. The Jacobian cancels
-        // that scale in the likelihood. For standardized Box–Cox retain
-        // this shift at prediction time to accommodate changes of units.
+        // that scale in the likelihood. Retain the shift on standardized
+        // features so close observations survive even at large exponents.
         let shift = if logs.iter().all(|&(_, s)| s == side) {
             avg
         } else {
@@ -191,18 +202,13 @@ impl PowerTransformer {
         for (t, _) in &mut logs {
             *t -= shift;
         }
-        let lambda = optimum(&logs, self.method, avg - shift)?;
+        let lambda = optimum(&logs, self.method, shift, avg - shift)?;
         if !self.standardize {
             return Ok((lambda, 0., 0., 1.));
         }
-        let saved = if self.method == PowerMethod::BoxCox {
-            shift
-        } else {
-            0.
-        };
         let (mut mean, mut m2) = (0., 0.);
         for (i, &(t, s)) in logs.iter().enumerate() {
-            let y = power(t + (shift - saved), lambda - s);
+            let y = power(t, lambda - s);
             let delta = y - mean;
             mean += delta / (i + 1) as f64;
             m2 += delta * (y - mean);
@@ -211,7 +217,7 @@ impl PowerTransformer {
             return Err("power standardization overflow");
         }
         let scale = (m2 / n).sqrt();
-        Ok((lambda, saved, mean, if scale == 0. { 1. } else { scale }))
+        Ok((lambda, shift, mean, if scale == 0. { 1. } else { scale }))
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<PowerMap> {
@@ -244,7 +250,14 @@ impl PowerMap {
         }
         let lambda = self.lambdas[j];
         let (mean, scale) = (self.means[j], self.scales[j]);
-        let y = if self.method == PowerMethod::YeoJohnson && lambda == 1. {
+        let shift = self.shifts[j];
+        let signed = self.method == PowerMethod::YeoJohnson;
+        let base = if signed && shift < 0. {
+            lambda - 2.
+        } else {
+            lambda
+        };
+        let y = if signed && lambda == 1. && shift == 0. {
             if inverse {
                 x * scale + mean
             } else {
@@ -252,14 +265,15 @@ impl PowerMap {
             }
         } else if inverse {
             let v = x * scale + mean;
-            let k = if self.method == PowerMethod::YeoJohnson && v < 0. {
-                lambda - 2.
+            let zero = power(-shift, base);
+            let t = if signed && (v < zero) != (shift < 0.) {
+                let k = if v < zero { lambda - 2. } else { lambda };
+                inverse_power((v - zero) * (base * shift).exp(), k)
             } else {
-                lambda
+                inverse_power(v, base) + shift
             };
-            let t = if k == 0. { v } else { (k * v).ln_1p() / k };
             match self.method {
-                PowerMethod::BoxCox => (t + self.shifts[j]).exp(),
+                PowerMethod::BoxCox => t.exp(),
                 PowerMethod::YeoJohnson => t.abs().exp_m1().copysign(t),
             }
         } else {
@@ -267,7 +281,14 @@ impl PowerMap {
                 return Err("Box-Cox requires positive data");
             }
             let (t, offset) = log_pair(x, self.method);
-            (power(t - self.shifts[j], lambda - offset) - mean) / scale
+            let v = if signed && (x < 0.) != (shift < 0.) {
+                // A query on the opposite branch crosses zero. Integrate
+                // from the fitted log origin to zero, then on the new branch.
+                power(-shift, base) + (-base * shift).exp() * power(t, lambda - offset)
+            } else {
+                power(t - shift, lambda - offset)
+            };
+            (v - mean) / scale
         };
         if !x.is_finite() || !y.is_finite() {
             return Err("value outside the fitted power transform domain");

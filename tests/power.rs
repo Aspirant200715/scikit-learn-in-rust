@@ -82,6 +82,27 @@ fn fitted_lambda_maximizes_the_gaussian_profile_likelihood() -> Result<()> {
 }
 
 #[test]
+fn skewed_readings_with_a_large_baseline_fit_in_both_directions() -> Result<()> {
+    let x = array![
+        [1000., -1000., 1000.],
+        [1001., -1001., 1000.1],
+        [1002., -1002., 1001.],
+        [1002.1, -1002.1, 1002.]
+    ];
+    let model = PowerTransformer::default().fit(&x)?;
+    let scores = model.transform(&x)?;
+    assert!(scores.iter().all(|v| v.is_finite()));
+    assert!(
+        scores
+            .columns()
+            .into_iter()
+            .all(|col| (col.var(0.) - 1.).abs() < 1e-11)
+    );
+    assert!((model.inverse_transform(&scores)? - x).mapv(f64::abs).sum() < 1e-8);
+    Ok(())
+}
+
+#[test]
 fn box_cox_rejects_out_of_domain_data() -> Result<()> {
     let cfg = PowerTransformer::new(PowerMethod::BoxCox);
     for x in [
