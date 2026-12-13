@@ -307,6 +307,13 @@ fn main() -> sklearn_rust::Result<()> {
 }
 ```
 
+`PolynomialFeatures` expands dense or CSR input into powers and interactions.
+Sparse expansion computes column positions from the active feature IDs. In
+the [wide test](tests/polynomial.rs), two nonzero features out of 100,000
+produce just six stored values in a space of 5,000,150,001 quadratic terms
+including the bias. `FunctionTransformer` accepts a Rust closure and can
+check a supplied inverse against training rows.
+
 ## 📈 Monotone regression
 
 `isotonic::IsotonicRegression` pools adjacent violations of a rising or
@@ -359,9 +366,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 98 | Categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
+| Rust core in this repository | 100 | Polynomial features, categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 105 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 103 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

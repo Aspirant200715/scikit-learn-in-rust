@@ -44,4 +44,12 @@ theorem centered_projection (pairs : List (Int × Int)) (a b : Int)
     simp only [List.map_cons, List.sum_cons]
     grind
 
+-- Degree-two CSR polynomial expansion. The complement rank for (i,j)
+-- equals the number of entries in the preceding rows of the upper
+-- triangle plus the displacement j-i within row i. Clear a factor 2.
+theorem quadratic_column_rank (p i j : Int) :
+    p*(p+1) - 2 - (p-i)*(p-i-1) - 2*(p-1-j) =
+    2*p*i - i*(i-1) + 2*(j-i) := by
+  grind
+
 end Kernels

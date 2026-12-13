@@ -8,13 +8,16 @@ mod labels;
 pub use labels::{LabelBinarizer, LabelEncoder, MultiLabelBinarizer};
 mod categorical;
 pub use categorical::{DropCategory, OneHotEncoder, OrdinalEncoder};
+mod polynomial;
+pub use polynomial::{PolynomialFeatures, PolynomialMap};
+mod function;
+pub use function::{FittedFunction, FunctionTransformer};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{
-    FunctionTransformer, KBinsDiscretizer, PolynomialFeatures, PowerTransformer,
-    QuantileTransformer, SplineTransformer, TargetEncoder,
+    KBinsDiscretizer, PowerTransformer, QuantileTransformer, SplineTransformer, TargetEncoder,
 };
 
 #[derive(Clone, Copy)]
