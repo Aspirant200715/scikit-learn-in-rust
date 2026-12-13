@@ -33,7 +33,7 @@
   {"module": "decomposition", "name": "FastICA", "source": "core", "python": true},
   {"module": "decomposition", "name": "IncrementalPCA", "source": "core", "python": true},
   {"module": "decomposition", "name": "KernelPCA", "source": "core", "python": true},
-  {"module": "decomposition", "name": "LatentDirichletAllocation", "source": "ferrolearn"},
+  {"module": "decomposition", "name": "LatentDirichletAllocation", "source": "core"},
   {"module": "decomposition", "name": "MiniBatchDictionaryLearning", "source": "core"},
   {"module": "decomposition", "name": "MiniBatchNMF", "source": "core", "python": true},
   {"module": "decomposition", "name": "MiniBatchSparsePCA", "source": "core"},

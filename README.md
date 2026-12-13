@@ -709,6 +709,21 @@ sparse inputs directly. Discrete Bayes models use positive scalar smoothing.
 The [Rust example](examples/sparse_text.rs) trained on 100,000 documents
 with 50,003 terms at [26.47 MiB peak RSS](BENCHMARKS.md#a-wide-text-vocabulary).
 
+### Discover topics without labels
+
+Fit `CountVectorizer` on the training documents and pass its CSR counts to
+`LatentDirichletAllocation::new(3).fit(&counts)` to discover three topics.
+`transform` returns the topic proportions for each document; empty rows
+receive the symmetric prior. `score` reports a variational lower bound,
+and `perplexity` converts it to a per-token measure (lower is better).
+Compare on the same held-out documents with a fixed vocabulary.
+
+Batch training infers document weights in parallel blocks and merges them
+in input order. `partial_fit` makes online updates, using `total_samples`
+to scale each batch to the estimated corpus size. The model keeps
+topic-by-term arrays and the random stream between calls.
+[Sparse and streaming checks →](tests/topics.rs)
+
 ## 🧩 Choosing a projection
 
 | Estimator | Training method | When to use it |
@@ -942,8 +957,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 155 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 52 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 156 | All 35 linear model, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 51 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

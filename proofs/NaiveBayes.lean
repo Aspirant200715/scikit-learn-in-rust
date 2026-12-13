@@ -39,6 +39,30 @@ theorem sparse_bernoulli (terms : List Term) :
 
 end NaiveBayes
 
+namespace TopicModels
+
+-- A term occurring c times distributes that count over topics in
+-- proportion to the products u*v of document and word expectations.
+-- Clear their common normalizer. No rounding of token counts is needed.
+theorem assignment_mass (products : List (Nat × Nat)) (c : Nat) :
+    (products.map (fun (u,v) => c*u*v)).sum =
+      c * (products.map (fun (u,v) => u*v)).sum := by
+  induction products with
+  | nil => simp
+  | cons head tail ih =>
+    rcases head with ⟨u,v⟩
+    simp only [List.map_cons, List.sum_cons] at ih ⊢
+    grind
+
+-- Online learning at rate r/d retains a full copy of the symmetric
+-- prior. Only the excess counts are discounted and rescaled.
+theorem online_prior (d r old prior scale batch : Int) :
+    (d-r)*(prior+old) + r*(prior+scale*batch) - d*prior =
+      (d-r)*old + r*scale*batch := by
+  grind
+
+end TopicModels
+
 namespace Discriminant
 
 -- Each term is (observation, mean₀, mean₁) in whitened coordinates.

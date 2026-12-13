@@ -7,6 +7,7 @@ mod kernel;
 mod latent;
 mod nonnegative;
 mod projection;
+mod topics;
 pub use kernel::{KernelPCA, KernelProjection};
 pub use latent::{
     FactorAnalysis, FactorModel, FactorRotation, FactorSolver, FastICA, IcaAlgorithm, IcaContrast,
@@ -15,6 +16,7 @@ pub use latent::{
 pub use nonnegative::{MiniBatchNMF, NMF, NmfInit, NmfModel, NmfOptions, NmfSolver, OnlineNmf};
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
+pub use topics::{LatentDirichletAllocation, TopicLearning, TopicModel};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_decomp as backend;
