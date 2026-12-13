@@ -15,6 +15,7 @@ pub type Error = &'static str;
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub mod cluster;
+pub mod csr;
 pub mod decomposition;
 pub mod dummy;
 pub mod ensemble;

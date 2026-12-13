@@ -1,9 +1,12 @@
 //! Numeric dictionaries, text and single-channel image features.
-use crate::{Matrix, Result, Vector, check};
+use crate::{Matrix, Result, check};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(feature = "full")]
-pub use ferrolearn_preprocess::{CountVectorizer, TfidfTransformer};
+pub use ferrolearn_preprocess as backend;
+
+mod text;
+pub use text::{CountVectorizer, TfidfTransformer, TfidfVectorizer};
 
 pub type Record = BTreeMap<String, f64>;
 pub struct DictVectorizer {
@@ -57,22 +60,17 @@ impl FeatureHasher {
     }
 }
 
-fn tokenize(docs: &[impl AsRef<str>]) -> Vec<Record> {
-    docs.iter()
-        .map(|doc| {
-            let mut row = Record::new();
-            for word in doc
-                .as_ref()
-                .to_lowercase()
-                .split(|c: char| !c.is_alphanumeric() && c != '_')
-            {
-                if word.chars().count() >= 2 {
-                    *row.entry(word.into()).or_default() += 1.;
-                }
-            }
-            row
-        })
-        .collect()
+fn tokenize(doc: &str) -> Record {
+    let mut row = Record::new();
+    for word in doc
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+    {
+        if word.chars().nth(1).is_some() {
+            *row.entry(word.into()).or_default() += 1.;
+        }
+    }
+    row
 }
 
 fn normalize(mut x: Matrix) -> Matrix {
@@ -88,32 +86,8 @@ fn normalize(mut x: Matrix) -> Matrix {
 pub struct HashingVectorizer(pub usize);
 impl HashingVectorizer {
     pub fn transform(&self, docs: &[impl AsRef<str>]) -> Result<Matrix> {
-        Ok(normalize(FeatureHasher(self.0).transform(&tokenize(docs))?))
-    }
-}
-
-pub struct TfidfVectorizer {
-    pub dictionary: DictVectorizer,
-    idf: Vector,
-}
-
-impl TfidfVectorizer {
-    pub fn fit(docs: &[impl AsRef<str>]) -> Result<Self> {
-        let rows = tokenize(docs);
-        let dictionary = DictVectorizer::fit(&rows);
-        if dictionary.vocabulary.is_empty() {
-            return Err("empty vocabulary");
-        }
-        let mut df = Vector::ones(dictionary.vocabulary.len());
-        for term in rows.iter().flat_map(Record::keys) {
-            df[dictionary.vocabulary.binary_search(term).unwrap()] += 1.;
-        }
-        let idf = df.mapv(|d| ((docs.len() as f64 + 1.) / d).ln() + 1.);
-        Ok(Self { dictionary, idf })
-    }
-
-    pub fn transform(&self, docs: &[impl AsRef<str>]) -> Matrix {
-        normalize(self.dictionary.transform(&tokenize(docs)) * &self.idf)
+        let rows: Vec<_> = docs.iter().map(|d| tokenize(d.as_ref())).collect();
+        Ok(normalize(FeatureHasher(self.0).transform(&rows)?))
     }
 }
 
