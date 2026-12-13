@@ -10,6 +10,9 @@ requires-python = ">=3.10"
 dependencies = ["numpy>=1.26"]
 license = "MIT"
 
+[project.optional-dependencies]
+sparse = ["scipy>=1.11"]
+
 [tool.maturin]
 manifest-path = "bindings/Cargo.toml"
 python-source = "python"

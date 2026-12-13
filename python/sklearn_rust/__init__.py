@@ -1,9 +1,10 @@
-"""Dense NumPy interface to the Rust core. No scikit-learn runtime dependency."""
+"""NumPy interface to the Rust core. No scikit-learn runtime dependency."""
 
 import numpy as np
 
 from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
+from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
 
 __all__ = [
     "GaussianNB", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
@@ -12,6 +13,7 @@ __all__ = [
     "Binarizer", "Normalizer",
     "SimpleImputer", "VarianceThreshold",
     "DummyClassifier", "DummyRegressor",
+    "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
 ]
 
 

@@ -15,7 +15,7 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked
 cargo test --locked --features full
 python -m pip install . pytest scikit-learn==1.10.0
-python -m pytest -q tests/test_reference.py
+python -m pytest -q tests
 python tools/catalog.py
 lake build
 ```

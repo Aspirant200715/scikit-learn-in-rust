@@ -1,11 +1,25 @@
 """Shared estimator conventions and dense input conversion."""
 import numpy as np
 
-from . import metrics
+from . import _native, metrics
 
 
 def _array(x):
     return np.asarray(x, dtype=np.float64)
+
+
+def _features(x):
+    """Accept dense arrays or SciPy sparse objects without densifying them."""
+    if not hasattr(x, "tocsr"):
+        return _native.Input(_array(x))
+    if x.ndim != 2:
+        raise ValueError("Expected a two-dimensional sparse input")
+    csr = x.astype(np.float64, copy=False).tocsr()
+    if not csr.has_canonical_format:
+        csr = csr.copy()
+        csr.sum_duplicates()
+    return _native.Input.csr(csr.shape, csr.indptr.astype(np.uintp, copy=False),
+                             csr.indices.astype(np.uintp, copy=False), csr.data)
 
 
 class _Estimator:
