@@ -1,6 +1,23 @@
-use super::{Classes, Y, invalid};
+use super::{Classes, X, Y, invalid};
+use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::metrics::native::*;
+
+#[pyfunction]
+pub fn nan_distances<'py>(
+    py: Python<'py>,
+    x: X<'_>,
+    y: Option<X<'_>>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let x = x.as_array().to_owned();
+    let y = y.map(|v| v.as_array().to_owned());
+    let out = py
+        .detach(|| {
+            sklearn_rust::metrics::pairwise::nan_euclidean_distances(&x, y.as_ref().unwrap_or(&x))
+        })
+        .map_err(invalid)?;
+    Ok(out.into_pyarray(py))
+}
 
 #[pyfunction]
 pub fn regression_score(py: Python<'_>, metric: &str, a: Y<'_>, b: Y<'_>) -> PyResult<f64> {

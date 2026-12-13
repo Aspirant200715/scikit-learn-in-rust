@@ -68,7 +68,7 @@ impl Nca {
     }
 }
 
-fn weighting(weights: &str) -> PyResult<Weights> {
+pub(super) fn weighting(weights: &str) -> PyResult<Weights> {
     match weights {
         "distance" => Ok(Weights::Distance),
         "uniform" => Ok(Weights::Uniform),

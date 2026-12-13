@@ -1,6 +1,12 @@
-"""Unweighted classification and regression metrics for one-dimensional targets."""
+"""Pairwise similarities, distances and unweighted single-output scores."""
 import numpy as np
 from . import _native
+
+
+def nan_euclidean_distances(X, Y=None):
+    """Rescale squared distances by total columns divided by shared columns."""
+    from ._base import _array
+    return _native.nan_distances(_array(X), None if Y is None else _array(Y))
 
 
 def pairwise_kernels(X, Y=None, metric="linear", *, gamma=None, degree=3, coef0=1.):

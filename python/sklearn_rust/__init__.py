@@ -19,6 +19,7 @@ from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectoriz
 from .feature_selection import (
     GenericUnivariateSelect, SelectFdr, SelectFpr, SelectFwe, SelectKBest, SelectPercentile,
 )
+from .impute import KNNImputer, MissingIndicator, SimpleImputer
 from .kernel_approximation import (
     AdditiveChi2Sampler, KernelCenterer, Nystroem, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
 )
@@ -38,7 +39,7 @@ __all__ = [
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",
     "Binarizer", "Normalizer",
-    "SimpleImputer", "VarianceThreshold",
+    "KNNImputer", "MissingIndicator", "SimpleImputer", "VarianceThreshold",
     "GenericUnivariateSelect", "SelectFdr", "SelectFpr", "SelectFwe", "SelectKBest", "SelectPercentile",
     "DummyClassifier", "DummyRegressor",
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
@@ -60,21 +61,6 @@ __all__ = [
     "Nystroem", "KernelRidge",
     "LabelPropagation", "LabelSpreading", "SelfTrainingClassifier",
 ]
-
-
-class SimpleImputer(_Transformer):
-    """Fill numeric NaNs with training means or medians."""
-    _params = ("strategy", "keep_empty_features")
-
-    def __init__(self, *, strategy="mean", keep_empty_features=False):
-        self.strategy = strategy
-        self.keep_empty_features = keep_empty_features
-
-    def fit(self, X, y=None):
-        x = _array(X)
-        model = _native.Impute(x, self.strategy, self.keep_empty_features)
-        self.statistics_ = np.asarray(model.statistics())
-        return self._store(model, x)
 
 
 class VarianceThreshold(_Transformer):

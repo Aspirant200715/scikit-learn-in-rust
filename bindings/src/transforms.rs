@@ -3,7 +3,9 @@ use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{
     feature_selection::{VarianceMask, VarianceThreshold},
-    impute::{Imputation, SimpleImputer, Strategy},
+    impute::{
+        Imputation, KNNImputer, MissingIndicator, NeighborImputation, SimpleImputer, Strategy,
+    },
 };
 
 #[pyclass]
@@ -37,6 +39,62 @@ impl Impute {
             .detach(|| self.0.transform(&x))
             .map_err(invalid)?
             .into_pyarray(py))
+    }
+}
+
+#[pyclass]
+pub struct NeighborFill(NeighborImputation);
+
+#[pymethods]
+impl NeighborFill {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: X<'_>,
+        n_neighbors: usize,
+        weights: &str,
+        keep_empty_features: bool,
+        add_indicator: bool,
+    ) -> PyResult<Self> {
+        let cfg = KNNImputer {
+            n_neighbors,
+            weights: super::neighbors::weighting(weights)?,
+            keep_empty_features,
+            add_indicator,
+        };
+        let x = x.as_array().to_owned();
+        py.detach(|| cfg.fit_owned(x)).map(Self).map_err(invalid)
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.transform(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
+#[pyclass]
+pub struct Indicator(MissingIndicator);
+
+#[pymethods]
+impl Indicator {
+    #[new]
+    fn new(py: Python<'_>, x: X<'_>, all: bool, strict: bool) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        py.detach(|| MissingIndicator::fit_with_options(&x, all, strict))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn features(&self) -> Vec<usize> {
+        self.0.features().to_vec()
+    }
+    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<bool>>> {
+        let x = x.as_array().to_owned();
+        let flags = py
+            .detach(|| self.0.transform(&x).map(|z| z.mapv(|v| v != 0.)))
+            .map_err(invalid)?;
+        Ok(flags.into_pyarray(py))
     }
 }
 
