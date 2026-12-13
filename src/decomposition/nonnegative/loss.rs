@@ -1,4 +1,4 @@
-use super::{Axis, Batch, Features, Matrix, Problem, Result, View, s};
+use super::{Axis, Batch, Features, Matrix, Problem, Products, Result, View, s};
 use std::borrow::Cow;
 
 // Match the lower bound used by the reference multiplicative updates.
@@ -19,7 +19,7 @@ impl Problem<'_> {
     pub(super) fn ratio(&self, a: View<'_>) -> (Cow<'_, Matrix>, Matrix) {
         let b = self.other;
         let beta = self.beta;
-        let (num, mut den) = if let Some((cross, gram)) = &self.normal {
+        let (num, mut den) = if let Products::Squared { cross, gram } = &self.products {
             (Cow::Borrowed(cross), a.dot(gram))
         } else {
             let mut num = Matrix::zeros(a.dim());
@@ -40,13 +40,9 @@ impl Problem<'_> {
                 num.row_mut(i).scaled_add(weight, &row);
             });
             let mut den = Matrix::zeros(a.dim());
-            if beta == 1. {
+            if let Products::Kl(sums) = &self.products {
                 // KL: (W H)^0 = 1, so no dense reconstruction is needed.
-                let mut sums = b.sum_axis(Axis(0));
-                if self.transpose {
-                    sums.mapv_inplace(|v| if v == 0. { 1. } else { v });
-                }
-                den.assign(&sums);
+                den.assign(sums);
             } else {
                 blocks(a, b, |start, mut y| {
                     y.mapv_inplace(|v| {

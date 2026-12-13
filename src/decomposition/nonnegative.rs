@@ -1,6 +1,6 @@
 //! Nonnegative matrix factorization. Store the two factors as
 //! W and Hᵀ internally, so the same subproblem updates either side.
-use crate::{Axis, Matrix, Result, check, csr::Features, mt19937::Mt19937};
+use crate::{Axis, Matrix, Result, Vector, check, csr::Features, mt19937::Mt19937};
 use ndarray::{ArrayView2, ArrayViewMut2, Zip, s};
 
 mod init;
@@ -187,32 +187,54 @@ impl NmfOptions {
     }
 }
 
-// X B and Bᵀ B stay fixed throughout transform. Only fitting a new
-// dictionary or changing the batch invalidates these products.
+// These products stay fixed throughout transform. In particular the
+// KL denominator must never accumulate the L1 term across iterations.
+enum Products {
+    Squared { cross: Matrix, gram: Matrix },
+    Kl(Vector),
+    General,
+}
+
 struct Problem<'a> {
     data: Batch<'a>,
     other: View<'a>,
     transpose: bool,
     reg: Penalty,
     beta: f64,
-    normal: Option<(Matrix, Matrix)>,
+    products: Products,
 }
 
 impl<'a> Problem<'a> {
     fn new(data: Batch<'a>, other: View<'a>, transpose: bool, cfg: &NmfOptions) -> Self {
         let beta = cfg.beta_loss;
+        let products = if beta == 2. {
+            Products::Squared {
+                cross: data.product(transpose, other),
+                gram: other.t().dot(&other),
+            }
+        } else if beta == 1. {
+            let mut sums = other.sum_axis(Axis(0));
+            if transpose {
+                sums.mapv_inplace(|v| if v == 0. { 1. } else { v });
+            }
+            Products::Kl(sums)
+        } else {
+            Products::General
+        };
         Self {
             data,
             other,
             transpose,
             beta,
             reg: cfg.penalty(transpose, other.nrows()),
-            normal: (beta == 2.).then(|| (data.product(transpose, other), other.t().dot(&other))),
+            products,
         }
     }
 
     fn sweep(&self, mut a: Mut<'_>, order: &[usize]) -> Result<f64> {
-        let (cross, gram) = self.normal.as_ref().unwrap();
+        let Products::Squared { cross, gram } = &self.products else {
+            return Err("coordinate descent requires squared loss");
+        };
         let mut violation = 0.;
         for &j in order {
             let curvature = gram[[j, j]] + self.reg.l2;
