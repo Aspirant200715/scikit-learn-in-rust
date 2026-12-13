@@ -157,6 +157,31 @@ count. It queries neighborhoods on demand, so auxiliary storage is linear
 in the number of rows. Worst-case distance work remains quadratic. Sample
 weights can be negative; a point labeled `-1` is noise.
 
+## 📉 Regression with uncertainty
+
+`BayesianRidge` learns the noise precision α and one coefficient precision
+λ. The fitted mean matches ridge with penalty λ/α. `ARDRegression` learns
+a different precision per feature, dropping weights with high precision.
+Use `predict_with_std` for the mean and standard deviation of a new response.
+
+```rust
+use sklearn_rust::{array, linear_model::BayesianRidge};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![[0.], [1.], [2.], [3.]];
+    let fit = BayesianRidge::default().fit(&x, &array![1., 3.2, 4.9, 7.])?;
+    let (mean, std) = fit.predict_with_std(&array![[1.5], [6.]])?;
+    assert!(std[1] > std[0]); // extrapolation is less certain
+    println!("means: {mean}, predictive standard deviations: {std}");
+    Ok(())
+}
+```
+
+Both models store a factored covariance. For wide data this avoids a
+square matrix over features unless you explicitly call `covariance()`.
+[Tests](tests/bayesian.rs) cover a 20,000-feature fit, integer weights,
+uncertainty in unseen directions and pruning every coefficient.
+
 ## 🔎 Neighbors and outliers
 
 `NearestNeighbors` uses exact Euclidean distance. For low-dimensional data
@@ -412,9 +437,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 101 | KNN imputation, polynomial features, categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
+| Rust core in this repository | 103 | Bayesian ridge, ARD, KNN imputation, polynomial features, categorical encoders, feature selection, label spreading, kernel PCA, QDA, random forests, isotonic regression, Lasso, KMeans, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 102 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 100 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

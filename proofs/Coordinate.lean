@@ -62,4 +62,17 @@ theorem inverse_diagonal (variance cross theta scale : Int)
     variance*theta - cross*theta = scale := by
   rw [← Int.sub_mul, reciprocal]
 
+-- Bayesian ridge in one singular direction: the fitted response
+-- alpha*s²*y/(lambda+alpha*s²) and residual lambda*y/(lambda+alpha*s²)
+-- are orthogonal-coordinate contributions. Clear the common denominator.
+theorem ridge_spectral_residual (a l s y : Int) :
+    ((l + a*s*s)*y - a*s*s*y)^2 = (l*y)^2 := by
+  grind
+
+-- The prior variance minus the wide-design correction equals the
+-- posterior variance. A direction with zero energy loses no variance.
+theorem posterior_variance (a l energy : Nat) :
+    (l + a*energy) - a*energy = l := by
+  omega
+
 end Coordinate
