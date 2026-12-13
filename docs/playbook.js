@@ -590,6 +590,58 @@ print("rounds:", fit.n_iter_)
 print(fit.transform(test).round(2))`
   },
   {
+    title: "Does a larger count mean a higher rate?",
+    text: "Compare quiet and busy shifts at two staffing levels. Divide incidents by shifts to get a rate, then use shifts as the sample weight. Ten shifts with one incident and a hundred with ten have the same rate, but the latter group contributes ten times as much evidence. The log link keeps every fitted rate positive.",
+    try: "Change 10 shifts to 100 without changing the 12 incidents. Which fitted rate moves most? Multiply each fitted rate by its shifts and add them. Why does the total stay at 19?",
+    imports: "linear_model::{GlmOptions, PoissonRegressor}",
+    rust: `let x = array![[0.,0.], [1.,0.], [0.,1.], [1.,1.]];
+let incidents = array![2., 12., 1., 4.];
+let shifts = array![40., 10., 40., 40.];
+let rates = &incidents / &shifts;
+let model = PoissonRegressor(GlmOptions {
+    alpha: 0., tol: 1e-10, ..Default::default()
+});
+let fit = model.fit_with_sample_weight(&x, &rates, &shifts)?;
+let fitted = fit.predict(&x)?;
+println!("{fitted:.3}, total {:.2}", fitted.dot(&shifts));`,
+    python: `import numpy as np
+from sklearn_rust import PoissonRegressor
+
+x = [[0,0], [1,0], [0,1], [1,1]]
+incidents = np.array([2, 12, 1, 4])
+shifts = np.array([40, 10, 40, 40])
+rates = incidents / shifts
+model = PoissonRegressor(alpha=0, tol=1e-10)
+fit = model.fit(x, rates, sample_weight=shifts)
+fitted = fit.predict(x)
+print(fitted.round(3), "total", round(fitted @ shifts, 2))`
+  },
+  {
+    title: "How much does a random map distort distance?",
+    text: "Four rows each have 16 entries of 0.25 in separate blocks. Their lengths are one and every squared distance is two. Project 256 columns to eight with a seeded sparse map. Compare the first and third rows: a ratio of 1 means their squared distance survived exactly.",
+    try: "Try 32 and 128 dimensions with the same seed. Does the error always decrease for this pair? Compare the number of stored values with the original 64. A smaller width need not mean fewer stored values.",
+    imports: "csr::CsrMatrix, random_projection::SparseRandomProjection",
+    rust: `let x = CsrMatrix::new(
+    (4, 256), vec![0, 16, 32, 48, 64],
+    (0..64).collect(), vec![0.25; 64],
+)?;
+let fit = SparseRandomProjection::new(8).fit(&x)?;
+let z = fit.transform_sparse(&x)?;
+let rows = z.to_dense(); // only the small output
+let d = &rows.row(0) - &rows.row(2);
+println!("ratio {:.3}, stored {}", d.dot(&d)/2., z.nnz());`,
+    python: `import numpy as np
+from scipy.sparse import csr_matrix
+from sklearn_rust import SparseRandomProjection
+
+x = csr_matrix((np.full(64, .25), np.arange(64),
+                [0, 16, 32, 48, 64]), shape=(4, 256))
+fit = SparseRandomProjection(n_components=8, random_state=0)
+z = fit.fit_transform(x)
+d = z[0] - z[2]
+print("ratio", round(d.multiply(d).sum()/2, 3), "stored", z.nnz)`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",
@@ -616,8 +668,9 @@ let current = 0, language = "rust";
 const steps = [...document.querySelectorAll(".lessons button")];
 function showLesson() {
   const lesson = lessons[current];
+  const imports = lesson.rust.includes("array!") ? `array, ${lesson.imports}` : lesson.imports;
   const sample = language === "python" ? lesson.python :
-    `use sklearn_rust::{array, ${lesson.imports}};\n\nfn main() -> sklearn_rust::Result<()> {\n    ${lesson.rust.replaceAll("\n", "\n    ")}\n    Ok(())\n}`;
+    `use sklearn_rust::{${imports}};\n\nfn main() -> sklearn_rust::Result<()> {\n    ${lesson.rust.replaceAll("\n", "\n    ")}\n    Ok(())\n}`;
   $("question").textContent = lesson.title;
   $("explanation").textContent = lesson.text;
   $("challenge").textContent = lesson.try;

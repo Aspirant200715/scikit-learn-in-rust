@@ -42,8 +42,10 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [kernel ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-ridge),
 [kernel PCA](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-pca),
 [label spreading](https://dmoliveira.github.io/scikit-learn-in-rust/#models/label-spreading),
-[KNN imputation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn-imputer) and
-[Bayesian ridge uncertainty](https://dmoliveira.github.io/scikit-learn-in-rust/#models/bayesian-ridge).
+[KNN imputation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn-imputer),
+[Bayesian ridge uncertainty](https://dmoliveira.github.io/scikit-learn-in-rust/#models/bayesian-ridge),
+[Poisson regression](https://dmoliveira.github.io/scikit-learn-in-rust/#models/poisson) and
+[sparse random projection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/random-projection).
 
 ## 🚀 Quick start
 
@@ -208,7 +210,8 @@ Training accepts dense or CSR inputs. `GlmOptions` controls regularization:
 set `l1_ratio` to mix L1 and L2 penalties on the slopes. `score` reports
 the fraction of deviance explained (D²) relative to predicting the mean.
 Power zero with the identity link reduces to ordinary squared loss.
-[Weighted fits and optimality checks →](tests/glm.rs)
+[Change exposure in 3D](https://dmoliveira.github.io/scikit-learn-in-rust/#models/poisson)
+or inspect the [weighted fits and optimality checks](tests/glm.rs).
 
 ## 🔎 Neighbors and outliers
 
@@ -384,6 +387,9 @@ keeps inputs and outputs in CSR. Its column index stores only sampled weights;
 the [billion-column test](tests/random_projection.rs) exercises this path.
 Calling `inverse_transform` explicitly builds and caches a dense pseudoinverse.
 It finds a minimum-norm reconstruction, so the original row may differ.
+In the [3D distortion lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models/random-projection),
+watch pairs of equally distant rows stretch or compress as the output
+width changes. [Rust surface generator →](examples/projection_surface.rs)
 
 ## 🧩 Fill missing values
 

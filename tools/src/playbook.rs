@@ -215,6 +215,26 @@ pub fn lessons() -> Result<()> {
         error.as_f64().is_some_and(|e| e < 1e-12),
         "Bayesian predictive uncertainty disagrees with Rust: {error}"
     );
+    let error = browser.eval(
+        "
+        const {models} = await import('./models.js');
+        const {rates,rateChecks} = await import('./rate-data.js');
+        const {sketches,angleChecks} = await import('./projection-data.js');
+        const poisson = models.find(m=>m.id==='poisson');
+        const projection = models.find(m=>m.id==='random-projection');
+        const errors = rates.flatMap(([,ref],i)=>{
+            const {height} = poisson.build(10+5*i);
+            return rateChecks.map((p,j)=>Math.abs(height(...p)-ref[j]));
+        });
+        return Math.max(...errors,...sketches.flatMap(([,,ref],i)=>{
+            const {height} = projection.build(8*(i+1));
+            return angleChecks.map((p,j)=>Math.abs(2*height(...p)-ref[j]));
+        }));",
+    )?;
+    ensure!(
+        error.as_f64().is_some_and(|e| e < 1e-12),
+        "rate or distance surface disagrees with Rust: {error}"
+    );
     for width in [1280, 390] {
         check_viewer(&mut browser, width)?;
         let probes=browser.eval("const a=el('offset'), read=()=>el('projectionResult').value;

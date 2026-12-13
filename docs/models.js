@@ -2,6 +2,8 @@ import {trees,corrections,mean,rate,mse} from "./forest-data.js";
 import {anchors,ridgeWeights,rings,axes,moons,diffusion} from "./kernel-data.js";
 import {sensors,probes} from "./imputation-data.js";
 import {checks,locations,posteriors} from "./uncertainty-data.js";
+import {rateChecks,rates} from "./rate-data.js";
+import {sketches} from "./projection-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -294,6 +296,35 @@ function bayesianRidge(pairs) {
   };
 }
 
+function poisson(shifts) {
+  const [[bias,a,b]] = rates[(shifts-10)/5];
+  const predict = (x,z) => Math.exp(bias+a*x+b*z);
+  return {
+    height:predict, pitch:.49,
+    pins:rateChecks.slice(0,2).map(([x,z])=>[x,z,`${fmt(predict(x,z))} / SHIFT`]),
+    readout:`Busy, low staffing: ${fmt(12/shifts)} observed · ${fmt(predict(1,0))} fitted per shift`
+  };
+}
+
+function projection(k) {
+  const [g,stored] = sketches[k/8-1];
+  // Each angle picks a unit vector in a different plane. If B contains
+  // the four projected basis vectors, g = BBᵀ and ||vB||² = v g vᵀ.
+  function ratio(x,z) {
+    const a = 2*Math.PI*x, b = 2*Math.PI*z;
+    const u = Math.cos(a), v = Math.sin(a), s = -Math.cos(b), t = -Math.sin(b);
+    return (u*(g[0]*u+g[1]*v+g[2]*s+g[3]*t) +
+            v*(g[4]*u+g[5]*v+g[6]*s+g[7]*t) +
+            s*(g[8]*u+g[9]*v+g[10]*s+g[11]*t) +
+            t*(g[12]*u+g[13]*v+g[14]*s+g[15]*t))/2;
+  }
+  const pins = [[.25,.5],[.75,.25]].map(([x,z])=>[x,z,`${fmt(ratio(x,z))}×`]);
+  return {
+    height:(x,z)=>ratio(x,z)/2, pitch:.63, pins,
+    readout:`First pair: ${fmt(ratio(0,0))}× squared distance · ${stored} of ${4*k} entries stored`
+  };
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -402,5 +433,17 @@ export const models = [
     title:"Where is a prediction less certain?",
     text:"Height is the predicted standard deviation of a new observation. Eight dots lie on one diagonal. The two rings are equally far from the center, but only one lies along that diagonal. Add training pairs across it. Which uncertainty falls faster?",
     label:"Extra pairs", range:[0,posteriors.length-1,1,0]
+  },
+  {
+    id:"poisson", name:"Poisson regression", build:poisson,
+    title:"How long did it take to see 12 incidents?",
+    text:"Height is the predicted incident rate per shift. The axes run from quiet to busy and from low to high staffing. The busy, low-staffing group reported 12 incidents. Increase its shifts, keeping the other groups at 40 shifts each. Rust refits all four rates together.",
+    label:"Shifts observed", range:[10,100,5,10]
+  },
+  {
+    id:"random-projection", name:"Sparse random projection", build:projection,
+    title:"Which distances survive compression?",
+    text:"Each axis rotates one vector through a full circle. The two circles occupy separate planes in 256 dimensions, so every pair starts the same distance apart. Halfway up means the squared distance is unchanged. Peaks stretch pairs and valleys compress them. Increase k and look for a flatter surface.",
+    label:"Dimensions k", range:[8,8*sketches.length,8,8]
   }
 ];

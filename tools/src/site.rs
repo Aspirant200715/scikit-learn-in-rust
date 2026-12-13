@@ -108,6 +108,8 @@ pub fn stage() -> Result<()> {
         ("kernel", "kernel_surfaces"),
         ("imputation", "imputation_surface"),
         ("uncertainty", "uncertainty_surface"),
+        ("rate", "rate_surface"),
+        ("projection", "projection_surface"),
     ] {
         let data = fs::File::create(out.join(format!("{name}-data.js")))?;
         super::run(
