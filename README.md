@@ -70,6 +70,16 @@ Both require `alpha > 0` and report `n_iter_`, `dual_gap_` and `converged_`.
 For `ElasticNet(l1_ratio=0)`, the equivalent ridge penalty is `alpha * n_samples`
 because the two estimators scale the squared error differently.
 
+`LogisticRegression` fits binary and multiclass models on dense or CSR data
+with L-BFGS. Set `alpha` for L2 regularization (equivalently `1 / C`).
+Sample weights and `class_weight="balanced"` are supported. See the
+[held-out Iris comparison](tests/test_linear_model.py).
+
+`DBSCAN` finds clusters in dense Euclidean data without choosing a cluster
+count. It queries neighborhoods on demand, so auxiliary storage is linear
+in the number of rows. Worst-case distance work remains quadratic. Sample
+weights can be negative; a point labeled `-1` is noise.
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -128,9 +138,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 54 | PCA, ridge, Lasso, ElasticNet, KMeans, nearest neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 56 | PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, nearest neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 149 | Forests, boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 147 | Forests, boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

@@ -190,6 +190,37 @@ for alpha in [0.4, 2.0]:
     print(round(fit.coef_[0], 1))  # 2.4, then 0.0`
   },
   {
+    title: "What does a logistic score mean?",
+    text: "A binary model fits a line in log-odds. The sigmoid turns each score into a probability for the second class. Symmetric training data puts the boundary at zero. At x = 2, the probability of class 1 is about 0.88.",
+    try: "Raise alpha to 10. How does stronger regularization change the confidence at x = 2? Try −2 and compare the two columns.",
+    imports: "linear_model::LogisticRegression",
+    rust: `let x = array![[-2.], [-1.], [1.], [2.]];
+let y = array![0, 0, 1, 1];
+let fit = LogisticRegression::new().with_alpha(1.).fit(&x, &y)?;
+let p = fit.predict_proba(&array![[0.], [2.]])?;
+println!("{:?}", p.column(1)); // 0.50, 0.88`,
+    python: `from sklearn_rust import LogisticRegression
+
+x, y = [[-2], [-1], [1], [2]], [0, 0, 1, 1]
+fit = LogisticRegression(alpha=1).fit(x, y)
+p = fit.predict_proba([[0], [2]])
+print(p[:, 1].round(2))  # [0.50 0.88]`
+  },
+  {
+    title: "Which points connect a cluster?",
+    text: "DBSCAN counts each point and its neighbors within a radius. At radius 1, only 1 and 8 reach the minimum count of three. Each brings two border points into its cluster. The isolated point at 14 gets the noise label −1.",
+    try: "Lower min_samples to 2, then increase the radius to 5. Which gap closes? Check whether 14 is still noise.",
+    imports: "cluster::DBSCAN",
+    rust: `let x = array![[0.], [1.], [2.], [7.], [8.], [9.], [14.]];
+let labels = DBSCAN::new(1.).with_min_samples(3).fit_predict(&x)?;
+println!("{labels:?}"); // [0, 0, 0, 1, 1, 1, -1]`,
+    python: `from sklearn_rust import DBSCAN
+
+x = [[0], [1], [2], [7], [8], [9], [14]]
+fit = DBSCAN(eps=1, min_samples=3)
+print(fit.fit_predict(x))  # [0 0 0 1 1 1 -1]`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",
