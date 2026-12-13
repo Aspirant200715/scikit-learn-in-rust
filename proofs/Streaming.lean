@@ -56,4 +56,35 @@ theorem squared_distance (x y : Int) :
   · rw [Int.mul_eq_zero]
     omega
 
+-- A sparse row can be projected before centering. Each triple contains
+-- a value, its training mean and the corresponding component loading.
+theorem center_after_projection (xs : List (Int × Int × Int)) :
+    (xs.map (fun p => (p.1 - p.2.1) * p.2.2)).sum =
+    (xs.map (fun p => p.1 * p.2.2)).sum - (xs.map (fun p => p.2.1 * p.2.2)).sum := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.map_cons, List.sum_cons, ih]
+    rw [Int.sub_mul]
+    omega
+
+-- The projection lab uses rows (a,−2), (a,0), (a,2). For direction (u,v),
+-- the sum of squared scores is bounded by the larger column energy times
+-- the squared direction length. The two coordinate axes attain the bound
+-- in their respective regimes. Centering is the special case a = 0.
+def energy (a u v : Int) :=
+  (a*u-2*v)*(a*u-2*v) + (a*u)*(a*u) + (a*u+2*v)*(a*u+2*v)
+
+theorem lab_horizontal (a u v : Int) (h : 8 ≤ 3*a*a) :
+    energy a u v ≤ energy a 1 0 * (u*u + v*v) := by
+  have bound := Int.mul_le_mul_of_nonneg_right h (square_nonneg v)
+  unfold energy
+  grind
+
+theorem lab_vertical (a u v : Int) (h : 3*a*a ≤ 8) :
+    energy a u v ≤ energy a 0 1 * (u*u + v*v) := by
+  have bound := Int.mul_le_mul_of_nonneg_right h (square_nonneg u)
+  unfold energy
+  grind
+
 end Streaming
