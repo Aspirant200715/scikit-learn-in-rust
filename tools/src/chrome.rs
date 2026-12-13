@@ -32,7 +32,7 @@ pub struct Browser {
     session: Option<Value>,
     seq: u64,
     download: Option<String>,
-    loaded: Option<String>,
+    committed: Option<String>,
 }
 
 fn executable() -> PathBuf {
@@ -112,7 +112,7 @@ impl Browser {
             session: None,
             seq: 0,
             download: None,
-            loaded: None,
+            committed: None,
         };
         browser.call(
             "Browser.setDownloadBehavior",
@@ -127,7 +127,6 @@ impl Browser {
         browser.session = Some(session["sessionId"].clone());
         browser.call("Page.bringToFront", json!({}))?;
         browser.call("Page.enable", json!({}))?;
-        browser.call("Page.setLifecycleEventsEnabled", json!({"enabled":true}))?;
         browser.call("Runtime.enable", json!({}))?;
         browser.call(
             "Emulation.setEmulatedMedia",
@@ -138,7 +137,9 @@ impl Browser {
 
     fn receive(&mut self, deadline: Instant) -> Result<Value> {
         loop {
-            ensure!(Instant::now() < deadline, "Chrome command timed out");
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            ensure!(!remaining.is_zero(), "Chrome command timed out");
+            self.socket.get_ref().set_read_timeout(Some(remaining))?;
             let Message::Text(body) = self.socket.read()? else {
                 continue;
             };
@@ -147,10 +148,10 @@ impl Browser {
                 Some("Runtime.exceptionThrown") => {
                     bail!("browser exception: {}", v["params"]["exceptionDetails"])
                 }
-                // A fast loopback page can finish while call() is still
-                // waiting for Page.navigate's reply. Remember that event.
-                Some("Page.lifecycleEvent") if v["params"]["name"] == "load" => {
-                    self.loaded = v["params"]["loaderId"].as_str().map(str::to_owned);
+                // Frame commit can precede the Page.navigate response. Only the
+                // top-level document is relevant; subresources may still be loading.
+                Some("Page.frameNavigated") if v["params"]["frame"]["parentId"].is_null() => {
+                    self.committed = v["params"]["frame"]["loaderId"].as_str().map(str::to_owned);
                 }
                 Some("Browser.downloadProgress") if v["params"]["state"] == "completed" => {
                     self.download = v["params"]["guid"].as_str().map(str::to_owned);
@@ -165,13 +166,22 @@ impl Browser {
     }
 
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.call_with_timeout(method, params, TIMEOUT)
+    }
+
+    fn call_with_timeout(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value> {
         self.seq += 1;
         let mut msg = json!({"id":self.seq,"method":method,"params":params});
         if let Some(session) = &self.session {
             msg["sessionId"] = session.clone();
         }
         self.socket.send(Message::text(msg.to_string()))?;
-        let deadline = Instant::now() + TIMEOUT;
+        let deadline = Instant::now() + timeout;
         loop {
             let mut v = self
                 .receive(deadline)
@@ -201,23 +211,37 @@ impl Browser {
         // Fragment-only navigations reuse the document and have no loader.
         if let Some(loader) = status["loaderId"].as_str() {
             let deadline = Instant::now() + TIMEOUT;
-            while self.loaded.as_deref() != Some(loader) {
+            while self.committed.as_deref() != Some(loader) {
                 self.receive(deadline)
-                    .with_context(|| format!("loading {url}"))?;
+                    .with_context(|| format!("committing navigation to {url}"))?;
             }
         }
-        self.eval("await document.fonts.ready; await frame()")?;
+        // Read the actual document state instead of depending on delivery of
+        // a one-shot lifecycle notification. Allow for cold software WebGL on CI.
+        self.evaluate(
+            "if (document.readyState !== 'complete') {
+                await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
+             }
+             await document.fonts.ready; await frame()",
+            Duration::from_secs(75),
+        )
+        .with_context(|| format!("loading {url}"))?;
         Ok(())
     }
 
     pub fn eval(&mut self, body: &str) -> Result<Value> {
+        self.evaluate(body, TIMEOUT)
+    }
+
+    fn evaluate(&mut self, body: &str, timeout: Duration) -> Result<Value> {
         let expr = format!(
             "(async()=>{{const el=id=>document.getElementById(id),frame=()=>new Promise(requestAnimationFrame);{body}}})()"
         );
-        let mut v = self.call(
+        let mut v = self.call_with_timeout(
             "Runtime.evaluate",
             json!({"expression":expr,"awaitPromise":true,
-            "returnByValue":true,"userGesture":true,"timeout":20000}),
+            "returnByValue":true,"userGesture":true,"timeout":timeout.as_millis()-1000}),
+            timeout,
         )?;
         ensure!(
             v["exceptionDetails"].is_null(),

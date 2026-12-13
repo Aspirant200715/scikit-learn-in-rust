@@ -6,6 +6,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::Arc,
     thread,
     time::Duration,
 };
@@ -178,17 +179,23 @@ pub fn serve(port: u16) -> Result<String> {
     let root = Path::new(SITE)
         .canonicalize()
         .context("run cargo xtask site first")?;
-    let server = Server::http(("127.0.0.1", port)).map_err(|err| anyhow!("{err}"))?;
+    let server = Arc::new(Server::http(("127.0.0.1", port)).map_err(|err| anyhow!("{err}"))?);
     let addr = format!("http://{}/", server.server_addr());
-    thread::spawn(move || {
-        for req in server.incoming_requests() {
-            if let Some((file, mime)) = file(&root, req.url()) {
-                let content_type = Header::from_bytes("Content-Type", mime).unwrap();
-                let _ = req.respond(Response::from_file(file).with_header(content_type));
-            } else {
-                let _ = req.respond(Response::empty(404));
+    // A paused large module transfer must not block CSS, fonts or the
+    // module imports the browser needs to finish loading the document.
+    for _ in 0..6 {
+        let server = Arc::clone(&server);
+        let root = root.clone();
+        thread::spawn(move || {
+            for req in server.incoming_requests() {
+                if let Some((file, mime)) = file(&root, req.url()) {
+                    let content_type = Header::from_bytes("Content-Type", mime).unwrap();
+                    let _ = req.respond(Response::from_file(file).with_header(content_type));
+                } else {
+                    let _ = req.respond(Response::empty(404));
+                }
             }
-        }
-    });
+        });
+    }
     Ok(addr)
 }
