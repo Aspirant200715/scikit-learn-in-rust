@@ -1,16 +1,17 @@
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha512};
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read, Write},
+    net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
     thread,
     time::Duration,
 };
-use tiny_http::{Header, Response, Server};
 
 pub const SITE: &str = "target/site";
 
@@ -182,23 +183,89 @@ pub fn serve(port: u16) -> Result<String> {
     let root = Path::new(SITE)
         .canonicalize()
         .context("run cargo xtask site first")?;
-    let server = Arc::new(Server::http(("127.0.0.1", port)).map_err(|err| anyhow!("{err}"))?);
-    let addr = format!("http://{}/", server.server_addr());
-    // A paused large module transfer must not block CSS, fonts or the
-    // module imports the browser needs to finish loading the document.
-    for _ in 0..6 {
-        let server = Arc::clone(&server);
+    preview(root, port)
+}
+
+fn preview(root: PathBuf, port: u16) -> Result<String> {
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    let addr = format!("http://{}/", listener.local_addr()?);
+    // Accept directly on each worker. Queuing persistent connections in a
+    // shared task pool can strand a module behind Chrome's idle sockets.
+    let listener = Arc::new(listener);
+    for _ in 0..12 {
+        let listener = Arc::clone(&listener);
         let root = root.clone();
         thread::spawn(move || {
-            for req in server.incoming_requests() {
-                if let Some((file, mime)) = file(&root, req.url()) {
-                    let content_type = Header::from_bytes("Content-Type", mime).unwrap();
-                    let _ = req.respond(Response::from_file(file).with_header(content_type));
-                } else {
-                    let _ = req.respond(Response::empty(404));
-                }
+            for stream in listener.incoming().map_while(io::Result::ok) {
+                let _ = respond(stream, &root);
             }
         });
     }
     Ok(addr)
+}
+
+// One bounded GET or HEAD per connection. A stalled reader or preconnect
+// releases its worker even if the browser never sends another request.
+fn respond(mut stream: TcpStream, root: &Path) -> Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+    let mut buf = [0; 16384];
+    let mut len = 0;
+    loop {
+        let n = stream.read(&mut buf[len..])?;
+        if n == 0 {
+            return Ok(());
+        }
+        len += n;
+        let mut headers = [httparse::EMPTY_HEADER; 64];
+        let mut request = httparse::Request::new(&mut headers);
+        if request.parse(&buf[..len])?.is_partial() {
+            continue;
+        }
+        let head = match request.method {
+            Some("GET") => false,
+            Some("HEAD") => true,
+            _ => {
+                stream.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nAllow: GET, HEAD\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+                return Ok(());
+            }
+        };
+        let Some((mut body, mime)) = request.path.and_then(|url| file(root, url)) else {
+            stream.write_all(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )?;
+            return Ok(());
+        };
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.metadata()?.len()
+        )?;
+        if !head {
+            io::copy(&mut body, &mut stream)?;
+        }
+        return Ok(());
+    }
+}
+
+#[test]
+fn modules_load_while_other_connections_are_idle() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("viewer.js"), "export const ready = true;")?;
+    let url = preview(root.path().canonicalize()?, 0)?;
+    let addr = url.trim_start_matches("http://").trim_end_matches('/');
+    let _idle = (0..6)
+        .map(|_| TcpStream::connect(addr))
+        .collect::<io::Result<Vec<_>>>()?;
+    let mut client = TcpStream::connect(addr)?;
+    client.set_read_timeout(Some(Duration::from_secs(2)))?;
+    client.write_all(b"GET /viewer.js?v=1 HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+    let mut response = String::new();
+    client.read_to_string(&mut response)?;
+    ensure!(
+        response.starts_with("HTTP/1.1 200 OK")
+            && response.ends_with("\r\n\r\nexport const ready = true;"),
+        "unexpected response {response}"
+    );
+    Ok(())
 }
