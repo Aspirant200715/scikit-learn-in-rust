@@ -6,7 +6,7 @@ from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .decomposition import IncrementalPCA, PCA, TruncatedSVD
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
-from .linear_model import ElasticNet, Lasso, LinearRegression, Ridge
+from .linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 
 __all__ = [
@@ -19,7 +19,7 @@ __all__ = [
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
     "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",
     "IncrementalPCA", "PCA", "TruncatedSVD",
-    "ElasticNet", "Lasso",
+    "ElasticNet", "Lasso", "LogisticRegression",
 ]
 
 
