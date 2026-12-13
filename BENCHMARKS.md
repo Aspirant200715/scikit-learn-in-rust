@@ -82,6 +82,25 @@ The dense number is an allocation calculation, not a measured comparison.
 Vocabulary size, document length and class count all matter: the classifier
 still stores dense counts and weights for each class × feature.
 
+## Clustering a million sparse rows
+
+```sh
+cargo build --locked --release --example cluster_stream
+/usr/bin/time -l target/release/examples/cluster_stream  # macOS; use -v on Linux
+```
+
+The [mini-batch example](examples/cluster_stream.rs) generates 1,000,000
+synthetic documents in batches of at most 8,192. Each row has four nonzero
+terms among 16,384 features: one strong topic signal and three random
+terms. One local run took **0.41 s** and used **9,486,336 bytes (9.05 MiB)
+peak RSS**, including data generation, 123 updates and 1,024 fresh predictions.
+The eight clusters recovered the eight topics up to a permutation. Mean
+squared distance to the nearest center was 2.9993 on the fresh rows.
+
+The retained center matrix is dense, so its size depends on the number
+of clusters and features. `compute_labels` is off here. The synthetic
+topics are well separated, and the example does not retain earlier batches.
+
 ## A million local density estimates
 
 ```sh

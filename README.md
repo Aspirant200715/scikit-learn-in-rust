@@ -343,6 +343,33 @@ accept sample weights and row subsampling. Use `staged_predict` to evaluate
 each stage on validation rows after a single fit. [Compare every stage to
 scikit-learn](tests/test_boosting.py) or [explore the same grid as the forest](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting).
 
+## 🗃️ Cluster a stream
+
+`KMeans` runs Lloyd iterations over the entire dataset. `MiniBatchKMeans`
+updates each center with the weighted mean of the rows assigned to it,
+including the weight accumulated in earlier batches. Both accept dense
+and CSR matrices, explicit starting centers, random rows or greedy
+k-means++ initialization. `transform` returns distances to all centers;
+`score` returns negative inertia.
+
+```rust
+use sklearn_rust::{array, cluster::MiniBatchKMeans};
+
+fn main() -> sklearn_rust::Result<()> {
+    let mut fit = MiniBatchKMeans::new(2).partial_fit(&array![[0.], [2.], [8.], [10.]])?;
+    fit.partial_fit(&array![[1.], [12.]])?;
+    println!("centers: {}", fit.centers());
+    println!("groups: {}", fit.predict(&array![[1.], [9.]])?);
+    Ok(())
+}
+```
+
+Use `partial_fit` to process each supplied batch once. `fit` instead draws
+weighted batches with replacement and monitors smoothed inertia. Set
+`compute_labels: false` to skip the final labeling pass. The
+[stream example](examples/cluster_stream.rs) clusters a million sparse
+documents in [9.05 MiB peak RSS](BENCHMARKS.md#clustering-a-million-sparse-rows).
+
 ## 🗂️ Sparse text classification
 
 Fit the vocabulary on the training documents and reuse it for predictions:
@@ -488,9 +515,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 109 | Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, KMeans, DBSCAN, TF-IDF |
+| Rust core in this repository | 110 | Mini-batch K-means, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, DBSCAN, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 94 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 93 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

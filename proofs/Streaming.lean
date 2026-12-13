@@ -48,6 +48,17 @@ theorem centroid_step (n total squares old mean : Int)
   have nonneg : 0 ≤ n*((old-mean)*(old-mean)) := Int.mul_nonneg hn (square_nonneg _)
   omega
 
+-- The online centroid update minimizes the prior mass times the movement
+-- cost plus the new batch's SSE, for fixed assignments. No old rows needed.
+theorem mini_batch_step (a b old total squares next candidate : Int)
+    (ha : 0 ≤ a) (hb : 0 ≤ b) (h : a*old + total = (a+b)*next) :
+    a*(next-old)^2 + sse b total squares next ≤
+    a*(candidate-old)^2 + sse b total squares candidate := by
+  have bound := centroid_step (a+b) (a*old+total) (squares+a*old*old)
+    candidate next (by omega) h
+  unfold sse at *
+  grind
+
 -- Squared distance is nonnegative and exactly zero only for equal coordinates.
 theorem squared_distance (x y : Int) :
     0 ≤ (x-y)*(x-y) ∧ ((x-y)*(x-y) = 0 ↔ x = y) := by

@@ -1,5 +1,6 @@
 use sklearn_rust::{
-    cluster::{DBSCAN, KMeans},
+    cluster::{CentroidInit, DBSCAN, KMeans, MiniBatchKMeans},
+    csr::Features,
     *,
 };
 
@@ -60,5 +61,109 @@ fn separated_clouds_and_degenerate_rows() -> Result<()> {
     let same = Matrix::ones((5, 2));
     assert_eq!(KMeans::new(3).fit(&same)?.inertia, 0.);
     assert!(KMeans::new(0).fit(&x).is_err());
+    Ok(())
+}
+
+#[test]
+fn weighted_lloyd_repairs_empty_centers_and_scores_held_out_rows() -> Result<()> {
+    let x = array![[0., 0.], [0., 2.], [8., 0.], [8., 2.], [100., 100.]];
+    let weights = array![1., 3., 3., 1., 0.];
+    let sparse = Features::from(&x).to_csr()?;
+    let init = CentroidInit::Centers(Matrix::zeros((2, 2)));
+    let fit = KMeans::new(2).fit_with_options(&sparse, Some(&weights), &init, None, 0.)?;
+    assert_eq!(fit.centers, array![[0., 1.5], [8., 0.5]]);
+    assert_eq!(fit.inertia, 6.);
+    assert_eq!(fit.score_with_sample_weight(&x, &weights)?, -6.);
+    let query = array![[0., 0.5], [8., 2.5]];
+    assert_eq!(fit.predict(&query)?, array![0, 1]);
+    assert_eq!(fit.score(&query)?, -5.);
+    assert_eq!(fit.transform(&query)?.diag(), array![1., 2.]);
+    Ok(())
+}
+
+#[test]
+fn partial_fit_matches_weighted_means_and_rejects_bad_batches_atomically() -> Result<()> {
+    let cfg = MiniBatchKMeans {
+        init: CentroidInit::Centers(array![[0., 0.], [8., 0.]]),
+        reassignment_ratio: 0.,
+        ..MiniBatchKMeans::new(2)
+    };
+    let a = array![[0., 1.], [2., 1.], [7., 0.], [9., 0.]];
+    let mut model = cfg.partial_fit_with_sample_weight(&a, &array![1., 3., 1., 1.])?;
+    assert_eq!(model.centers(), &array![[1.5, 1.], [8., 0.]]);
+    let b = Features::from(&array![[3., 0.]]).to_csr()?;
+    model.partial_fit_with_sample_weight(&b, &array![2.])?;
+    assert_eq!(model.count(), 5);
+    assert_eq!(model.n_steps, 2);
+    assert_eq!(model.counts(), &array![6., 2.]);
+    assert_eq!(model.centers(), &array![[2., 2. / 3.], [8., 0.]]);
+    assert_eq!(model.labels.as_ref(), Some(&array![0]));
+    assert_eq!(
+        model.inertia,
+        Some(-model.score_with_sample_weight(&b, &array![2.])?)
+    );
+    let before = model.centers().clone();
+    assert!(model.partial_fit(&array![[1.]]).is_err());
+    assert!(model.partial_fit(&array![[f64::MAX, 0.]]).is_err());
+    assert!(
+        model
+            .partial_fit_with_sample_weight(&a, &array![1., -1., 1., 2.])
+            .is_err()
+    );
+    assert_eq!(model.n_steps, 2);
+    assert_eq!(model.centers(), &before);
+    assert_eq!(model.counts(), &array![6., 2.]);
+    Ok(())
+}
+
+#[test]
+fn mini_batches_are_seeded_and_use_all_steps_without_early_stopping() -> Result<()> {
+    let x = Matrix::from_shape_fn((173, 8), |(i, j)| {
+        if i % 3 == j {
+            1. + (i % 11) as f64 / 100.
+        } else {
+            0.
+        }
+    });
+    let w = Vector::from_shape_fn(173, |i| (i % 5) as f64);
+    let sparse = Features::from(&x).to_csr()?;
+    for init in [CentroidInit::Random, CentroidInit::KMeansPlusPlus] {
+        let cfg = MiniBatchKMeans {
+            init,
+            n_init: Some(3),
+            seed: 17,
+            batch_size: 21,
+            max_iter: 7,
+            max_no_improvement: None,
+            ..MiniBatchKMeans::new(3)
+        };
+        let a = cfg.fit_with_sample_weight(&x, &w)?;
+        let b = cfg.fit_with_sample_weight(&sparse, &w)?;
+        assert_eq!(a.n_steps, 7 * 173 / 21);
+        assert_eq!(a.n_iter, Some(7));
+        assert_eq!(a.centers(), b.centers());
+        assert_eq!(a.counts(), b.counts());
+        assert_eq!(a.labels, b.labels);
+        assert_eq!(a.labels.as_ref(), Some(&a.predict(&sparse)?));
+        assert!((b.inertia.unwrap() + b.score_with_sample_weight(&x, &w)?).abs() < 1e-12);
+        assert!(a.inertia.unwrap() < 0.6);
+        let stream = MiniBatchKMeans {
+            compute_labels: false,
+            ..cfg
+        }
+        .partial_fit(&x)?;
+        assert!(stream.inertia.is_none() && stream.labels.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_center_distance_keeps_small_unshared_coordinates() -> Result<()> {
+    let x = array![[1e12, 1.], [1e12, 2.]];
+    let query = Features::from(&array![[1e12, 0.]]).to_csr()?;
+    let centers =
+        KMeans::new(2).fit_with_options(&x, None, &CentroidInit::Centers(x.clone()), None, 0.)?;
+    assert_eq!(centers.transform(&query)?, array![[1., 2.]]);
+    assert_eq!(centers.predict(&query)?, array![0]);
     Ok(())
 }

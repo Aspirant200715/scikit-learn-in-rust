@@ -2,6 +2,7 @@
 mod sampling;
 const SIZE: usize = 624;
 
+#[derive(Clone)]
 pub(crate) struct Mt19937 {
     state: [u32; SIZE],
     pos: usize,
