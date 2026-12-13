@@ -355,6 +355,36 @@ print(model.covariance_)
 print(model.mahalanobis(q).round(2))  # [1.21 6.68]`
   },
   {
+    title: "How much does class shape matter?",
+    text: "Reflect the six observations across the horizontal midline to form a second class. Each group has the same center, size and marginal variances. Their correlations have opposite signs. Linear discriminant analysis pools those correlations, while QDA can use them to classify the two probes.",
+    try: "Set reg_param to 1. Both classes now have identity covariance. What probability does each model assign to class 1? Rotate the 3D view overhead and try 0.01.",
+    imports: "discriminant_analysis::{LinearDiscriminantAnalysis as Lda, QuadraticDiscriminantAnalysis as Qda}",
+    rust: `let x = array![
+    [0.125,0.75],[0.25,0.875],[0.375,0.5625],
+    [0.625,0.4375],[0.75,0.125],[0.875,0.25],
+    [0.125,0.25],[0.25,0.125],[0.375,0.4375],
+    [0.625,0.5625],[0.75,0.875],[0.875,0.75]
+];
+let y = array![0,0,0,0,0,0,1,1,1,1,1,1];
+let q = array![[0.7,0.7],[0.7,0.3]];
+let mut qda = Qda::new();
+qda.reg_param = 0.02;
+for fit in [Lda::new().fit(&x,&y)?, qda.fit(&x,&y)?] {
+    println!("{:.2}", fit.predict_proba(&q)?.column(1));
+}`,
+    python: `from sklearn_rust import LinearDiscriminantAnalysis as LDA
+from sklearn_rust import QuadraticDiscriminantAnalysis as QDA
+
+points = [[.125,.25],[.25,.125],[.375,.4375],
+          [.625,.5625],[.75,.875],[.875,.75]]
+x = [[a, 1-b] for a, b in points] + points
+y = [0]*6 + [1]*6
+q = [[.7,.7],[.7,.3]]
+for model in [LDA(), QDA(reg_param=.02)]:
+    p = model.fit(x, y).predict_proba(q)
+    print(p[:, 1].round(2))  # [.50 .50], then [.78 .22]`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",

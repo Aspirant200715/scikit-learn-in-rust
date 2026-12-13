@@ -36,8 +36,9 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [decision trees](https://dmoliveira.github.io/scikit-learn-in-rust/#models/tree),
 [random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest),
 [gradient boosting](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting),
-[local outlier detection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lof) and
-[covariance shrinkage](https://dmoliveira.github.io/scikit-learn-in-rust/#models/covariance).
+[local outlier detection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lof),
+[covariance shrinkage](https://dmoliveira.github.io/scikit-learn-in-rust/#models/covariance) and
+[quadratic discriminant analysis](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda).
 
 ## 🚀 Quick start
 
@@ -150,6 +151,13 @@ center and covariance using seeded FastMCD. For large inputs, the search
 uses up to 500 starts on shuffled subsets before full-data refinement.
 See the [scikit-learn comparisons](tests/test_covariance.py).
 
+`LinearDiscriminantAnalysis` shares one covariance across classes. Its
+default SVD solver can project wide data without forming a dense feature
+covariance. `QuadraticDiscriminantAnalysis` fits a separate shape per class.
+Both support class priors, probabilities and regularized eigen solvers.
+[Compare the two decision rules](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda)
+on classes with the same center and opposite correlations.
+
 ## 🌳 Decision trees
 
 `DecisionTreeClassifier` and `DecisionTreeRegressor` fit dense inputs with
@@ -230,9 +238,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 78 | Covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 80 | LDA, QDA, covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 125 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 123 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -254,7 +262,7 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 - [Lean 4](proofs/) checks identities behind [shard merging, fourth moments and covariance shrinkage](proofs/Streaming.lean), clustering,
   [KD-tree pruning, voting and local density](proofs/Neighbors.lean),
   [tree split gains, forest averaging and residual shrinkage](proofs/Baselines.lean),
-  [naive Bayes likelihoods](proofs/NaiveBayes.lean) and
+  [naive Bayes likelihoods and Gaussian discriminants](proofs/NaiveBayes.lean) and
   [coordinate minimization and block inversion](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
 - [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers,

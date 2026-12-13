@@ -189,6 +189,21 @@ function shrinkage(alpha) {
   };
 }
 
+function qda(reg) {
+  const positive = [[.125,.25],[.25,.125],[.375,.4375],[.625,.5625],[.75,.875],[.875,.75]];
+  const dots = [...positive.map(([x,z])=>[x,1-z]), ...positive];
+  const moment = (i,j) => positive.reduce((s,p)=>s+(p[i]-.5)*(p[j]-.5),0)/positive.length;
+  const a = (1-reg)*moment(0,0)+reg, c = (1-reg)*moment(1,1)+reg;
+  const b = (1-reg)*moment(0,1);
+  // Equal means, determinants and priors: only the cross term survives.
+  const p = (x,z) => 1/(1+Math.exp(-2*b*(x-.5)*(z-.5)/(a*c-b*b)));
+  return {
+    height:p, dots, pitch:.62,
+    pins:[[.7,.7],[.7,.3]].map(([x,z])=>[x,z,`P = ${fmt(p(x,z))}`]),
+    readout:`Class 1 probability: ${fmt(p(.7,.7))} and ${fmt(p(.7,.3))}`
+  };
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -261,5 +276,11 @@ export const models = [
     title:"Can two equally distant points look different?",
     text:"Both probes are equally far from the mean. The fitted Gaussian gives more weight to points along the data’s diagonal. Height is density relative to the peak. Raise shrinkage to 1 to give every direction the same variance.",
     label:"Shrinkage α", range:[0,1,.01,.25]
+  },
+  {
+    id:"qda", name:"Quadratic discriminant analysis", build:qda,
+    title:"Can classes share a center and still be separable?",
+    text:"One class follows the rising diagonal and the other follows the falling diagonal. Their centers coincide, so a shared covariance gives a tie. QDA fits each shape separately. Raise regularization to make both covariances approach the identity.",
+    label:"Regularization", range:[0,1,.01,.02]
   }
 ];
