@@ -1,111 +1,274 @@
-use super::{Lars, LassoLars, LinearModel};
-use crate::{Axis, Fit, Matrix, Result, Vector, folds, supervised};
-use ferrolearn_core::HasCoefficients;
+//! Validation and information criteria along piecewise linear paths.
+use super::{LarsOptions, LarsPath, LinearModel, active::Design, lars::interval};
+use crate::{Matrix, Result, Vector, csr::Features, validation_range};
+use rayon::prelude::*;
+use std::f64::consts::TAU;
 
-fn coefficients(m: impl HasCoefficients<f64>) -> LinearModel {
-    LinearModel {
-        coef: m.coefficients().clone(),
-        intercept: m.intercept(),
-    }
-}
-
-fn select<P: Copy>(
-    x: &Matrix,
-    y: &Vector,
-    cv: usize,
-    grid: &[P],
-    fit: impl Fn(&Matrix, &Vector, P) -> Result<LinearModel>,
-) -> Result<LinearModel> {
-    supervised(x, y)?;
-    let splits = folds(y.len(), cv)?;
-    let mut best = None;
-    let mut loss = f64::INFINITY;
-    for &param in grid {
-        let mut sse = 0.;
-        for (train, test) in &splits {
-            let model = fit(&x.select(Axis(0), train), &y.select(Axis(0), train), param)?;
-            let residual = model.predict(&x.select(Axis(0), test))? - y.select(Axis(0), test);
-            sse += residual.dot(&residual);
-        }
-        if sse < loss {
-            loss = sse;
-            best = Some(param);
-        }
-    }
-    fit(x, y, best.ok_or("empty grid or nonfinite loss")?)
-}
-
+#[derive(Clone, Copy, Debug)]
 pub struct LarsCV {
     pub cv: usize,
 }
+
+impl Default for LarsCV {
+    fn default() -> Self {
+        Self { cv: 5 }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct LassoLarsCV {
     pub cv: usize,
+    /// Empty selects the union of the fold knots.
     pub alphas: Vec<f64>,
 }
+
+impl Default for LassoLarsCV {
+    fn default() -> Self {
+        Self {
+            cv: 5,
+            alphas: vec![],
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct LarsSelection {
+    pub path: LarsPath,
+    pub alpha: f64,
+    /// Ascending candidate penalties.
+    pub cv_alphas: Vector,
+    /// One row per candidate and one column per validation fold.
+    pub mse_path: Matrix,
+}
+
+/// Residuals vary linearly between knots. Their mean squared norm is
+/// therefore a quadratic, stored using just three numbers per segment.
+#[derive(Default)]
+struct Curve {
+    alpha: Vec<f64>,
+    loss: Vec<f64>,
+    displacement: Vec<f64>,
+}
+
+impl Curve {
+    fn fit(data: &Design<'_>, opts: LarsOptions, lasso: bool) -> Result<Self> {
+        let mut curve = Self::default();
+        let mut prev = vec![0.; data.test.len()];
+        opts.walk(data, lasso, 0., |a, _, _, r| {
+            let (mut rss, mut change) = (0., 0.);
+            for (i, v) in data.test.clone().zip(&mut prev) {
+                rss += r[i] * r[i];
+                change += (r[i] - *v).powi(2);
+                *v = r[i];
+            }
+            if !rss.is_finite() || !change.is_finite() {
+                return Err("non-finite validation error");
+            }
+            curve.alpha.push(a);
+            curve.loss.push(rss / prev.len() as f64);
+            curve.displacement.push(change / prev.len() as f64);
+            Ok(())
+        })?;
+        Ok(curve)
+    }
+    fn mse(&self, alpha: f64) -> f64 {
+        let (i, j, t) = interval(&self.alpha, alpha);
+        ((1. - t) * self.loss[i] + t * self.loss[j] - t * (1. - t) * self.displacement[j]).max(0.)
+    }
+}
+
+fn check_grid(grid: &[f64]) -> Result<()> {
+    if grid.iter().any(|&v| !v.is_finite() || v < 0.) {
+        return Err("expected finite nonnegative penalties");
+    }
+    Ok(())
+}
+
+fn minimum(values: impl Iterator<Item = f64>) -> Result<usize> {
+    let mut best = None;
+    let mut loss = f64::INFINITY;
+    for (i, v) in values.enumerate() {
+        if v < loss {
+            best = Some(i);
+            loss = v;
+        }
+    }
+    best.ok_or("empty grid or nonfinite criterion")
+}
+
+fn select(
+    x: Features<'_>,
+    y: &Vector,
+    cv: usize,
+    grid: Option<&[f64]>,
+    opts: LarsOptions,
+    max_n_alphas: usize,
+) -> Result<LarsSelection> {
+    let n = x.shape().0;
+    if !(2..=n).contains(&cv) || max_n_alphas == 0 {
+        return Err("invalid fold or penalty count");
+    }
+    let lasso = grid.is_some();
+    let given = grid.unwrap_or_default();
+    check_grid(given)?;
+    let fold = |f| {
+        let data = Design::new(x, y, opts.fit_intercept, validation_range(n, cv, f))?;
+        Curve::fit(&data, opts, lasso)
+    };
+    let mut curves = Vec::with_capacity(cv);
+    for start in (0..cv).step_by(2) {
+        curves.extend(
+            (start..(start + 2).min(cv))
+                .into_par_iter()
+                .map(fold)
+                .collect::<Result<Vec<_>>>()?,
+        );
+    }
+    let mut alphas = if given.is_empty() {
+        curves
+            .iter()
+            .flat_map(|c| c.alpha.iter().copied())
+            .collect()
+    } else {
+        given.to_vec()
+    };
+    alphas.sort_by(f64::total_cmp);
+    alphas.dedup();
+    if given.is_empty() {
+        let stride = (alphas.len() / max_n_alphas).max(1);
+        if stride > 1 {
+            alphas = alphas.into_iter().step_by(stride).collect();
+        }
+    }
+    let mse_path = Matrix::from_shape_fn((alphas.len(), cv), |(i, f)| curves[f].mse(alphas[i]));
+    let best = minimum(mse_path.rows().into_iter().map(|r| r.mean().unwrap()))?;
+    let alpha = alphas[best];
+    let path = opts.path(x, y, lasso, alpha)?;
+    Ok(LarsSelection {
+        path,
+        alpha,
+        cv_alphas: Vector::from_vec(alphas),
+        mse_path,
+    })
+}
+
+impl LarsCV {
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<LinearModel> {
+        Ok(self.select(x, y, LarsOptions::default(), 1000)?.path.model)
+    }
+    pub fn select<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        options: LarsOptions,
+        max_n_alphas: usize,
+    ) -> Result<LarsSelection> {
+        select(x.into(), y, self.cv, None, options, max_n_alphas)
+    }
+}
+
+impl LassoLarsCV {
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<LinearModel> {
+        Ok(self.select(x, y, LarsOptions::default(), 1000)?.path.model)
+    }
+    pub fn select<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        options: LarsOptions,
+        max_n_alphas: usize,
+    ) -> Result<LarsSelection> {
+        select(
+            x.into(),
+            y,
+            self.cv,
+            Some(&self.alphas),
+            options,
+            max_n_alphas,
+        )
+    }
+}
+
+/// Select a least-angle Lasso fit by AIC or BIC.
+#[derive(Clone, Debug, Default)]
 pub struct LassoLarsIC {
+    /// Empty evaluates all path knots.
     pub alphas: Vec<f64>,
+    /// Zero estimates residual variance at the unpenalized endpoint.
     pub noise_variance: f64,
     pub bic: bool,
 }
 
-fn counts(x: &Matrix, cv: usize) -> Result<Vec<usize>> {
-    if cv < 2 || cv > x.nrows() {
-        return Err("invalid fold count");
-    }
-    let train = x.nrows() - x.nrows().div_ceil(cv);
-    Ok((1..=x.ncols().min(train - 1)).collect())
+#[derive(Debug)]
+pub struct LarsCriterion {
+    pub model: LinearModel,
+    pub alpha: f64,
+    pub alphas: Vector,
+    pub criterion: Vector,
+    pub noise_variance: f64,
+    pub n_iter: usize,
 }
 
-impl LarsCV {
-    pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<LinearModel> {
-        select(x, y, self.cv, &counts(x, self.cv)?, |a, b, k| {
-            Lars::new()
-                .with_n_nonzero_coefs(k)
-                .fit(a, b)
-                .map(coefficients)
-                .map_err(|_| "LARS fit failed")
-        })
-    }
-}
-
-fn lasso(x: &Matrix, y: &Vector, alpha: f64) -> Result<LinearModel> {
-    if !alpha.is_finite() || alpha < 0. {
-        return Err("invalid LassoLars alpha");
-    }
-    LassoLars::new()
-        .with_alpha(alpha)
-        .fit(x, y)
-        .map(coefficients)
-        .map_err(|_| "LassoLars fit failed")
-}
-impl LassoLarsCV {
-    pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<LinearModel> {
-        select(x, y, self.cv, &self.alphas, lasso)
-    }
-}
 impl LassoLarsIC {
-    pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<LinearModel> {
-        supervised(x, y)?;
-        if self.noise_variance <= 0. || !self.noise_variance.is_finite() {
-            return Err("invalid noise variance");
-        }
-        let penalty = if self.bic {
-            (x.nrows() as f64).ln()
-        } else {
-            2.
-        };
-        let mut best = None;
-        let mut loss = f64::INFINITY;
-        for &alpha in &self.alphas {
-            let model = lasso(x, y, alpha)?;
-            let residual = model.predict(x)? - y;
-            let df = model.coef.iter().filter(|w| w.abs() > f64::EPSILON).count();
-            let ic = residual.dot(&residual) / self.noise_variance + penalty * df as f64;
-            if ic < loss {
-                loss = ic;
-                best = Some(model);
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<LinearModel> {
+        Ok(self.select(x, y, LarsOptions::default())?.model)
+    }
+
+    pub fn select<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        options: LarsOptions,
+    ) -> Result<LarsCriterion> {
+        let x = x.into();
+        let (n, p) = x.shape();
+        check_grid(&self.alphas)?;
+        let path = options.path(x, y, true, 0.)?;
+        let mut noise_variance = self.noise_variance;
+        if noise_variance == 0. {
+            let used = p + usize::from(options.fit_intercept);
+            if used >= n || path.alphas[path.n_iter()] > 0. {
+                return Err("estimating noise needs n > p + intercept and an unpenalized endpoint");
             }
+            noise_variance = path.knots.last().unwrap().residual_sum_squares / (n - used) as f64;
         }
-        best.ok_or("empty grid or nonfinite loss")
+        if !noise_variance.is_finite() || noise_variance <= 0. {
+            return Err("expected positive finite noise variance");
+        }
+        let factor = if self.bic { (n as f64).ln() } else { 2. };
+        let offset = n as f64 * (TAU.ln() + noise_variance.ln());
+        let score = |rss: f64, df: usize| offset + rss / noise_variance + factor * df as f64;
+        let df = |v: &[f64]| v.iter().filter(|v| v.abs() > f64::EPSILON).count();
+        let (alphas, criterion) = if self.alphas.is_empty() {
+            let scores = Vector::from_iter(
+                path.knots
+                    .iter()
+                    .map(|k| score(k.residual_sum_squares, df(&k.weights))),
+            );
+            (path.alphas.clone(), scores)
+        } else {
+            let mut scores = Vec::with_capacity(self.alphas.len());
+            for &a in &self.alphas {
+                let model = path.model_at(a)?;
+                let residual = model.predict(x)? - y;
+                scores.push(score(
+                    residual.dot(&residual),
+                    df(model.coef.as_slice().unwrap()),
+                ));
+            }
+            (
+                Vector::from_vec(self.alphas.clone()),
+                Vector::from_vec(scores),
+            )
+        };
+        let alpha = alphas[minimum(criterion.iter().copied())?];
+        Ok(LarsCriterion {
+            model: path.model_at(alpha)?,
+            alpha,
+            alphas,
+            criterion,
+            noise_variance,
+            n_iter: path.n_iter(),
+        })
     }
 }

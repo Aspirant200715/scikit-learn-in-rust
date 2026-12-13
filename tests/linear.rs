@@ -54,7 +54,6 @@ fn robust_slope_ignores_single_outlier() -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "full")]
 #[test]
 fn sparse_model_selection_recovers_signal() -> Result<()> {
     let x = array![

@@ -3,7 +3,6 @@ use serde::Deserialize;
 use std::{collections::BTreeSet, fs, path::Path};
 
 const INDEX: &str = "docs/estimators.json";
-const COMPOSED: [&str; 3] = ["LarsCV", "LassoLarsCV", "LassoLarsIC"];
 
 #[derive(Deserialize)]
 pub struct Entry {
@@ -81,9 +80,7 @@ pub fn check(write: bool) -> Result<()> {
     for entry in &mut rows {
         let name = &entry.name;
         let module = &entry.module;
-        let source = if COMPOSED.contains(&name.as_str()) {
-            "composed"
-        } else if native.contains(name) {
+        let source = if native.contains(name) {
             "core"
         } else {
             "ferrolearn"

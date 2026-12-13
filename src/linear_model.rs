@@ -24,19 +24,19 @@ mod glm;
 pub use glm::{GammaRegressor, GlmFit, GlmOptions, Link, PoissonRegressor, TweedieRegressor};
 mod logistic;
 pub use logistic::{LogisticModel, LogisticRegression};
+mod lars;
+pub use lars::{Lars, LarsKnot, LarsOptions, LarsPath, LassoLars};
 mod robust;
 pub use robust::TheilSenRegressor;
-#[cfg(feature = "full")]
 mod selection;
-#[cfg(feature = "full")]
-pub use selection::{LarsCV, LassoLarsCV, LassoLarsIC};
+pub use selection::{LarsCV, LarsCriterion, LarsSelection, LassoLarsCV, LassoLarsIC};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::{
-    HuberRegressor, Lars, LassoLars, LogisticRegressionCV, QuantileRegressor, RANSACRegressor,
-    RidgeCV, RidgeClassifier, RidgeClassifierCV, SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd,
+    HuberRegressor, LogisticRegressionCV, QuantileRegressor, RANSACRegressor, RidgeCV,
+    RidgeClassifier, RidgeClassifierCV, SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd,
 };
 
 #[derive(Clone, Debug)]

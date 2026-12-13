@@ -179,4 +179,23 @@ theorem pursuit_energy (rows : List (Int × Int)) (energy cross : Int)
     simp only [List.map_cons, List.sum_cons]
     grind
 
+-- The signed correlation of a candidate meets the decreasing active
+-- level at t = (level-corr)/(1-rate). Denominators are cleared.
+theorem equiangular_join (level corr rate t : Int)
+    (step : t*(1-rate) = level-corr) :
+    level-t = corr-rate*t := by grind
+
+-- Removing a column from the thin QR basis uses a rotation of every
+-- remaining pair of entries. The two columns keep their inner product.
+theorem qr_rotation (c s scale x y u v : Int) (unit : c^2+s^2 = scale^2) :
+    (c*x+s*y)*(c*u+s*v) + (c*y-s*x)*(c*v-s*u) = scale^2*(x*u+y*v) := by
+  rw [← unit]
+  grind
+
+-- At any point t/d between adjacent knots, squared residuals depend
+-- only on the endpoint squares and squared displacement. Sum over the
+-- validation rows to store just these three numbers per path segment.
+theorem validation_interpolation (a b t d : Int) :
+    ((d-t)*a+t*b)^2 = d*((d-t)*a^2+t*b^2)-t*(d-t)*(a-b)^2 := by grind
+
 end Coordinate

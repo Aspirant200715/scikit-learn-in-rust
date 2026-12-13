@@ -1228,7 +1228,7 @@ $("svd").onclick = () => project(false);
 $("offset").oninput = () => project($("pca").getAttribute("aria-pressed") === "true");
 project(true);
 
-const names = {core:"Rust core", composed:"Composed", ferrolearn:"FerroLearn"};
+const names = {core:"Rust core", ferrolearn:"FerroLearn"};
 let inventory = [], page = 0;
 const pageSize = 8;
 const inGroup = (row, source) => !source || (source === "python" ? row.python : row.source === source);

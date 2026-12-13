@@ -187,4 +187,39 @@ impl Active {
         }
         rhs
     }
+
+    /// For X_A = QR solve Rᵀ z = signs, then R d = z. Moving the
+    /// coefficients by d moves the predictions by u = Qz, with X_Aᵀu
+    /// exactly equal to the requested signs. No Gram matrix is formed.
+    pub fn equiangular(&self, signs: &[f64]) -> (Vec<f64>, Vector) {
+        let mut z = signs.to_vec();
+        let mut u = Vector::zeros(self.q[0].len());
+        for (j, column) in self.r.iter().enumerate() {
+            let off = column.iter().zip(&z[..j]).map(|(a, b)| a * b).sum::<f64>();
+            z[j] = (signs[j] - off) / column[j];
+            u.scaled_add(z[j], &self.q[j]);
+        }
+        (self.backsolve(z), u)
+    }
+
+    /// Removing a column leaves one subdiagonal in R. Chase it out
+    /// with plane rotations, applying the inverse rotations to Q.
+    pub fn remove(&mut self, pos: usize) {
+        self.ids.remove(pos);
+        self.r.remove(pos);
+        for i in pos..self.r.len() {
+            let (a, b) = (self.r[i][i], self.r[i][i + 1]);
+            let norm = a.hypot(b);
+            let (c, s) = (a / norm, b / norm);
+            for col in &mut self.r[i..] {
+                (col[i], col[i + 1]) = (c * col[i] + s * col[i + 1], c * col[i + 1] - s * col[i]);
+            }
+            self.r[i].pop();
+            let (left, right) = self.q.split_at_mut(i + 1);
+            for (x, y) in left[i].iter_mut().zip(&mut right[0]) {
+                (*x, *y) = (c * *x + s * *y, c * *y - s * *x);
+            }
+        }
+        self.q.pop();
+    }
 }

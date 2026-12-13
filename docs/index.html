@@ -277,7 +277,6 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
       <select id="source" aria-label="Filter by implementation">
         <option value="">All implementations</option>
         <option value="core">Rust core</option>
-        <option value="composed">Composed</option>
         <option value="ferrolearn">FerroLearn</option>
         <option value="python">Python bindings</option>
       </select>
@@ -285,7 +284,7 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
     <div id="matches" aria-live="polite"></div>
     <div class="results" id="results"></div>
     <div class="pager"><button id="prevPage">← Previous</button><button id="nextPage">Next →</button></div>
-    <p class="hint">Core models are implemented here. Composed models use local selection logic with FerroLearn solvers. Both composed and FerroLearn models need the <code>full</code> feature.</p>
+    <p class="hint">Core models are implemented here. FerroLearn integrations need the <code>full</code> feature and OpenBLAS.</p>
   </section>
   <section class="wrap speed" id="speed">
     <div>
