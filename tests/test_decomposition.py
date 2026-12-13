@@ -75,3 +75,27 @@ def test_sparse_svd_uses_a_reproducible_range_for_text():
     assert_allclose(model.components_ @ model.components_.T, np.eye(5), atol=1e-10)
     optimum = np.linalg.svd(train.toarray(), compute_uv=False)[:5]
     assert np.sum(a ** 2) > 0.95 * np.sum(optimum ** 2)
+
+
+@pytest.mark.parametrize("whiten", [False, True])
+def test_incremental_pca_shifted_batches_and_tiny_tail(whiten):
+    rng = np.random.default_rng(93)
+    x = rng.normal(size=(303, 15))
+    x[100:250] += np.linspace(-7., 8., 15)
+    query = rng.normal(size=(21, 15))
+    params = dict(n_components=7, batch_size=50, whiten=whiten)
+    model = rust.IncrementalPCA(**params).fit(x)
+    ref = decomposition.IncrementalPCA(**params).fit(x)
+    assert model.n_samples_seen_ == len(x)
+    sparse_fit = rust.IncrementalPCA(**params).fit(sparse.csc_matrix(x))
+    assert_allclose(sparse_fit.transform(query), ref.transform(query), atol=1e-9)
+    for attr in ["var_", "mean_", "components_", "explained_variance_ratio_", "singular_values_", "noise_variance_"]:
+        assert_allclose(getattr(model, attr), getattr(ref, attr), atol=1e-9)
+    assert_allclose(model.transform(query), ref.transform(query), atol=1e-9)
+    before = model.transform(query)
+    with pytest.raises(ValueError):
+        model.partial_fit(np.ones((4, 16)))
+    assert_allclose(model.transform(query), before)
+    for fit in [ref, model]:
+        fit.partial_fit(x[-1:])
+    assert_allclose(model.transform(query), ref.transform(query), atol=1e-9)

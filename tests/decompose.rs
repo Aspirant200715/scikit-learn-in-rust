@@ -44,6 +44,20 @@ fn uncentered_svd_follows_offset_not_centered_variation() -> Result<()> {
 }
 
 #[test]
+fn incremental_full_rank_captures_between_batch_variance() -> Result<()> {
+    let mut state = IncrementalPCA::new(2).fit_matrix(&array![[10., 0.], [10., 1.], [10., 2.]])?;
+    state.partial_fit(&array![[-10., 0.], [-10., 1.], [-10., 2.]])?;
+    // Both batches have zero within-batch variance along the first feature.
+    assert_eq!(state.n_samples_seen(), 6);
+    assert!((state.var()[0] - 100.).abs() < 1e-12);
+    assert!((state.explained_variance()[0] - 120.).abs() < 1e-10);
+    assert!((state.explained_variance_ratio().sum() - 1.).abs() < 1e-12);
+    assert!(state.partial_fit(&array![[f64::NAN, 0.]]).is_err());
+    assert_eq!(state.n_samples_seen(), 6);
+    Ok(())
+}
+
+#[test]
 fn recover_blocks_and_pairwise_distances() -> Result<()> {
     let x = array![
         [8., 9., 1., 1.],

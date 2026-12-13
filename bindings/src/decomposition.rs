@@ -1,10 +1,25 @@
 use super::{X, features::Input, invalid};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
-use sklearn_rust::decomposition::{PCA, Projection, TruncatedSVD};
+use sklearn_rust::decomposition::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
+use std::ops::Deref;
+
+enum Model {
+    Fixed(Projection),
+    Streaming(StreamingPCA),
+}
+impl Deref for Model {
+    type Target = Projection;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Fixed(m) => m,
+            Self::Streaming(m) => m,
+        }
+    }
+}
 
 #[pyclass]
-pub struct Axes(Projection);
+pub struct Axes(Model);
 
 #[pymethods]
 impl Axes {
@@ -24,7 +39,10 @@ impl Axes {
         }
         .with_whiten(whiten);
         let x = x.as_array().to_owned();
-        py.detach(|| cfg.fit_matrix(&x)).map(Self).map_err(invalid)
+        py.detach(|| cfg.fit_matrix(&x))
+            .map(Model::Fixed)
+            .map(Self)
+            .map_err(invalid)
     }
     #[staticmethod]
     fn svd(
@@ -40,8 +58,30 @@ impl Axes {
             seed,
         };
         py.detach(|| cfg.fit_matrix(x.view()))
+            .map(Model::Fixed)
             .map(Self)
             .map_err(invalid)
+    }
+    #[staticmethod]
+    fn incremental(py: Python<'_>, x: X<'_>, k: usize, whiten: bool) -> PyResult<Self> {
+        let x = x.as_array().to_owned();
+        py.detach(|| IncrementalPCA::new(k).with_whiten(whiten).fit_matrix(&x))
+            .map(Model::Streaming)
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn update(&mut self, py: Python<'_>, x: X<'_>) -> PyResult<()> {
+        let Model::Streaming(m) = &mut self.0 else {
+            return Err(invalid("expected streaming PCA"));
+        };
+        let x = x.as_array().to_owned();
+        py.detach(|| m.partial_fit(&x)).map_err(invalid)
+    }
+    fn moments(&self) -> PyResult<(usize, Vec<f64>)> {
+        let Model::Streaming(m) = &self.0 else {
+            return Err(invalid("expected streaming PCA"));
+        };
+        Ok((m.n_samples_seen(), m.var().to_vec()))
     }
     fn components<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
         self.0.components().clone().into_pyarray(py)

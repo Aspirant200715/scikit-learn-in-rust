@@ -4,7 +4,7 @@ use ndarray::ArrayView1;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
 mod projection;
-pub use projection::{PCA, Projection, TruncatedSVD};
+pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_decomp as backend;

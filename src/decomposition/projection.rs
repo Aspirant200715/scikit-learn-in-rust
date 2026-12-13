@@ -2,7 +2,9 @@ use crate::{Axis, Matrix, Result, Vector, check, csr::Features};
 use nalgebra::DMatrix;
 use rayon::prelude::*;
 
+mod incremental;
 mod truncated;
+pub use incremental::{IncrementalPCA, StreamingPCA};
 pub use truncated::TruncatedSVD;
 
 /// Dense principal component analysis using a full, centered SVD.
@@ -117,10 +119,23 @@ impl PCA {
         }
         let mean = x.mean_axis(Axis(0)).unwrap();
         let a = DMatrix::from_fn(n, p, |i, j| x[[i, j]] - mean[j]);
+        self.fit_centered(a, mean, n, None)
+    }
+
+    // With a truncated history the available singular values omit residual
+    // variance. In that case use the exact total from the streaming moments.
+    fn fit_centered(
+        &self,
+        a: DMatrix<f64>,
+        mean: Vector,
+        n: usize,
+        total_variance: Option<f64>,
+    ) -> Result<Projection> {
         let (s, vt) = decompose(a)?;
+        let limit = s.len();
         let variance = s.mapv(|v| (v / ((n - 1) as f64).sqrt()).powi(2));
-        let total = variance.sum();
-        if !total.is_finite() {
+        let total = total_variance.unwrap_or_else(|| variance.sum());
+        if !total.is_finite() || variance.iter().any(|v| !v.is_finite()) {
             return Err("variance overflow; rescale features");
         }
         let k = match self.rank {

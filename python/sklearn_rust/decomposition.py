@@ -52,6 +52,76 @@ class PCA(_Projection):
         return self._projection(model, x)
 
 
+class IncrementalPCA(_Projection):
+    """Retain a truncated basis across batches. Sparse fit densifies one batch at a time."""
+    _params = ("n_components", "whiten", "batch_size")
+
+    def __init__(self, n_components=None, *, whiten=False, batch_size=None):
+        self.n_components = n_components
+        self.whiten = whiten
+        self.batch_size = batch_size
+
+    def _batch(self, X):
+        x = np.asarray(X)
+        if x.ndim != 2 or not x.size:
+            raise ValueError("Expected a nonempty dense matrix")
+        return x
+
+    def _finish(self, model, x):
+        self.n_samples_seen_, variance = model.moments()
+        self.var_ = np.asarray(variance)
+        self.mean_ = np.asarray(model.mean())
+        self.noise_variance_ = model.noise()
+        self._fit_whiten = self.whiten
+        return self._projection(model, x)
+
+    def _start(self, x):
+        k = min(x.shape) if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        return _native.Axes.incremental(_array(x), k, self.whiten)
+
+    def partial_fit(self, X, y=None):
+        x = self._batch(X)
+        if not hasattr(self, "_model"):
+            model = self._start(x)
+        else:
+            if self.whiten != self._fit_whiten or (
+                self.n_components is not None and self.n_components != self.n_components_
+            ):
+                raise ValueError("Cannot change whitening or component count between batches")
+            model = self._model
+            model.update(_array(x))
+        return self._finish(model, x)
+
+    def fit(self, X, y=None):
+        compressed = hasattr(X, "tocsr")
+        x = X.tocsr() if compressed else self._batch(X)
+        if x.ndim != 2 or min(x.shape) == 0:
+            raise ValueError("Expected a nonempty matrix")
+        n, p = x.shape
+        size = 5 * p if self.batch_size is None else _integer(self.batch_size, "batch_size", 2)
+        minimum = 0 if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        if compressed and self.batch_size is None:
+            # Target 16 MiB of dense input unless the requested rank requires more.
+            size = max(2, minimum, min(size, (2**21) // p))
+        if size < minimum:
+            raise ValueError("batch_size must be at least n_components")
+        start, model = 0, None
+        while start < n:
+            end = min(start + size, n)
+            if n - end < minimum:
+                end = n
+            batch = x[start:end]
+            if compressed:
+                batch = batch.toarray()
+            if model is None:
+                model = self._start(batch)
+            else:
+                model.update(_array(batch))
+            start = end
+        self.batch_size_ = size
+        return self._finish(model, x)
+
+
 class TruncatedSVD(_Projection):
     """Uncentered SVD. Dense fitting is exact; n_iter and random_state control CSR fitting."""
     _params = ("n_components", "n_iter", "random_state")

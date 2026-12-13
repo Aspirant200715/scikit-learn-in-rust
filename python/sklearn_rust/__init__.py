@@ -4,7 +4,7 @@ import numpy as np
 
 from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
-from .decomposition import PCA, TruncatedSVD
+from .decomposition import IncrementalPCA, PCA, TruncatedSVD
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 
@@ -17,7 +17,7 @@ __all__ = [
     "DummyClassifier", "DummyRegressor",
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
     "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",
-    "PCA", "TruncatedSVD",
+    "IncrementalPCA", "PCA", "TruncatedSVD",
 ]
 
 
