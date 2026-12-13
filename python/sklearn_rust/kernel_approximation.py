@@ -1,4 +1,5 @@
 """Reproducible kernel approximations for dense and CSR observations."""
+import warnings
 import numpy as np
 from . import _native
 from ._base import _Transformer, _features, _integer
@@ -30,9 +31,39 @@ class _Map(_Transformer):
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
-        n = getattr(self, "n_components", self.n_features_in_)
+        n = getattr(self, "_n_features_out", getattr(self, "n_components", self.n_features_in_))
         prefix = type(self).__name__.lower()
         return np.asarray([f"{prefix}{i}" for i in range(n)], dtype=object)
+
+
+class Nystroem(_Map):
+    """Learn a low-rank kernel map from a seeded sample of landmark rows."""
+    _params = ("kernel", "gamma", "coef0", "degree", "n_components", "random_state")
+
+    def __init__(self, kernel="rbf", *, gamma=None, coef0=None, degree=None,
+                 n_components=100, random_state=None):
+        self.kernel = kernel
+        self.gamma = gamma
+        self.coef0 = coef0
+        self.degree = degree
+        self.n_components = n_components
+        self.random_state = random_state
+
+    def fit(self, X, y=None):
+        x = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X, dtype=np.float64)
+        super().fit(x)
+        self.component_indices_ = self.component_indices_.view(np.intp)
+        self.components_ = x[self.component_indices_]
+        self._n_features_out = len(self.component_indices_)
+        if self._n_features_out < self.n_components:
+            warnings.warn("n_components exceeds training size; using all rows", stacklevel=2)
+        return self
+
+    def _fit_map(self, x):
+        m = _integer(self.n_components, "n_components", 1)
+        degree = 3 if self.degree is None else _integer(self.degree, "degree", 0)
+        opts = (self.kernel, self.gamma, degree, 1. if self.coef0 is None else self.coef0)
+        return _native.FeatureMap.landmarks(x, m, _seed(self.random_state), opts)
 
 
 class RBFSampler(_Map):

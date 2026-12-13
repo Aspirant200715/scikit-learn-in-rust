@@ -5,6 +5,8 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import kernel_approximation as maps
 from sklearn.base import clone
+from sklearn.kernel_ridge import KernelRidge
+from sklearn.metrics.pairwise import pairwise_kernels
 from sklearn.preprocessing import KernelCenterer
 
 import sklearn_rust as rust
@@ -72,3 +74,77 @@ def test_nonnegative_histograms_stay_sparse(rows, steps, interval):
     assert_array_equal(model.get_feature_names_out(), ref.get_feature_names_out())
     with pytest.raises(ValueError):
         model.transform(-x)
+
+
+@pytest.mark.parametrize("metric", ["linear", "cosine", "poly", "sigmoid", "rbf",
+                                    "laplacian", "chi2", "additive_chi2"])
+def test_cross_kernels_including_mixed_inputs(rows, metric):
+    x, q = rows
+    x, q = x[:38], q[:63]
+    x[0] = 0.
+    if "chi2" in metric:
+        x, q = abs(x), abs(q)
+    options = dict(metric=metric, gamma=.31, degree=2, coef0=.7)
+    expected = pairwise_kernels(x, q, filter_params=True, **options)
+    for a in (x, sparse.csr_matrix(x)):
+        for b in (q, sparse.csc_matrix(q)):
+            assert_allclose(rust.metrics.pairwise_kernels(a, b, **options), expected, atol=1e-13)
+
+
+@pytest.mark.parametrize("kernel", ["rbf", "laplacian", "polynomial", "sigmoid", "chi2"])
+def test_landmark_projection_matches_svd(rows, kernel):
+    x, q = rows
+    x, q = abs(x) + .02, abs(q)
+    opts = dict(kernel=kernel, gamma=.22, n_components=17, random_state=32)
+    ref = maps.Nystroem(**opts).fit(x)
+    for make in (np.asarray, sparse.csr_matrix):
+        fit = rust.Nystroem(**opts).fit(make(x))
+        assert_array_equal(fit.component_indices_, ref.component_indices_)
+        basis = fit.components_ if make is np.asarray else fit.components_.toarray()
+        assert_array_equal(basis, ref.components_)
+        assert_allclose(fit.normalization_, ref.normalization_, atol=1e-8)
+        assert_allclose(fit.transform(make(q)), ref.transform(q), atol=1e-8)
+
+
+@pytest.mark.parametrize("kernel", ["rbf", "linear", "laplacian", "cosine", "precomputed"])
+@pytest.mark.parametrize("multi", [False, True])
+def test_weighted_kernel_ridge_targets(rows, kernel, multi):
+    x, q = rows
+    x = x[:67]
+    y = np.sin(x[:, 0]) - .5*x[:, 1]
+    if multi:
+        y = np.stack([y, x[:, 2]**2], axis=1)
+    weights = np.arange(len(x)) % 4
+    opts = dict(alpha=np.array([.3, 1.2]) if multi else .6, kernel=kernel)
+    if kernel == "precomputed":
+        q, x = pairwise_kernels(q, x, metric="rbf"), pairwise_kernels(x, metric="rbf")
+    ref = KernelRidge(**opts).fit(x, y, sample_weight=weights)
+    for make in (np.asarray, sparse.csr_matrix):
+        fit = rust.KernelRidge(**opts).fit(make(x), y, sample_weight=weights)
+        assert_allclose(fit.dual_coef_, ref.dual_coef_, atol=1e-10)
+        assert_allclose(fit.predict(make(q)), ref.predict(q), atol=1e-10)
+        assert_allclose(fit.score(make(x), y), ref.score(x, y), atol=1e-11)
+
+
+def test_singular_kernel_minimum_norm_and_invalid_arguments():
+    x = np.array([[1., 2.], [2., 4.], [2., 4.], [0., 1.]])
+    y = np.array([2., -3., 5., .75])
+    fit = rust.KernelRidge(0).fit(x, y)
+    assert_allclose(fit.dual_coef_, np.linalg.pinv(x @ x.T) @ y, atol=1e-11)
+    for opts in (dict(alpha=-1), dict(alpha=[]), dict(alpha=[1., 1.]),
+                 dict(kernel="precomputed"), dict(kernel="unknown"), dict(kernel="rbf", gamma=-.1)):
+        with pytest.raises(ValueError):
+            rust.KernelRidge(**opts).fit(x, y)
+    with pytest.raises(ValueError):
+        fit.fit(x, y, sample_weight=[0, 1, 2, -1])
+    with pytest.raises(ValueError):
+        rust.metrics.pairwise_kernels(-x, metric="chi2")
+
+
+def test_scale_on_constant_rows_and_validation_outside_landmarks():
+    x = np.full((250, 3), .1)
+    for data in (x, sparse.csr_matrix(x)):
+        assert rust.RBFSampler(gamma="scale").fit(data)._gamma == 1.
+    x[-1, 1] = -1.
+    with pytest.raises(ValueError):
+        rust.Nystroem(kernel="chi2", n_components=2, random_state=3).fit(x)

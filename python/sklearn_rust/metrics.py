@@ -3,6 +3,13 @@ import numpy as np
 from . import _native
 
 
+def pairwise_kernels(X, Y=None, metric="linear", *, gamma=None, degree=3, coef0=1.):
+    """Compute a dense Gram matrix for two dense or CSR feature matrices."""
+    from ._base import _features, _integer
+    opts = (metric, gamma, _integer(degree, "degree", 0), coef0)
+    return _native.pairwise(_features(X), None if Y is None else _features(Y), opts)
+
+
 def _vectors(y_true, y_pred, dtype=None):
     a, b = np.asarray(y_true, dtype=dtype), np.asarray(y_pred, dtype=dtype)
     if a.ndim != 1 or a.shape != b.shape or not a.size:

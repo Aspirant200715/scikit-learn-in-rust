@@ -17,8 +17,9 @@ from .ensemble import (
 )
 from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
 from .kernel_approximation import (
-    AdditiveChi2Sampler, KernelCenterer, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
+    AdditiveChi2Sampler, KernelCenterer, Nystroem, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
 )
+from .kernel_ridge import KernelRidge
 from .linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 from .neighbors import (
@@ -51,6 +52,7 @@ __all__ = [
     "LinearDiscriminantAnalysis", "QuadraticDiscriminantAnalysis",
     "AdditiveChi2Sampler", "KernelCenterer", "PolynomialCountSketch", "RBFSampler",
     "SkewedChi2Sampler",
+    "Nystroem", "KernelRidge",
 ]
 
 

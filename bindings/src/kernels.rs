@@ -1,12 +1,88 @@
 use super::{
+    X, Y,
     features::{Input, output},
     invalid,
 };
-use numpy::IntoPyArray;
+use numpy::{IntoPyArray, PyArray2};
 use pyo3::{prelude::*, types::PyDict};
-use sklearn_rust::{csr::Features, kernel_approximation::*, preprocessing::KernelCenterer};
+use sklearn_rust::{
+    csr::Features,
+    kernel_approximation::*,
+    kernel_ridge::{KernelFit, KernelRidge},
+    preprocessing::KernelCenterer,
+};
+
+type Options = (String, Option<f64>, u32, f64);
+
+fn kernel((name, g, degree, coef0): Options, width: usize) -> PyResult<Kernel> {
+    let gamma = g.unwrap_or(1. / width as f64);
+    Ok(match name.as_str() {
+        "linear" => Kernel::Linear,
+        "rbf" => Kernel::Rbf(gamma),
+        "laplacian" => Kernel::Laplacian(gamma),
+        "cosine" => Kernel::Cosine,
+        "poly" | "polynomial" => Kernel::Polynomial {
+            gamma,
+            degree,
+            coef0,
+        },
+        "sigmoid" => Kernel::Sigmoid { gamma, coef0 },
+        "additive_chi2" => Kernel::AdditiveChi2,
+        "chi2" => Kernel::Chi2(g.unwrap_or(1.)),
+        "precomputed" => Kernel::Precomputed,
+        _ => return Err(invalid("unknown kernel")),
+    })
+}
+
+#[pyfunction]
+pub fn pairwise<'py>(
+    py: Python<'py>,
+    x: &Input,
+    y: Option<&Input>,
+    options: Options,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let kernel = kernel(options, x.view().shape().1)?;
+    let y = y.unwrap_or(x);
+    Ok(py
+        .detach(|| kernel.matrix(x.view(), y.view()))
+        .map_err(invalid)?
+        .into_pyarray(py))
+}
+
+#[pyclass(frozen)]
+pub struct DualRidge(KernelFit);
+
+#[pymethods]
+impl DualRidge {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: &Input,
+        y: X<'_>,
+        options: Options,
+        alpha: Vec<f64>,
+        weights: Option<Y<'_>>,
+    ) -> PyResult<Self> {
+        let solver = KernelRidge::default().with_kernel(kernel(options, x.view().shape().1)?);
+        let y = y.as_array().to_owned();
+        let w = weights.map(|a| a.as_array().to_owned());
+        py.detach(|| solver.fit_targets(x.view(), &y, w.as_ref(), Some(&alpha)))
+            .map(Self)
+            .map_err(invalid)
+    }
+    fn coefficients<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        self.0.dual_coef.clone().into_pyarray(py)
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        Ok(py
+            .detach(|| self.0.predict_targets(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
 
 enum Map {
+    Landmarks(LandmarkMap),
     Fourier(RandomFeatures),
     Polynomial(TensorSketch),
     Histogram(AdditiveChi2Sampler),
@@ -18,6 +94,23 @@ pub struct FeatureMap(Map);
 
 #[pymethods]
 impl FeatureMap {
+    #[staticmethod]
+    fn landmarks(
+        py: Python<'_>,
+        x: &Input,
+        m: usize,
+        seed: u32,
+        options: Options,
+    ) -> PyResult<Self> {
+        let cfg = Nystroem {
+            components: m,
+            seed,
+            kernel: kernel(options, x.view().shape().1)?,
+        };
+        py.detach(|| cfg.fit(x.view()))
+            .map(|fit| Self(Map::Landmarks(fit)))
+            .map_err(invalid)
+    }
     #[staticmethod]
     fn sample(
         py: Python<'_>,
@@ -83,6 +176,13 @@ impl FeatureMap {
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let attrs = PyDict::new(py);
         match &self.0 {
+            Map::Landmarks(fit) => {
+                attrs.set_item("normalization_", fit.normalization.clone().into_pyarray(py))?;
+                attrs.set_item(
+                    "component_indices_",
+                    fit.component_indices.clone().into_pyarray(py),
+                )?;
+            }
             Map::Fourier(m) => {
                 attrs.set_item("random_weights_", m.weights.clone().into_pyarray(py))?;
                 attrs.set_item("random_offset_", m.offsets.clone().into_pyarray(py))?;
@@ -113,6 +213,7 @@ impl FeatureMap {
         }
         let z = py
             .detach(|| match (&self.0, view) {
+                (Map::Landmarks(fit), _) => fit.transform(view),
                 (Map::Fourier(m), _) => m.transform(view),
                 (Map::Polynomial(m), _) => m.transform(view),
                 (Map::Histogram(m), Features::Dense(a)) => m.transform(a),
