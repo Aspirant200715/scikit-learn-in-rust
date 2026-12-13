@@ -4,7 +4,10 @@ import numpy as np
 
 from . import _native
 
-__all__ = ["GaussianNB", "KMeans", "KernelDensity", "LinearRegression", "Ridge", "StandardScaler"]
+__all__ = [
+    "GaussianNB", "KMeans", "KNeighborsClassifier", "KNeighborsRegressor",
+    "KernelDensity", "LinearRegression", "Ridge", "StandardScaler",
+]
 
 
 def _array(x):
@@ -65,18 +68,7 @@ class StandardScaler(_Estimator):
         return _array(X) * self.scale_ + self.mean_
 
 
-class LinearRegression(_Estimator):
-    """Single-output least squares with intercept."""
-
-    def _linear(self, model, x):
-        weights, self.intercept_ = model.parameters()
-        self.coef_ = np.asarray(weights)
-        return self._store(model, x)
-
-    def fit(self, X, y):
-        x = _array(X)
-        return self._linear(_native.Linear(x, _array(y)), x)
-
+class _Regressor:
     def predict(self, X):
         return self._fitted().predict(_array(X))
 
@@ -87,6 +79,19 @@ class LinearRegression(_Estimator):
         sse = np.sum((actual - predicted) ** 2)
         total = np.sum((actual - actual.mean()) ** 2)
         return 1 - sse / total if total else float(sse == 0)
+
+
+class LinearRegression(_Regressor, _Estimator):
+    """Single-output least squares with intercept."""
+
+    def _linear(self, model, x):
+        weights, self.intercept_ = model.parameters()
+        self.coef_ = np.asarray(weights)
+        return self._store(model, x)
+
+    def fit(self, X, y):
+        x = _array(X)
+        return self._linear(_native.Linear(x, _array(y)), x)
 
 
 class Ridge(LinearRegression):
@@ -119,7 +124,15 @@ class Ridge(LinearRegression):
         return self._linear(self._stats.solve(self.alpha), x)
 
 
-class GaussianNB(_Estimator):
+class _Classifier:
+    def score(self, X, y):
+        actual, predicted = np.asarray(y), self.predict(X)
+        if actual.shape != predicted.shape:
+            raise ValueError("Expected one label per row")
+        return np.mean(predicted == actual)
+
+
+class GaussianNB(_Classifier, _Estimator):
     """Gaussian naive Bayes. Supply all classes on the first partial_fit."""
 
     def fit(self, X, y):
@@ -160,8 +173,56 @@ class GaussianNB(_Estimator):
         indices = self.predict_proba(X).argmax(axis=1)
         return self.classes_[indices]
 
-    def score(self, X, y):
-        return np.mean(self.predict(X) == y)
+
+class _KNeighbors(_Estimator):
+    _params = ("n_neighbors", "weights")
+
+    def __init__(self, n_neighbors=5, *, weights="uniform"):
+        self.n_neighbors = n_neighbors
+        self.weights = weights
+
+    def _fit_neighbors(self, factory, X, y):
+        k = self.n_neighbors
+        if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k <= 0:
+            raise ValueError("n_neighbors must be a positive integer")
+        x = _array(X)
+        return self._store(factory(x, y, k, self.weights), x)
+
+    def kneighbors(self, X, *, return_distance=True):
+        """Find the configured k neighbors for explicit query rows."""
+        distances, indices = self._fitted().kneighbors(_array(X))
+        return (distances, indices) if return_distance else indices
+
+
+class KNeighborsClassifier(_Classifier, _KNeighbors):
+    """Euclidean k-NN. Equal-distance neighbors are ordered by training row."""
+
+    def fit(self, X, y):
+        labels = np.asarray(y)
+        if labels.ndim != 1:
+            raise ValueError("Expected one label per row")
+        if labels.dtype.kind == "f" and (
+            not np.isfinite(labels).all() or not np.equal(labels, np.floor(labels)).all()
+        ):
+            raise ValueError("Expected finite, discrete class labels")
+        classes, encoded = np.unique(labels, return_inverse=True)
+        self._fit_neighbors(_native.NeighborVotes, X, encoded.astype(np.uintp, copy=False))
+        self.classes_ = classes
+        return self
+
+    def predict(self, X):
+        codes = self._fitted().predict(_array(X))
+        return self.classes_[codes]
+
+    def predict_proba(self, X):
+        return self._fitted().probabilities(_array(X))
+
+
+class KNeighborsRegressor(_Regressor, _KNeighbors):
+    """Euclidean k-NN regression with uniform or inverse-distance weights."""
+
+    def fit(self, X, y):
+        return self._fit_neighbors(_native.NeighborMean, X, _array(y))
 
 
 class KMeans(_Estimator):

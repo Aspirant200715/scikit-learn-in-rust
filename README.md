@@ -59,7 +59,8 @@ print(model.predict([[4]]))  # [8.16666667]
 ```
 
 Python also exposes `LinearRegression`, `StandardScaler`, `GaussianNB`,
-`KMeans` and `KernelDensity`. Dense arrays are copied before releasing the
+`KMeans`, `KernelDensity`, `KNeighborsClassifier` and `KNeighborsRegressor`.
+Dense arrays are copied before releasing the
 GIL. Use `partial_fit` on ridge, the scaler or Gaussian NB to bound batch size.
 
 ## 🧭 Algorithm coverage
@@ -89,7 +90,7 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 
 ## 🔬 Validation and next steps
 
-- [Reference tests](tests/test_reference.py) check six Python estimators against scikit-learn.
+- [Reference tests](tests/test_reference.py) compare Python estimators against scikit-learn.
 - [Lean 4](proofs/Streaming.lean) checks exact integer identities behind merging and clustering.
   The proofs cover mathematical properties, not Rust floating-point execution.
 - [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse Python input,

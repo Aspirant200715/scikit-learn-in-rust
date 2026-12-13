@@ -81,6 +81,45 @@ def test_density(data):
     assert_allclose(model.score_samples(query), reference.score_samples(query), atol=1e-10)
 
 
+@pytest.mark.parametrize("weights", ["uniform", "distance"])
+def test_neighbors_match_brute_search(data, weights):
+    x, y, query = data
+    x, query = x[:201, ::2], query[:21, ::2]
+    y = y[:len(x)]
+    labels = np.where(y < -1, "low", np.where(y > 1, "high", "middle"))
+    params = dict(n_neighbors=7, weights=weights)
+    cls = rust.KNeighborsClassifier(**params).fit(x, labels)
+    ref = neighbors.KNeighborsClassifier(**params, algorithm="brute").fit(x, labels)
+    assert_array_equal(cls.classes_, ref.classes_)
+    assert_array_equal(cls.predict(query), ref.predict(query))
+    assert_allclose(cls.predict_proba(query), ref.predict_proba(query), atol=1e-12)
+    distances, indices = ref.kneighbors(query)
+    assert_array_equal(cls.kneighbors(query, return_distance=False), indices)
+    assert_allclose(cls.kneighbors(query)[0], distances, atol=1e-12)
+    reg = rust.KNeighborsRegressor(**params).fit(x, y)
+    ref_reg = neighbors.KNeighborsRegressor(**params, algorithm="brute").fit(x, y)
+    assert_allclose(reg.predict(query), ref_reg.predict(query), atol=1e-12)
+    assert_array_equal(reg.kneighbors(query)[1], indices)
+    assert clone(reg).get_params() == params
+
+
+def test_neighbors_duplicate_rows_and_failed_refit():
+    x = [[2], [2], [4], [6]]
+    y = ["z", "a", "z", "z"]
+    model = rust.KNeighborsClassifier(4, weights="distance").fit(x, y)
+    ref = neighbors.KNeighborsClassifier(4, weights="distance").fit(x, y)
+    assert_allclose(model.predict_proba([[2]]), ref.predict_proba([[2]]))
+    with pytest.raises(ValueError):
+        model.fit(x, ["other"])
+    assert_array_equal(model.predict([[2]]), ["a"])
+    with pytest.raises(ValueError):
+        rust.KNeighborsRegressor(0).fit(x, [1, 2, 3, 4])
+    with pytest.raises(ValueError):
+        rust.KNeighborsClassifier(1, weights="bad").fit(x, y)
+    with pytest.raises(ValueError):
+        model.score(x, np.asarray(y).reshape(-1, 1))
+
+
 def test_reject_bad_batches_without_corrupting_model():
     model = rust.Ridge().fit([[0], [1]], [0, 1])
     before = model.predict([[2]])

@@ -9,6 +9,8 @@ use sklearn_rust::{
     preprocessing::StandardScaler,
 };
 
+mod neighbors;
+
 type X<'a> = PyReadonlyArray2<'a, f64>;
 type Y<'a> = PyReadonlyArray1<'a, f64>;
 type Classes<'a> = PyReadonlyArray1<'a, usize>;
@@ -192,5 +194,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Linear>()?;
     m.add_class::<Bayes>()?;
     m.add_class::<Centroids>()?;
+    m.add_class::<neighbors::NeighborVotes>()?;
+    m.add_class::<neighbors::NeighborMean>()?;
     m.add_class::<Density>()
 }
