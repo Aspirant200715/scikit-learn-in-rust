@@ -84,3 +84,19 @@ k-th distance, then for its density, then to compare it to nearby densities.
 Retained statistics are linear in row count. Keeping all 20 million edges
 as `usize`/`f64` pairs would alone occupy 305 MiB on this machine. Very wide
 or duplicate-heavy datasets may still require quadratic distance work.
+
+## Covariance from shifted batches
+
+```sh
+cargo build --locked --release --example covariance_stream
+/usr/bin/time -l target/release/examples/covariance_stream  # macOS; use -v on Linux
+```
+
+The [streaming example](examples/covariance_stream.rs) generates one million
+16-feature rows in 1,000 batches. Changing the batch means exercises the
+re-centering terms in the third and fourth moments. After the last update,
+it computes empirical and Ledoit–Wolf estimates from the same state, checks
+trace preservation and checks a variance against its generating distribution.
+One local run used **2,326,528 bytes (2.22 MiB) peak RSS** including the
+generator. A dense copy of all observations would occupy 122.07 MiB. State
+grows quadratically with feature count, independently of the row count.
