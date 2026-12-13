@@ -66,6 +66,26 @@ fn reduced_lasso_satisfies_original_feature_space_optimality() -> Result<()> {
 }
 
 #[test]
+fn warm_start_certificate_accounts_for_energy_outside_the_dictionary() -> Result<()> {
+    // The orthogonal coordinate contributes 10,000 to the row energy.
+    // Row 0's residual is dual feasible with gap ~5e-5, below 1e-4.
+    // Row 1 needs rescaling: the omitted coordinate alone costs ~2e-4.
+    let x = array![[1.5, 100., 0., 0.], [1.5, 100., 0., 0.]];
+    let d = array![[1., 0., 0., 0.]];
+    let z = array![[1.00005], [0.9999]];
+    let cfg = DictionaryLearning {
+        alpha: 0.5,
+        method: DictionaryMethod::CoordinateDescent,
+        max_iter: 1,
+        ..DictionaryLearning::new(1)
+    };
+    let (_, code) = cfg.fit_transform_with_init(&x, Some((&z, &d)))?;
+    assert_eq!(code[[0, 0]], z[[0, 0]]);
+    assert!((code[[1, 0]] - 1.).abs() < 1e-12);
+    Ok(())
+}
+
+#[test]
 fn learned_dictionary_tracks_the_joint_objective_and_constraints() -> Result<()> {
     let x = Matrix::from_shape_fn((68, 9), |(i, j)| {
         (1. + (0.1 * i as f64).sin()) * (j % 3) as f64 + ((i + 2 * j) % 5) as f64 / 3.

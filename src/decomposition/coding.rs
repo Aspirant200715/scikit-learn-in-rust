@@ -105,7 +105,7 @@ impl SparseCoding {
             } else {
                 None
             };
-        let (x, dict) = reduced.as_ref().map_or((x, dict), |(x, d)| (x, d));
+        let (targets, dict) = reduced.as_ref().map_or((x, dict), |(x, d)| (x, d));
         let design = matches!(self.algorithm, Omp | Lars | LassoLars).then(|| dict.t().to_owned());
         let norms = (self.algorithm == LassoCd)
             .then(|| Vector::from_iter(dict.rows().into_iter().map(|r| r.dot(&r))));
@@ -114,9 +114,19 @@ impl SparseCoding {
             .with_min_len(16)
             .enumerate()
             .try_for_each(|(i, mut z)| -> Result<()> {
-                let row = x.row(i);
+                let row = targets.row(i);
                 match self.algorithm {
-                    LassoCd => self.coordinate(row, z, dict, norms.as_ref().unwrap(), alpha),
+                    LassoCd => {
+                        let original = x.row(i);
+                        self.coordinate(
+                            row,
+                            z,
+                            dict,
+                            norms.as_ref().unwrap(),
+                            alpha,
+                            original.dot(&original),
+                        )
+                    }
                     Threshold => {
                         for (v, atom) in z.iter_mut().zip(dict.rows()) {
                             *v = shrink(atom.dot(&row), alpha, self.positive);
@@ -156,8 +166,34 @@ impl SparseCoding {
         dict: &Matrix,
         norms: &Vector,
         alpha: f64,
+        energy: f64,
     ) {
         let mut residual = &row - &z.dot(dict);
+        // A warm start may already solve the new subproblem. Test that
+        // before the first sweep as well as after small coordinate steps.
+        // Scaling the residual to dual feasibility also scales the part
+        // removed by QR, so include its energy in the duality gap.
+        let omitted = (energy - row.dot(&row)).max(0.);
+        let certified = |z: &ArrayViewMut1<'_, f64>, r: &Vector| {
+            let mut peak = 0_f64;
+            let mut penalty = 0.;
+            let mut pairing = 0.;
+            for (&v, atom) in z.iter().zip(dict.rows()) {
+                if self.positive && v < 0. {
+                    return false;
+                }
+                let corr = atom.dot(r);
+                peak = peak.max(if self.positive { corr } else { corr.abs() });
+                penalty += alpha * v.abs();
+                pairing += v * corr;
+            }
+            let scale = alpha / alpha.max(peak);
+            let gap = 0.5 * (1. - scale).powi(2) * (r.dot(r) + omitted) + penalty - scale * pairing;
+            gap <= 1e-8 * energy
+        };
+        if alpha > 0. && z.iter().any(|&a| a != 0.) && certified(&z, &residual) {
+            return;
+        }
         for _ in 0..self.max_iter {
             let (mut change, mut largest) = (0_f64, 0_f64);
             for (j, atom) in dict.rows().into_iter().enumerate() {
@@ -175,27 +211,9 @@ impl SparseCoding {
                 change = change.max(delta.abs());
                 largest = largest.max(next.abs());
             }
-            if change <= 1e-8 * largest {
-                if alpha == 0. || change == 0. {
-                    break;
-                }
-                // A small step alone can be misleading for correlated
-                // atoms. Scale the residual to make it dual feasible.
-                let mut peak = 0_f64;
-                let mut penalty = 0.;
-                let mut pairing = 0.;
-                for (&v, atom) in z.iter().zip(dict.rows()) {
-                    let corr = atom.dot(&residual);
-                    peak = peak.max(if self.positive { corr } else { corr.abs() });
-                    penalty += alpha * v.abs();
-                    pairing += v * corr;
-                }
-                let scale = alpha / alpha.max(peak);
-                let gap = 0.5 * (1. - scale).powi(2) * residual.dot(&residual) + penalty
-                    - scale * pairing;
-                if gap <= 1e-8 * row.dot(&row) {
-                    break;
-                }
+            if change <= 1e-8 * largest && (alpha == 0. || change == 0. || certified(&z, &residual))
+            {
+                break;
             }
         }
     }
