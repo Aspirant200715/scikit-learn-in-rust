@@ -575,6 +575,14 @@ neighbors. Choose standard or modified LLE, Hessian eigenmaps or local
 tangent space alignment (`LleMethod::Ltsa`). Each uses a dense global
 eigensolve. New rows reuse the training coordinates through local interpolation.
 
+`TSNE` fits a visualization rather than a reusable projection. Select
+`TsneMethod::Exact` for all pairs or `TsneMethod::BarnesHut { angle: 0.5 }`
+for sparse attractions and approximate repulsion in up to three dimensions.
+For CSR input or precomputed distances use `TsneInit::Random` or supply
+starting coordinates. Use `manifold::trustworthiness` to check how well
+neighbors survived the embedding. Compare neighborhoods across runs:
+t-SNE coordinates can rotate, reflect and settle at different local minima.
+
 Use `SparseRandomProjection::new(k)` to choose the width, or `Default::default()`
 to use the Johnson–Lindenstrauss bound. A fitted sparse map's `transform_sparse`
 keeps inputs and outputs in CSR. Its column index stores only sampled weights;
@@ -682,9 +690,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 123 | All 14 clustering paths, Isomap, LLE, multidimensional scaling, spectral embedding, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| Rust core in this repository | 124 | All 14 clustering and 6 manifold paths, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 80 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 79 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

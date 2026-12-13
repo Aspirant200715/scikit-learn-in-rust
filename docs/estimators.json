@@ -136,7 +136,7 @@
   {"module": "manifold", "name": "LocallyLinearEmbedding", "source": "core", "python": true},
   {"module": "manifold", "name": "MDS", "source": "core", "python": true},
   {"module": "manifold", "name": "SpectralEmbedding", "source": "core", "python": true},
-  {"module": "manifold", "name": "TSNE", "source": "ferrolearn"},
+  {"module": "manifold", "name": "TSNE", "source": "core"},
   {"module": "mixture", "name": "BayesianGaussianMixture", "source": "ferrolearn"},
   {"module": "mixture", "name": "GaussianMixture", "source": "ferrolearn"},
   {"module": "model_selection", "name": "FixedThresholdClassifier", "source": "ferrolearn"},

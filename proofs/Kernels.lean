@@ -103,4 +103,25 @@ theorem local_translation (pairs : List (Int × Int)) (shift x : Int) :
     simp only [List.map_cons, List.sum_cons]
     grind
 
+-- Symmetrizing two directed affinities contributes equal and opposite
+-- forces. Clear the common normalization by 2n and the Student denominator.
+theorem tsne_pair_balance (p q w x y : Int) :
+    (p+q)*w*(x-y) + (q+p)*w*(y-x) = 0 := by
+  grind
+
+-- At a common interaction strength, replacing a group of points by its
+-- center of mass and count gives exactly the sum of their forces.
+theorem barnes_hut_center (xs : List Int) (x center weight : Int)
+    (h : xs.sum = xs.length * center) :
+    (xs.map (fun y => weight * (x-y))).sum =
+      xs.length * weight * (x-center) := by
+  suffices (xs.map (fun y => weight * (x-y))).sum =
+      weight * (xs.length*x - xs.sum) by grind
+  clear h
+  induction xs with
+  | nil => simp
+  | cons a xs ih =>
+    simp only [List.map_cons, List.sum_cons, List.length_cons, Int.natCast_add, Int.natCast_one]
+    grind
+
 end Kernels
