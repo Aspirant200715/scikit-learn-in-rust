@@ -1,6 +1,10 @@
 //! Parallel tree ensembles and stacking with out-of-fold predictions.
 pub use crate::tree::{
     ClassificationCriterion, MaxFeatures,
+    boosting::{
+        BoostedTrees, BoostingOptions, BoostingStages, FittedGradientBoostingClassifier,
+        FittedGradientBoostingRegressor, GradientBoostingClassifier, GradientBoostingRegressor,
+    },
     forest::{
         ExtraTreesClassifier, ExtraTreesRegressor, FittedForestClassifier, FittedForestRegressor,
         Forest, ForestOptions, OutOfBag, RandomForestClassifier, RandomForestRegressor,

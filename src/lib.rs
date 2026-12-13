@@ -25,6 +25,7 @@ pub mod frozen;
 pub mod impute;
 pub mod kernel_approximation;
 pub mod linear_model;
+mod logit;
 pub mod manifold;
 pub mod metrics;
 pub mod naive_bayes;

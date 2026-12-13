@@ -279,6 +279,7 @@ pub(super) fn grow(
     let mut tree = Tree {
         nodes: Vec::new(),
         importance: Vector::zeros(p),
+        impurity_decrease: 0.,
         depth: 0,
     };
     let mut ids: Vec<_> = (0..n).filter(|&i| weights[i] > 0.).collect();
@@ -340,6 +341,7 @@ pub(super) fn grow(
         stack.push((left, depth + 1, None));
     }
     let total = tree.importance.sum();
+    tree.impurity_decrease = total / mass;
     if total > 0. {
         tree.importance /= total;
     }

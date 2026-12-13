@@ -1,5 +1,9 @@
 use super::lbfgs;
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, csr::Features};
+use crate::{
+    Axis, Labels, Matrix, Result, Vector, argmax,
+    csr::Features,
+    logit::{likelihood, log_probabilities},
+};
 use rayon::prelude::*;
 
 /// L2-regularized logistic regression. Binary models fit one logit; multiclass
@@ -34,32 +38,6 @@ pub struct LogisticModel {
     pub converged: bool,
     pub gradient_norm: f64,
     pub loss: f64,
-}
-
-fn softplus(z: f64) -> f64 {
-    z.max(0.) + (-z.abs()).exp().ln_1p()
-}
-
-// Return the negative log likelihood and overwrite the logits with dL/dlogit.
-fn likelihood(scores: &mut [f64], truth: usize) -> f64 {
-    if scores.len() == 1 {
-        let sign = if truth == 1 { -1. } else { 1. };
-        let margin = sign * scores[0];
-        scores[0] = sign * (-softplus(-margin)).exp();
-        return softplus(margin);
-    }
-    let best = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let missing = best - scores[truth];
-    let mut sum = 0.;
-    for v in scores.iter_mut() {
-        *v = (*v - best).exp();
-        sum += *v;
-    }
-    for v in scores.iter_mut() {
-        *v /= sum;
-    }
-    scores[truth] -= 1.;
-    missing + sum.ln()
 }
 
 // Store parameters feature-major during optimization. Scoring and gradient
@@ -263,19 +241,7 @@ impl LogisticModel {
     }
 
     pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
-        let mut scores = self.decision_function(x)?;
-        if self.is_binary() {
-            return Ok(Matrix::from_shape_fn((scores.nrows(), 2), |(i, j)| {
-                let z = scores[[i, 0]];
-                -softplus(if j == 0 { z } else { -z })
-            }));
-        }
-        for mut row in scores.rows_mut() {
-            let max = row[argmax(row.view())];
-            row -= max;
-            row -= row.iter().map(|v| v.exp()).sum::<f64>().ln();
-        }
-        Ok(scores)
+        Ok(log_probabilities(self.decision_function(x)?))
     }
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         Ok(self.predict_log_proba(x)?.mapv_into(f64::exp))

@@ -5,6 +5,7 @@ use ndarray::ArrayView1;
 use rayon::prelude::*;
 use std::ops::Deref;
 
+pub(crate) mod boosting;
 pub(crate) mod forest;
 mod split;
 use split::Target;
@@ -82,6 +83,7 @@ pub enum Node {
 pub struct Tree {
     nodes: Vec<Node>,
     importance: Vector,
+    impurity_decrease: f64,
     depth: usize,
 }
 
@@ -112,6 +114,10 @@ impl Tree {
     }
     pub fn feature_importances(&self) -> &Vector {
         &self.importance
+    }
+    /// Total weighted reduction in impurity divided by training weight.
+    pub fn impurity_decrease(&self) -> f64 {
+        self.impurity_decrease
     }
     pub fn depth(&self) -> usize {
         self.depth
@@ -154,6 +160,21 @@ impl Tree {
     pub fn apply(&self, x: &Matrix) -> Result<Labels> {
         self.map(x, |id, _| id).map(Labels::from_vec)
     }
+}
+
+fn apply_trees(trees: &[Tree], x: &Matrix) -> Result<crate::Array2<usize>> {
+    check_features(x, trees[0].n_features())?;
+    let mut result = crate::Array2::zeros((x.nrows(), trees.len()));
+    result
+        .axis_iter_mut(Axis(0))
+        .into_par_iter()
+        .enumerate()
+        .for_each(|(i, mut row)| {
+            for (v, t) in row.iter_mut().zip(trees) {
+                *v = t.leaf(x.row(i)).0;
+            }
+        });
+    Ok(result)
 }
 
 /// Weighted classification tree with Gini or Shannon impurity.

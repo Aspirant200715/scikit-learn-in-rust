@@ -100,18 +100,7 @@ impl Forest {
     }
 
     pub fn apply(&self, x: &Matrix) -> Result<Array2<usize>> {
-        check_features(x, self.n_features())?;
-        let mut result = Array2::zeros((x.nrows(), self.trees.len()));
-        result
-            .axis_iter_mut(Axis(0))
-            .into_par_iter()
-            .enumerate()
-            .for_each(|(i, mut row)| {
-                for (v, t) in row.iter_mut().zip(&self.trees) {
-                    *v = t.leaf(x.row(i)).0;
-                }
-            });
-        Ok(result)
+        super::apply_trees(&self.trees, x)
     }
     // Parallelize over queries. Per-row summation always follows estimator order.
     fn average(&self, x: &Matrix, outputs: usize) -> Result<Matrix> {
