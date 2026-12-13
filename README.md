@@ -70,9 +70,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 31 | Ridge, KMeans, TheilSenRegressor, GaussianNB, sparse coding, TF-IDF |
+| Rust core in this repository | 33 | Ridge, KMeans, k-nearest neighbors, GaussianNB, sparse coding, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 172 | Forests, boosting, SVMs, PCA, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 170 | Forests, boosting, SVMs, PCA, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -83,6 +83,9 @@ cargo run --locked --features full --example workflow
 
 For integrated models, import `Fit`, `Predict` or `Transform`. See the
 [Iris workflow](examples/workflow.rs) for a training-only scaler and held-out test set.
+The core k-nearest neighbors estimators use exact Euclidean search, keeping at
+most `2k` candidates per worker. With `full`, the original generic and tree-based
+estimators remain available via `sklearn_rust::neighbors::backend`.
 
 ## 🔬 Validation and next steps
 

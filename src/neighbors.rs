@@ -1,7 +1,17 @@
 //! Exact Euclidean search, Gaussian kernel density and supervised distance learning.
 use crate::{Axis, Labels, Matrix, Result, Vector, check, classes, distance2};
+use ndarray::ArrayView1;
 use rayon::prelude::*;
 
+mod exact;
+pub use exact::{
+    FittedKNeighborsClassifier, FittedKNeighborsRegressor, KNeighborsClassifier,
+    KNeighborsRegressor, Weights,
+};
+
+/// The optional backend retains its KD-tree, ball-tree and generic estimators.
+#[cfg(feature = "full")]
+pub use ferrolearn_neighbors as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_neighbors::*;
 
@@ -19,14 +29,7 @@ pub struct Index {
 impl KNeighborsTransformer {
     pub fn fit(&self, x: &Matrix) -> Result<Index> {
         check(x, x.ncols())?;
-        if self.0 == 0 || self.0 > x.nrows() {
-            return Err("invalid neighbor count");
-        }
-        Ok(Index {
-            train: x.clone(),
-            k: self.0,
-            radius: f64::INFINITY,
-        })
+        Index::knn(x.clone(), self.0)
     }
 }
 
@@ -45,33 +48,69 @@ impl RadiusNeighborsTransformer {
 }
 
 impl Index {
-    pub fn transform(&self, x: &Matrix) -> Result<Graph> {
-        check(x, self.train.ncols())?;
+    fn knn(train: Matrix, k: usize) -> Result<Self> {
+        if k == 0 || k > train.nrows() {
+            return Err("require 1 <= n_neighbors <= n_samples");
+        }
+        Ok(Self {
+            train,
+            k,
+            radius: f64::INFINITY,
+        })
+    }
+
+    // Keep the best k of every 2k candidates. Later rows lose ties, so the
+    // cutoff also lets us skip equal-distance candidates after each partition.
+    fn search(&self, row: ArrayView1<f64>, edges: &mut Vec<(usize, f64)>) -> Result<()> {
+        edges.clear();
         let order = |a: &(usize, f64), b: &(usize, f64)| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0));
-        Ok(x.axis_iter(Axis(0))
-            .into_par_iter()
-            .map(|row| {
-                let mut edges: Vec<_> = self
-                    .train
-                    .rows()
-                    .into_iter()
-                    .enumerate()
-                    .filter_map(|(i, t)| {
-                        let d = distance2(row, t);
-                        (d <= self.radius * self.radius).then_some((i, d))
-                    })
-                    .collect();
-                if edges.len() > self.k {
-                    edges.select_nth_unstable_by(self.k, order);
+        let mut cutoff = f64::INFINITY;
+        for (i, train) in self.train.rows().into_iter().enumerate() {
+            let squared = distance2(row, train);
+            let d = if squared.is_normal() {
+                squared.sqrt()
+            } else {
+                // Squaring can overflow or erase a small nonzero separation.
+                row.iter()
+                    .zip(train)
+                    .fold(0.0_f64, |norm, (a, b)| norm.hypot(a - b))
+            };
+            if !d.is_finite() {
+                return Err("distance overflow; rescale input features");
+            }
+            if d <= self.radius && d < cutoff {
+                edges.push((i, d));
+                if edges.len() == self.k.saturating_mul(2) {
+                    cutoff = edges.select_nth_unstable_by(self.k - 1, order).1.1;
                     edges.truncate(self.k);
                 }
-                edges.sort_unstable_by(order);
-                for (_, d) in &mut edges {
-                    *d = d.sqrt();
-                }
-                edges
+            }
+        }
+        if edges.len() > self.k {
+            edges.select_nth_unstable_by(self.k, order);
+            edges.truncate(self.k);
+        }
+        edges.sort_unstable_by(order);
+        Ok(())
+    }
+
+    fn map_neighbors<T: Send>(
+        &self,
+        x: &Matrix,
+        f: impl Fn(&[(usize, f64)]) -> T + Sync,
+    ) -> Result<Vec<T>> {
+        check(x, self.train.ncols())?;
+        x.axis_iter(Axis(0))
+            .into_par_iter()
+            .map_init(Vec::new, |edges, row| {
+                self.search(row, edges)?;
+                Ok(f(edges))
             })
-            .collect())
+            .collect()
+    }
+
+    pub fn transform(&self, x: &Matrix) -> Result<Graph> {
+        self.map_neighbors(x, <[_]>::to_vec)
     }
 }
 
