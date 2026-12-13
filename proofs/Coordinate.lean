@@ -132,4 +132,32 @@ theorem deflated_pseudoinverse (a t norm dot shift : Int) :
     norm*(a - shift*t) - t*(dot - shift*norm) = norm*a - t*dot := by
   grind
 
+-- For one feature across all tasks, write the partial correlations as
+-- a*w + g where g is in the Euclidean ball of radius lambda, supporting
+-- the norm at w. Compare to any candidate v. ww, vv and vw are the
+-- three inner products; the remaining hypotheses are the squared
+-- distance and the supporting inequality from Cauchy-Schwarz.
+theorem block_minimum (a ww vv vw corrW corrV lambda normW normV : Int)
+    (curvature : 0 ≤ a) (distance : 0 ≤ vv - 2*vw + ww)
+    (active : corrW - a*ww = lambda*normW)
+    (support : corrV - a*vw ≤ lambda*normV) :
+    a*ww - 2*corrW + 2*lambda*normW ≤ a*vv - 2*corrV + 2*lambda*normV := by
+  have := Int.mul_nonneg curvature distance
+  grind
+
+-- CSR centering is implicit. The new weighted residual sum after a
+-- coefficient change delta uses just the old sum and the column mean.
+theorem sparse_residual_update (rows : List (Int × Int)) (delta mean mass : Int)
+    (column : (rows.map Prod.snd).sum = mass*mean) :
+    (rows.map (fun r => r.1+delta*r.2)).sum =
+      (rows.map Prod.fst).sum + delta*mass*mean := by
+  suffices (rows.map (fun r => r.1+delta*r.2)).sum =
+      (rows.map Prod.fst).sum + delta * (rows.map Prod.snd).sum by grind
+  clear column
+  induction rows with
+  | nil => simp
+  | cons head tail ih =>
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
 end Coordinate

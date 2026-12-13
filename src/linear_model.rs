@@ -7,7 +7,9 @@ use ndarray::{ArrayView1, ArrayView2};
 use rayon::prelude::*;
 
 mod coordinate;
-pub use coordinate::{CoordinateFit, ElasticNet, Lasso};
+pub use coordinate::{
+    CoordinateFit, ElasticNet, Lasso, MultiTaskElasticNet, MultiTaskFit, MultiTaskLasso,
+};
 mod bayesian;
 pub use bayesian::{ARDRegression, BayesianFit, BayesianOptions, BayesianRidge};
 mod glm;
@@ -26,9 +28,9 @@ pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::{
     ElasticNetCV, HuberRegressor, Lars, LassoCV, LassoLars, LogisticRegressionCV,
-    MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskLasso, MultiTaskLassoCV,
-    OrthogonalMatchingPursuit, QuantileRegressor, RANSACRegressor, RidgeCV, RidgeClassifier,
-    RidgeClassifierCV, SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd,
+    MultiTaskElasticNetCV, MultiTaskLassoCV, OrthogonalMatchingPursuit, QuantileRegressor,
+    RANSACRegressor, RidgeCV, RidgeClassifier, RidgeClassifierCV, SGDClassifier, SGDOneClassSVM,
+    SGDRegressor, sgd,
 };
 
 #[derive(Clone, Debug)]

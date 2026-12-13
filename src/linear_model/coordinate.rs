@@ -2,6 +2,9 @@ use super::LinearModel;
 use crate::{Axis, Matrix, Result, Vector, csr::Features};
 use std::ops::Deref;
 
+mod solver;
+use solver::Solver;
+
 /// Cyclic coordinate descent for
 /// `||y-Xw||²/(2n) + alpha * (l1_ratio * ||w||₁ + (1-l1_ratio) * ||w||²/2)`.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +39,22 @@ impl Default for Lasso {
     }
 }
 
+/// Joint regression with a sum of feature-wise coefficient norms and an
+/// optional squared Frobenius penalty. Each feature is updated across all
+/// responses in one block.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MultiTaskElasticNet(ElasticNet);
+
+/// Joint Lasso regression, encouraging the same features across targets.
+#[derive(Clone, Copy, Debug)]
+pub struct MultiTaskLasso(ElasticNet);
+
+impl Default for MultiTaskLasso {
+    fn default() -> Self {
+        Self(Lasso::default().0)
+    }
+}
+
 /// A linear predictor and an optimization certificate. A truncated run still
 /// returns its last iterate; inspect `converged` before using its coefficients.
 #[derive(Debug)]
@@ -53,6 +72,45 @@ impl Deref for CoordinateFit {
     }
 }
 
+#[derive(Debug)]
+pub struct MultiTaskFit {
+    /// One row per target and one column per input feature.
+    pub coef: Matrix,
+    pub intercept: Vector,
+    pub n_iter: usize,
+    pub dual_gap: f64,
+    pub converged: bool,
+}
+
+impl MultiTaskFit {
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let x = x.into();
+        if x.shape().1 != self.coef.ncols() {
+            return Err("feature count mismatch");
+        }
+        x.validate(|_| true)?;
+        let mut z = match x {
+            Features::Dense(a) => a.dot(&self.coef.t()),
+            Features::Sparse(a) => a.dot_transposed(&self.coef),
+        };
+        z += &self.intercept;
+        crate::check(&z, self.coef.nrows())?;
+        Ok(z)
+    }
+
+    fn single(self) -> CoordinateFit {
+        CoordinateFit {
+            model: LinearModel {
+                coef: self.coef.index_axis_move(Axis(0), 0),
+                intercept: self.intercept[0],
+            },
+            n_iter: self.n_iter,
+            dual_gap: self.dual_gap,
+            converged: self.converged,
+        }
+    }
+}
+
 macro_rules! setters {
     ($($method:ident: $field:ident: $ty:ty),+) => {
         impl ElasticNet {
@@ -63,195 +121,92 @@ macro_rules! setters {
             pub fn new() -> Self { Self::default() }
             $(pub fn $method(mut self, value:$ty) -> Self { self.0.$field = value; self })+
         }
+        impl MultiTaskElasticNet {
+            pub fn new() -> Self { Self::default() }
+            $(pub fn $method(mut self, value:$ty) -> Self { self.0.$field = value; self })+
+        }
+        impl MultiTaskLasso {
+            pub fn new() -> Self { Self::default() }
+            $(pub fn $method(mut self, value:$ty) -> Self { self.0.$field = value; self })+
+        }
     };
 }
 setters!(with_alpha:alpha:f64, with_fit_intercept:fit_intercept:bool, with_tol:tol:f64,
-         with_max_iter:max_iter:usize, with_positive:positive:bool);
+         with_max_iter:max_iter:usize);
 
 impl Lasso {
+    pub fn with_positive(mut self, positive: bool) -> Self {
+        self.0.positive = positive;
+        self
+    }
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<CoordinateFit> {
         self.0.fit(x, y)
     }
-}
-
-// Dense columns are centered once. CSR columns keep their implicit zeros:
-// store the mean separately and maintain the sum of the uncentered residual.
-enum Columns {
-    Dense(Matrix),
-    Sparse(crate::csr::CsrMatrix),
-}
-
-impl Columns {
-    fn prepare(x: Features<'_>, intercept: bool) -> (Self, Vector, Vector) {
-        let (n, p) = x.shape();
-        let mut mean = Vector::zeros(p);
-        let mut norms = Vector::zeros(p);
-        let cols = match x {
-            Features::Dense(x) => {
-                if intercept {
-                    mean = x.mean_axis(Axis(0)).unwrap();
-                }
-                let xt = Matrix::from_shape_fn((p, n), |(j, i)| x[[i, j]] - mean[j]);
-                for (j, col) in xt.rows().into_iter().enumerate() {
-                    norms[j] = col.dot(&col);
-                }
-                Self::Dense(xt)
-            }
-            Features::Sparse(x) => {
-                let xt = x.transpose();
-                for j in 0..p {
-                    if intercept {
-                        mean[j] = xt.row(j).map(|(_, v)| v).sum::<f64>() / n as f64;
-                    }
-                    let mut zeros = n;
-                    for (_, v) in xt.row(j) {
-                        norms[j] += (v - mean[j]).powi(2);
-                        zeros -= 1;
-                    }
-                    norms[j] += zeros as f64 * mean[j].powi(2);
-                }
-                Self::Sparse(xt)
-            }
-        };
-        (cols, mean, norms)
-    }
-
-    fn dot(&self, j: usize, r: &Vector, mean: f64, sum: f64) -> f64 {
-        match self {
-            Self::Dense(xt) => xt.row(j).dot(r),
-            Self::Sparse(xt) => xt.row(j).map(|(i, v)| v * r[i]).sum::<f64>() - mean * sum,
-        }
-    }
-    fn update(&self, j: usize, delta: f64, r: &mut Vector) {
-        match self {
-            Self::Dense(xt) => r.scaled_add(delta, &xt.row(j)),
-            Self::Sparse(xt) => {
-                for (i, v) in xt.row(j) {
-                    r[i] += delta * v;
-                }
-            }
-        }
+    pub fn fit_with_sample_weight<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        w: &Vector,
+    ) -> Result<CoordinateFit> {
+        self.0.fit_with_sample_weight(x, y, w)
     }
 }
 
 impl ElasticNet {
+    pub fn with_positive(mut self, positive: bool) -> Self {
+        self.positive = positive;
+        self
+    }
+
     pub fn with_l1_ratio(mut self, ratio: f64) -> Self {
         self.l1_ratio = ratio;
         self
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<CoordinateFit> {
-        let x = x.into();
-        let (n, p) = x.shape();
-        x.validate(|_| true)?;
-        if n != y.len() || y.iter().any(|v| !v.is_finite()) {
-            return Err("expected one finite target per row");
-        }
-        let penalty = self.alpha * n as f64;
-        if penalty <= 0.
-            || !penalty.is_finite()
-            || !(0.0..=1.0).contains(&self.l1_ratio)
-            || self.max_iter == 0
-            || !self.tol.is_finite()
-            || self.tol <= 0.
-        {
-            return Err("require positive alpha, tol and max_iter, and 0 <= l1_ratio <= 1");
-        }
-        let (l1, l2) = (penalty * self.l1_ratio, penalty * (1. - self.l1_ratio));
-        let (cols, mean, norms) = Columns::prepare(x, self.fit_intercept);
-        let target_mean = if self.fit_intercept {
-            y.mean().unwrap()
-        } else {
-            0.
-        };
-        let mut residual = y - target_mean;
-        let mut coef = Vector::zeros(p);
-        let threshold = self.tol * residual.dot(&residual);
-        if !threshold.is_finite() || norms.iter().any(|v| !(v + l2).is_finite()) {
-            return Err("coordinate descent overflow; rescale training data");
-        }
-        let sparse_center = self.fit_intercept && matches!(cols, Columns::Sparse(_));
-        for n_iter in 1..=self.max_iter {
-            let mut sum = if sparse_center { residual.sum() } else { 0. };
-            let (mut max_change, mut max_coef) = (0_f64, 0_f64);
-            for j in 0..p {
-                if norms[j] == 0. {
-                    continue;
-                }
-                let rho = cols.dot(j, &residual, mean[j], sum) + coef[j] * norms[j];
-                if !rho.is_finite() {
-                    return Err("non-finite correlation; rescale training data");
-                }
-                let next = if self.positive && rho < 0. {
-                    0.
-                } else {
-                    rho.signum() * (rho.abs() - l1).max(0.) / (norms[j] + l2)
-                };
-                let delta = coef[j] - next;
-                if delta != 0. {
-                    cols.update(j, delta, &mut residual);
-                    if sparse_center {
-                        sum += delta * mean[j] * n as f64;
-                    }
-                    coef[j] = next;
-                }
-                max_change = max_change.max(delta.abs());
-                max_coef = max_coef.max(next.abs());
-            }
-            if sparse_center {
-                residual -= residual.mean().unwrap();
-            }
-            if max_change <= self.tol * max_coef || n_iter == self.max_iter {
-                let sum = if sparse_center { residual.sum() } else { 0. };
-                let corr = Vector::from_shape_fn(p, |j| cols.dot(j, &residual, mean[j], sum));
-                let gap = dual_gap(&coef, &residual, corr, l1, l2, self.positive);
-                if !gap.is_finite() {
-                    return Err("coordinate descent did not produce finite scores");
-                }
-                if gap <= threshold || n_iter == self.max_iter {
-                    let intercept = target_mean - mean.dot(&coef);
-                    if !intercept.is_finite() {
-                        return Err("non-finite intercept");
-                    }
-                    return Ok(CoordinateFit {
-                        model: LinearModel { coef, intercept },
-                        n_iter,
-                        dual_gap: gap / n as f64,
-                        converged: gap <= threshold,
-                    });
-                }
-            }
-        }
-        unreachable!("max_iter is positive and the last iteration always returns")
+        self.single(x.into(), y, None)
+    }
+    /// Nonnegative weights are normalized to sum to the sample count.
+    pub fn fit_with_sample_weight<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        w: &Vector,
+    ) -> Result<CoordinateFit> {
+        self.single(x.into(), y, Some(w))
+    }
+    fn single(&self, x: Features<'_>, y: &Vector, w: Option<&Vector>) -> Result<CoordinateFit> {
+        Ok(
+            Solver::new(x, y.view().insert_axis(Axis(1)), w, self.fit_intercept)?
+                .fit(*self)?
+                .single(),
+        )
     }
 }
 
-// Interpret the L2 penalty as extra rows sqrt(l2) I. Scale the augmented
-// residual into a feasible L1 dual point, then compute its primal-dual gap.
-fn dual_gap(w: &Vector, r: &Vector, mut corr: Vector, l1: f64, l2: f64, positive: bool) -> f64 {
-    if l1 == 0. {
-        return corr
-            .iter()
-            .zip(w)
-            .map(|(&c, &v)| {
-                if positive && c < 0. {
-                    0.5 * l2 * v * v - c * v
-                } else {
-                    0.5 * (c - l2 * v).powi(2) / l2
-                }
-            })
-            .sum();
+impl MultiTaskElasticNet {
+    pub fn with_l1_ratio(mut self, ratio: f64) -> Self {
+        self.0.l1_ratio = ratio;
+        self
     }
-    corr.scaled_add(-l2, w);
-    let bound = corr
-        .iter()
-        .map(|&c| if positive { c } else { c.abs() })
-        .fold(0., f64::max);
-    let scale = if bound > l1 { l1 / bound } else { 1. };
-    let slack = w
-        .iter()
-        .zip(corr)
-        .map(|(&v, c)| v.abs() * (l1 - scale * c * v.signum()).max(0.))
-        .sum::<f64>();
-    0.5 * (1. - scale).powi(2) * (r.dot(r) + l2 * w.dot(w)) + slack
 }
+
+macro_rules! joint {
+    ($name:ident) => {
+        impl $name {
+            pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Matrix) -> Result<MultiTaskFit> {
+                Solver::new(x.into(), y.view(), None, self.0.fit_intercept)?.fit(self.0)
+            }
+            pub fn fit_with_sample_weight<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &Matrix,
+                w: &Vector,
+            ) -> Result<MultiTaskFit> {
+                Solver::new(x.into(), y.view(), Some(w), self.0.fit_intercept)?.fit(self.0)
+            }
+        }
+    };
+}
+joint!(MultiTaskElasticNet);
+joint!(MultiTaskLasso);

@@ -193,6 +193,30 @@ count. It queries neighborhoods on demand, so auxiliary storage is linear
 in the number of rows. Worst-case distance work remains quadratic. Sample
 weights can be negative; a point labeled `-1` is noise.
 
+## 🎯 Shared feature selection for related targets
+
+`MultiTaskLasso` and `MultiTaskElasticNet` update all coefficients for one
+feature together. The penalty uses their Euclidean length. A feature with
+moderate evidence across several targets can survive even if separate Lasso
+fits would drop it. Rust accepts dense and CSR matrices and normalizes sample
+weights to sum to the number of observations.
+
+```rust
+use sklearn_rust::{array, linear_model::MultiTaskLasso};
+
+fn main() -> sklearn_rust::Result<()> {
+    let x = array![[-1.], [1.]];
+    let y = array![[-3., -4.], [3., 4.]];
+    let fit = MultiTaskLasso::new().with_alpha(4.).fit(&x, &y)?;
+    // The slope vector (3,4) has length 5. Shrink its length by 4.
+    println!("{}", fit.coef); // One slope per target: 0.6 and 0.8
+    Ok(())
+}
+```
+
+See the [stationarity and replication checks](tests/multitask.rs) and
+[Lean block optimality proof](proofs/Coordinate.lean).
+
 ## 📉 Regression with uncertainty
 
 `BayesianRidge` learns the noise precision α and one coefficient precision
@@ -723,9 +747,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 128 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| Rust core in this repository | 130 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 75 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 73 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
