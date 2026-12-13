@@ -1,13 +1,71 @@
 use sklearn_rust::{
     Matrix, Result, array,
     csr::Features,
-    manifold::{ClassicalMDS, DistanceMetric, Isomap, IsomapNeighbors, MDS, MdsInit},
+    manifold::{
+        ClassicalMDS, DistanceMetric, Isomap, IsomapNeighbors, LleMethod, LocallyLinearEmbedding,
+        MDS, MdsInit,
+    },
 };
 
 fn distances(z: &Matrix) -> Matrix {
     Matrix::from_shape_fn((z.nrows(), z.nrows()), |(i, j)| {
         (&z.row(i) - &z.row(j)).mapv(|v| v * v).sum().sqrt()
     })
+}
+
+#[test]
+fn local_maps_are_centered_and_invariant_under_similarity_transforms() -> Result<()> {
+    let x = Matrix::from_shape_fn((37, 3), |(i, j)| {
+        let t = 0.12 * i as f64 + 0.025 * (i as f64 * 1.43).cos();
+        [t.sin(), t.cos(), 0.2 * t + 0.04 * (7. * t).cos()][j]
+    });
+    let q = array![[0.41, 0.93, 0.11], [-0.5, -0.3, 0.74]];
+    for method in [
+        LleMethod::Standard,
+        LleMethod::Ltsa,
+        LleMethod::Hessian,
+        LleMethod::Modified,
+    ] {
+        let cfg = LocallyLinearEmbedding {
+            method,
+            n_neighbors: 9,
+            ..LocallyLinearEmbedding::new(2)
+        };
+        let fit = cfg.fit(&x)?;
+        let z = &fit.embedding;
+        assert!(fit.reconstruction_error >= 0. && fit.reconstruction_error < 1.);
+        assert!((z.t().dot(z) - Matrix::eye(2)).mapv(f64::abs).sum() < 1e-9);
+        assert!(z.columns().into_iter().all(|v| v.sum().abs() < 1e-8));
+        let moved = cfg.fit(&(&x * 4. + 8.))?;
+        let cross = fit.transform(&q)?.dot(&z.t());
+        let shifted = moved.transform(&(&q * 4. + 8.))?.dot(&moved.embedding.t());
+        assert!(
+            (cross - shifted).iter().all(|a| a.abs() < 1e-6),
+            "{method:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_neighbors_share_the_interpolation_weight() -> Result<()> {
+    let x = array![[0.], [0.], [1.], [1.5], [3.], [6.]];
+    let cfg = LocallyLinearEmbedding {
+        n_neighbors: 2,
+        ..LocallyLinearEmbedding::new(1)
+    };
+    let fit = cfg.fit(&x)?;
+    let z = fit.transform(&array![[0.]])?;
+    assert!((z[[0, 0]] - 0.5 * (fit.embedding[[0, 0]] + fit.embedding[[1, 0]])).abs() < 1e-12);
+    assert!(
+        LocallyLinearEmbedding {
+            method: LleMethod::Hessian,
+            ..cfg
+        }
+        .fit(&x)
+        .is_err()
+    );
+    Ok(())
 }
 
 #[test]

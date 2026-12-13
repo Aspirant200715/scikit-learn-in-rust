@@ -38,17 +38,10 @@ pub(super) fn principal(d: &Matrix, k: usize) -> Result<Principal> {
     drop(gram);
     let eigenvalues = values.slice(s![..k]).to_owned();
     let mut z = vectors.slice(s![.., ..k]).to_owned();
+    super::orient(&mut z);
     let tol = values[0].abs() * f64::EPSILON * d.nrows() as f64;
     for (mut col, &value) in z.columns_mut().into_iter().zip(&eigenvalues) {
-        let pivot = col
-            .iter()
-            .copied()
-            .fold(0_f64, |a, b| if a.abs() < b.abs() { b } else { a });
-        col *= if value > tol {
-            value.sqrt().copysign(pivot)
-        } else {
-            0.
-        };
+        col *= if value > tol { value.sqrt() } else { 0. };
     }
     let residual = values
         .iter()

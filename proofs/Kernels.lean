@@ -90,4 +90,17 @@ theorem shortest_path_extension (direct to_i through_i : Int)
     min (0 + direct) (to_i + through_i) = direct := by
   omega
 
+-- The affine reconstruction residual does not depend on the origin.
+-- With cleared denominators the total weight is the common scale.
+theorem local_translation (pairs : List (Int × Int)) (shift x : Int) :
+    (pairs.map Prod.snd).sum * (x + shift) -
+      (pairs.map (fun (y,w) => (y + shift)*w)).sum =
+    (pairs.map Prod.snd).sum * x - (pairs.map (fun (y,w) => y*w)).sum := by
+  induction pairs with
+  | nil => simp
+  | cons pair rest ih =>
+    rcases pair with ⟨y,w⟩
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
 end Kernels

@@ -2,7 +2,7 @@
 //! graph keeps its sparse representation through the large-graph solver.
 mod solver;
 use crate::{
-    Axis, Matrix, Result, Vector, check,
+    Matrix, Result, Vector, check,
     cluster::{DistanceMetric, nearest_rows},
     csr::{CsrMatrix, Features},
     metrics::pairwise::Kernel,
@@ -170,15 +170,7 @@ impl SpectralEmbedding {
         let eigenvalues = Vector::from_shape_fn(k, |j| (1. - values[j + start]).clamp(0., 2.));
         let mut embedding =
             Matrix::from_shape_fn((n, k), |(i, j)| modes[[i, j + start]] * scale[i]);
-        for mut col in embedding.axis_iter_mut(Axis(1)) {
-            let largest = col
-                .iter()
-                .copied()
-                .fold(0_f64, |a, b| if b.abs() > a.abs() { b } else { a });
-            if largest < 0. {
-                col *= -1.;
-            }
-        }
+        super::orient(&mut embedding);
         check(&embedding, k)?;
         Ok(SpectralLayout {
             embedding,

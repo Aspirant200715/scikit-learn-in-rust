@@ -570,6 +570,11 @@ Choose `IsomapNeighbors::Count(k)` or `IsomapNeighbors::Radius(r)`. Check
 are bridged at their closest rows. `transform` attaches each new row
 independently, using one path buffer per worker. [Bent-path example](tests/manifold.rs)
 
+`LocallyLinearEmbedding` represents a row by a weighted combination of its
+neighbors. Choose standard or modified LLE, Hessian eigenmaps or local
+tangent space alignment (`LleMethod::Ltsa`). Each uses a dense global
+eigensolve. New rows reuse the training coordinates through local interpolation.
+
 Use `SparseRandomProjection::new(k)` to choose the width, or `Default::default()`
 to use the Johnson–Lindenstrauss bound. A fitted sparse map's `transform_sparse`
 keeps inputs and outputs in CSR. Its column index stores only sampled weights;
@@ -677,9 +682,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 122 | All 14 clustering paths, Isomap, multidimensional scaling, spectral embedding, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| Rust core in this repository | 123 | All 14 clustering paths, Isomap, LLE, multidimensional scaling, spectral embedding, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 81 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 80 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

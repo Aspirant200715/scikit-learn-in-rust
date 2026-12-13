@@ -5,6 +5,8 @@ use rayon::prelude::*;
 
 mod isomap;
 pub use isomap::{Isomap, IsomapNeighbors, IsomapProjection};
+mod local;
+pub use local::{LleMethod, LocalProjection, LocallyLinearEmbedding};
 mod scaling;
 pub use scaling::{ClassicalMDS, ClassicalMap, MDS, MdsInit, StressMap};
 mod spectral;
@@ -13,7 +15,20 @@ pub use spectral::{AffinityMatrix, SpectralAffinity, SpectralEmbedding, Spectral
 #[cfg(feature = "full")]
 pub use ferrolearn_decomp as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_decomp::{LLE as LocallyLinearEmbedding, Tsne as TSNE};
+pub use ferrolearn_decomp::Tsne as TSNE;
+
+// Fix independent sign ambiguities without changing the subspace.
+fn orient(z: &mut Matrix) {
+    for mut col in z.columns_mut() {
+        let pivot = col
+            .iter()
+            .copied()
+            .fold(0_f64, |a, b| if b.abs() > a.abs() { b } else { a });
+        if pivot < 0. {
+            col *= -1.;
+        }
+    }
+}
 
 fn dissimilarities(x: Features<'_>, metric: DistanceMetric) -> Result<Matrix> {
     let d = Distances::new(x, metric)?;

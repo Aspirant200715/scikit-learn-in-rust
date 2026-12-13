@@ -133,7 +133,7 @@
   {"module": "linear_model", "name": "TweedieRegressor", "source": "core", "python": true},
   {"module": "manifold", "name": "ClassicalMDS", "source": "core"},
   {"module": "manifold", "name": "Isomap", "source": "core"},
-  {"module": "manifold", "name": "LocallyLinearEmbedding", "source": "ferrolearn"},
+  {"module": "manifold", "name": "LocallyLinearEmbedding", "source": "core"},
   {"module": "manifold", "name": "MDS", "source": "core"},
   {"module": "manifold", "name": "SpectralEmbedding", "source": "core", "python": true},
   {"module": "manifold", "name": "TSNE", "source": "ferrolearn"},
