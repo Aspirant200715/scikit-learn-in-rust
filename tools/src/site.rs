@@ -103,7 +103,11 @@ pub fn stage() -> Result<()> {
     let out = build.path();
     copy_tree(Path::new("docs"), out)?;
     three(&out.join("three"))?;
-    for (name, example) in [("forest", "forest_surface"), ("kernel", "kernel_surfaces")] {
+    for (name, example) in [
+        ("forest", "forest_surface"),
+        ("kernel", "kernel_surfaces"),
+        ("imputation", "imputation_surface"),
+    ] {
         let data = fs::File::create(out.join(format!("{name}-data.js")))?;
         super::run(
             super::cargo()

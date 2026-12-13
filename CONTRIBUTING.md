@@ -54,6 +54,8 @@ two browser modules and their MIT license. It runs
 and gradient boosting labs. `examples/kernel_surfaces.rs` exports RBF coefficients
 for kernel ridge and kernel PCA, plus the graph distributions and an
 independent prediction for the label spreading lab at each slider setting.
+`examples/imputation_surface.rs` supplies the partial observations and five
+reference queries per setting of the KNN imputation lab.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered

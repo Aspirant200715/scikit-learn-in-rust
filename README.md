@@ -40,8 +40,9 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [covariance shrinkage](https://dmoliveira.github.io/scikit-learn-in-rust/#models/covariance),
 [quadratic discriminant analysis](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda),
 [kernel ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-ridge),
-[kernel PCA](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-pca) and
-[label spreading](https://dmoliveira.github.io/scikit-learn-in-rust/#models/label-spreading).
+[kernel PCA](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-pca),
+[label spreading](https://dmoliveira.github.io/scikit-learn-in-rust/#models/label-spreading) and
+[KNN imputation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn-imputer).
 
 ## 🚀 Quick start
 

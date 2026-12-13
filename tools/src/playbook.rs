@@ -187,6 +187,20 @@ pub fn lessons() -> Result<()> {
         error.as_f64().is_some_and(|e| e < 1e-11),
         "label spreading disagrees with Rust at the held-out point: {error}"
     );
+    let error = browser.eval(
+        "
+        const {models} = await import('./models.js');
+        const {probes,estimates} = await import('./imputation-data.js');
+        const model = models.find(m=>m.id==='knn-imputer');
+        return Math.max(...estimates.flatMap((reference,i) => {
+            const {height}=model.build(i+1);
+            return probes.map((p,j)=>Math.abs(height(...p)-reference[j]));
+        }));",
+    )?;
+    ensure!(
+        error.as_f64().is_some_and(|e| e < 1e-12),
+        "imputation disagrees with Rust: {error}"
+    );
     for width in [1280, 390] {
         check_viewer(&mut browser, width)?;
         let probes=browser.eval("const a=el('offset'), read=()=>el('projectionResult').value;

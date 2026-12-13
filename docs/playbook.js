@@ -492,6 +492,33 @@ print(strict.transform(test))  # [[7.]]
 print(fdr.transform(test))     # [[7. 3.]]`
   },
   {
+    title: "How close is a partially observed row?",
+    text: "Estimate a missing third measurement. Each donor’s distance uses only the coordinates you both observed. Multiply the sum of squared differences by the total number of columns divided by the number shared, then take the square root. An exact match takes priority over every positive distance.",
+    try: "The second query shares only x with the last row, yet it gets exactly 0.10. Change 0.83 in that query to 0.02. Now remove the last training row and compare both results. What would happen if the query had no observed values?",
+    imports: "impute::KNNImputer, neighbors::Weights",
+    rust: `let na = f64::NAN;
+let x = array![
+    [0.14,0.18,0.83], [0.27,0.77,0.24], [0.48,0.37,0.60],
+    [0.77,0.23,0.15], [0.83,0.79,0.95], [0.59,0.64,0.72],
+    [0.35,na,0.10]
+];
+let fit = KNNImputer {
+    weights: Weights::Distance, ..KNNImputer::new(4)
+}.fit(&x)?;
+let test = array![[0.72,0.69,na], [0.35,0.83,na]];
+let z = fit.transform(&test)?;
+println!("{:.3}", z.column(2));`,
+    python: `import numpy as np
+from sklearn_rust import KNNImputer
+
+x = [[.14,.18,.83], [.27,.77,.24], [.48,.37,.60],
+     [.77,.23,.15], [.83,.79,.95], [.59,.64,.72],
+     [.35,np.nan,.10]]
+fit = KNNImputer(n_neighbors=4, weights="distance").fit(x)
+test = [[.72,.69,np.nan], [.35,.83,np.nan]]
+print(fit.transform(test)[:,2].round(3))`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",

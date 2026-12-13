@@ -1,5 +1,6 @@
 import {trees,corrections,mean,rate,mse} from "./forest-data.js";
 import {anchors,ridgeWeights,rings,axes,moons,diffusion} from "./kernel-data.js";
+import {sensors,probes} from "./imputation-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -253,6 +254,30 @@ function labelSpreading(gamma) {
   };
 }
 
+function imputation(k) {
+  // Only the first two coordinates can overlap. The common factor sqrt(3)
+  // cancels in inverse-distance weighting, so rank by RMS difference.
+  function height(x,z) {
+    const donors = sensors.map(([a,b,y]) => [
+      b===null ? Math.abs(x-a) : Math.sqrt(((x-a)**2+(z-b)**2)/2),y
+    ]).sort(([a],[b])=>a-b);
+    let sum=0, mass=0;
+    for (let j=0; j<k; j++) {
+      const [d,y] = donors[j];
+      const w = d===0 ? 1 : donors[0][0]/d;
+      sum += w*y;
+      mass += w;
+    }
+    return sum/mass;
+  }
+  const test = height(...probes[0]);
+  return {
+    height, dots:sensors.filter(([,b])=>b!==null), pitch:.72,
+    pins:[[...probes[1],"X ONLY"],[...probes[0],`FILL ${fmt(test)}`]],
+    readout:`Missing value at (0.72, 0.69): ${test.toFixed(3)} · 7 donors`
+  };
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -349,5 +374,11 @@ export const models = [
     title:"Can two labels trace two crescents?",
     text:"Only the two circled points have labels. Rust diffuses their scores through the other 24 points. Height shows the predicted probability of class 1. Increase γ to weaken shortcuts between the crescents, then rotate overhead to trace the boundary.",
     label:"RBF γ", range:[5,5*diffusion.length,5,200]
+  },
+  {
+    id:"knn-imputer", name:"KNN imputation", build:imputation,
+    title:"Why does one row carve a valley?",
+    text:"Height estimates a missing third measurement from the k nearest rows, weighted by inverse distance. Six donors have both coordinates. The seventh knows only x = 0.35. Anywhere on that line it matches exactly and contributes its value of 0.10. Try k = 1, then add neighbors.",
+    label:"Neighbors k", range:[1,sensors.length,1,4]
   }
 ];
