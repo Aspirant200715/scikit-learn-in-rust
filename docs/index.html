@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scikit-learn in Rust · A Rust Machine Learning Playbook</title>
+  <meta name="description" content="Learn machine learning in Rust and Python. Fit streaming ridge, explore clustering, tune a live regression model and search 207 scikit-learn estimator paths.">
+  <link rel="canonical" href="https://dmoliveira.github.io/scikit-learn-in-rust/">
+  <meta name="theme-color" content="#101417">
+  <meta property="og:title" content="Scikit-learn in Rust · Machine Learning Playbook">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://dmoliveira.github.io/scikit-learn-in-rust/">
+  <meta property="og:description" content="Learn with working Rust and Python examples, an interactive ridge lab and a searchable estimator guide.">
+  <meta property="og:image" content="https://dmoliveira.github.io/scikit-learn-in-rust/banner.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="mark.svg">
+  <link rel="preload" href="space.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="playbook.js" defer></script>
+  <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Scikit-learn in Rust",
+     "codeRepository":"https://github.com/dmoliveira/scikit-learn-in-rust",
+     "url":"https://dmoliveira.github.io/scikit-learn-in-rust/",
+     "programmingLanguage":["Rust","Python"],"license":"https://opensource.org/license/mit",
+     "description":"Rust machine learning library with streaming regression, parallel kernels, NumPy bindings and an educational playbook."}
+  </script>
+</head>
+<body>
+<a class="skip" href="#playbook">Skip to lessons</a>
+<header>
+  <nav class="wrap" aria-label="Main">
+    <a class="brand" href="#home"><img src="mark.svg" alt="" width="33" height="33">Scikit-learn in Rust</a>
+    <div class="links">
+      <a href="#playbook">Playbook</a><a href="#lab">Ridge lab</a><a href="#catalog">Estimators</a><a href="#speed">Benchmarks</a>
+    </div>
+    <a class="repo" href="https://github.com/dmoliveira/scikit-learn-in-rust">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+<main id="home">
+  <div class="hero wrap">
+    <div class="intro">
+      <div class="eyebrow"><i></i> Machine learning playbook</div>
+      <h1>Scikit-learn<br><em>in Rust.</em></h1>
+      <p>Fit a million rows in batches. Explore the math behind the model. Move between Rust and Python with the same data.</p>
+      <div class="actions">
+        <a class="button" href="#playbook">Start learning <span aria-hidden="true">↓</span></a>
+        <a class="textlink" href="api/sklearn_rust/">Rust API ↗</a>
+      </div>
+    </div>
+    <figure>
+      <img src="terrain.svg" alt="Wireframe density estimate with a tall narrow peak and a lower neighboring peak" width="720" height="488">
+      <figcaption>Fig. 01 <b>/</b> Kernel density estimation</figcaption>
+    </figure>
+  </div>
+  <div class="strip">
+    <div class="wrap stats">
+      <a href="#catalog"><strong>207</strong> Rust estimator paths</a>
+      <a href="#playbook"><strong>06</strong> Python bindings</a>
+      <a href="#speed"><strong>1M</strong> rows in the demo</a>
+      <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/proofs/Streaming.lean"><strong>Lean 4</strong> math checks ↗</a>
+    </div>
+  </div>
+  <section class="wrap" id="playbook">
+    <div class="eyebrow">01 / The playbook</div>
+    <h2>From your first fit to a data stream.</h2>
+    <p>Choose a lesson, copy the example and try the exercise. Use the same inputs in either language.</p>
+    <details class="setup">
+      <summary>Set up Rust or Python <span>Installation</span></summary>
+      <p><b>Rust:</b> Install stable Rust, run <code>cargo new first-fit</code> and change into that directory. Add this dependency, replace <code>src/main.rs</code> with a lesson and run <code>cargo run --release</code>.</p>
+      <pre>cargo add --git https://github.com/dmoliveira/scikit-learn-in-rust scikit-learn-in-rust</pre>
+      <p><b>Python:</b> With Rust and Python 3.12 installed, run this in a virtual environment, then paste the Python example into a script or notebook.</p>
+      <pre>python -m pip install git+https://github.com/dmoliveira/scikit-learn-in-rust.git</pre>
+      <p>The optional full Rust catalog requires system OpenBLAS and <code>--features full</code> when adding the dependency. <a href="https://github.com/dmoliveira/scikit-learn-in-rust#-quick-start">Build instructions ↗</a></p>
+    </details>
+    <div class="lesson-layout">
+      <div class="lessons" role="group" aria-label="Lessons">
+        <button aria-pressed="true"><small>01</small>Scale without leakage</button>
+        <button aria-pressed="false"><small>02</small>Predict a number</button>
+        <button aria-pressed="false"><small>03</small>Classify a sample</button>
+        <button aria-pressed="false"><small>04</small>Find clusters</button>
+        <button aria-pressed="false"><small>05</small>Estimate density</button>
+        <button aria-pressed="false"><small>06</small>Train in batches</button>
+      </div>
+      <article id="lesson">
+        <h3 id="question">Why split before scaling?</h3>
+        <p id="explanation">A scaler learns the mean and spread. Fit it on training rows only. A value of 5 is three training standard deviations above the mean of 2.</p>
+        <div class="editor">
+          <div class="bar">
+            <button aria-pressed="true" id="rust">Rust</button>
+            <button aria-pressed="false" id="python">Python</button>
+            <button id="copy">Copy code</button>
+          </div>
+          <pre tabindex="0"><code id="sample"></code></pre>
+        </div>
+        <p class="exercise"><b>Try it</b> <span id="challenge"></span></p>
+        <button class="textlink" id="next">Next lesson →</button>
+      </article>
+    </div>
+    <noscript>For runnable examples without JavaScript, visit the <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/examples">Rust examples</a>.</noscript>
+  </section>
+  <section class="wrap lab" id="lab">
+    <div>
+      <div class="eyebrow">02 / Interactive lab</div>
+      <h2>What does ridge shrink?</h2>
+      <p>Six observations, one input and a fitted line. Increase the penalty α to pull the slope toward zero. The intercept stays unpenalized, so the line still passes through the sample mean.</p>
+      <label for="alpha">Penalty α <output id="penalty" for="alpha">5</output></label>
+      <input id="alpha" type="range" min="0" max="80" step="0.5" value="5">
+      <p class="hint">Try 0 for ordinary least squares. In a real experiment, choose α on validation data and reserve a final test split.</p>
+    </div>
+    <div class="plot">
+      <div class="legend"><span>Training rows</span><span>Ridge fit</span></div>
+      <svg viewBox="0 0 420 246" role="img" aria-label="Scatter chart and fitted ridge line">
+        <path d="M35 15V220H400M35 169H400M35 118H400M35 67H400M35 16H400" fill="none" stroke="#353e43"/>
+        <g fill="#acb8ba" font-size="11"><text x="13" y="20">12</text><text x="17" y="122">6</text><text x="17" y="224">0</text><text x="33" y="240">0</text><text x="211" y="240">3</text><text x="393" y="240">6</text></g>
+        <line id="fit" stroke="#ff875a" stroke-width="3" x1="35" x2="395"/>
+        <g id="points" fill="#91e8d0" stroke="#111719" stroke-width="2"></g>
+      </svg>
+      <output id="equation" for="alpha" aria-live="polite"></output>
+      <details><summary>Show the calculation</summary>
+        <p>Data: (0,1), (1,4), (2,3), (3,7), (4,6), (5,10). Center x and y. Divide their sum of cross-products by the sum of squared x deviations plus α. The intercept is ȳ − slope × x̄. The browser calculates this one-feature solution locally.</p>
+      </details>
+    </div>
+  </section>
+  <section class="wrap" id="catalog">
+    <div class="eyebrow">03 / Reference</div>
+    <h2>Find an estimator.</h2>
+    <p>Search the scikit-learn 1.10 inventory by model or module. Each link opens its Rust API. All paths compile; parameters, defaults and numerical behavior can differ.</p>
+    <div class="filters">
+      <input type="search" id="search" placeholder="Search Ridge, cluster, tree…" aria-label="Search estimators">
+      <select id="source" aria-label="Filter by implementation">
+        <option value="">All implementations</option>
+        <option value="core">Rust core · 31</option>
+        <option value="composed">Composed · 4</option>
+        <option value="ferrolearn">FerroLearn · 172</option>
+        <option value="python">Python bindings · 6</option>
+      </select>
+    </div>
+    <div id="matches" aria-live="polite"></div>
+    <div class="results" id="results"></div>
+    <div class="pager"><button id="prevPage">← Previous</button><button id="nextPage">Next →</button></div>
+    <p class="hint">Core models are implemented here. Composed models use local selection logic with FerroLearn solvers. Both composed and FerroLearn models need the <code>full</code> feature.</p>
+  </section>
+  <section class="wrap speed" id="speed">
+    <div>
+      <div class="eyebrow">04 / Measurements</div>
+      <h2>Measure your workload.</h2>
+      <p>Median milliseconds across seven runs, including NumPy input copies. On an Apple M5 Pro with default thread settings, these three examples favored Rust. Results depend on hardware, dimensions and data.</p>
+      <a class="textlink" href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Reproduce the measurements ↗</a>
+    </div>
+    <div>
+      <table>
+        <thead><tr><th>Fit + operation</th><th>sklearn</th><th>Rust</th></tr></thead>
+        <tbody>
+          <tr><td>Scale · transform</td><td>14.18</td><td>3.90</td></tr>
+          <tr><td>Ridge · predict</td><td>6.14</td><td>1.65</td></tr>
+          <tr><td>KDE · score</td><td>116.80</td><td>4.63</td></tr>
+        </tbody>
+      </table>
+      <p class="hint">16 features · 250k rows for scaling and ridge, 10k for density. Ridge and density use 512 queries.</p>
+    </div>
+  </section>
+  <aside class="wrap support" id="support">
+    <div><h3>Keep the playbook free.</h3><p>Support maintenance, reference checks and new lessons.</p></div>
+    <a class="button" href="https://buy.stripe.com/8x200i8bSgVe3Vl3g8bfO00">Support via Stripe ↗</a>
+  </aside>
+</main>
+<footer class="wrap">
+  <p>By <a href="https://github.com/dmoliveira">Diego Marinho</a> · MIT licensed<br>Independent project. Unaffiliated with scikit-learn.</p>
+  <a href="https://github.com/dmoliveira/scikit-learn-in-rust">GitHub ↗</a><a href="#home">Back to top ↑</a>
+</footer>
+</body>
+</html>
