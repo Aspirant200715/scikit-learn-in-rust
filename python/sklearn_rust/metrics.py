@@ -1,4 +1,4 @@
-"""Pairwise similarities, distances and unweighted single-output scores."""
+"""Pairwise similarities, distances and single-output scores."""
 import numpy as np
 from . import _native
 
@@ -65,3 +65,26 @@ def root_mean_squared_error(y_true, y_pred):
 
 def r2_score(y_true, y_pred):
     return _native.regression_score("r2", *_vectors(y_true, y_pred, np.float64))
+
+
+def _tweedie(y_true, y_pred, power, score, sample_weight):
+    a, b = _vectors(y_true, y_pred, np.float64)
+    w = None if sample_weight is None else np.asarray(sample_weight, dtype=np.float64)
+    return _native.tweedie(a, b, power, score, w)
+
+
+def mean_tweedie_deviance(y_true, y_pred, *, sample_weight=None, power=0):
+    return _tweedie(y_true, y_pred, power, False, sample_weight)
+
+
+def mean_poisson_deviance(y_true, y_pred, *, sample_weight=None):
+    return _tweedie(y_true, y_pred, 1, False, sample_weight)
+
+
+def mean_gamma_deviance(y_true, y_pred, *, sample_weight=None):
+    return _tweedie(y_true, y_pred, 2, False, sample_weight)
+
+
+def d2_tweedie_score(y_true, y_pred, *, sample_weight=None, power=0):
+    """Fraction of deviance explained relative to predicting the weighted mean."""
+    return _tweedie(y_true, y_pred, power, True, sample_weight)

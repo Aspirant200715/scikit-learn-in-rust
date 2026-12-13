@@ -17,6 +17,7 @@ mod decomposition;
 mod discriminant;
 mod features;
 mod forest;
+mod glm;
 mod kernels;
 mod logistic;
 mod metrics;
@@ -263,6 +264,7 @@ impl Density {
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(metrics::classification_score, m)?)?;
     m.add_function(wrap_pyfunction!(metrics::regression_score, m)?)?;
+    m.add_function(wrap_pyfunction!(metrics::tweedie, m)?)?;
     m.add_class::<Scale>()?;
     m.add_class::<covariance::Moments>()?;
     m.add_class::<covariance::Covariance>()?;
@@ -293,6 +295,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NormalEquations>()?;
     m.add_class::<Linear>()?;
     m.add_class::<bayesian::Posterior>()?;
+    m.add_class::<glm::Glm>()?;
     m.add_class::<logistic::Logit>()?;
     m.add_class::<Bayes>()?;
     m.add_class::<naive_bayes::Discrete>()?;

@@ -24,7 +24,10 @@ from .kernel_approximation import (
     AdditiveChi2Sampler, KernelCenterer, Nystroem, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
 )
 from .kernel_ridge import KernelRidge
-from .linear_model import ARDRegression, BayesianRidge, ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
+from .linear_model import (
+    ARDRegression, BayesianRidge, ElasticNet, GammaRegressor, Lasso, LinearRegression,
+    LogisticRegression, PoissonRegressor, Ridge, TweedieRegressor,
+)
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 from .neighbors import (
     KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
@@ -48,6 +51,7 @@ __all__ = [
     "IncrementalPCA", "KernelPCA", "PCA", "TruncatedSVD",
     "GaussianRandomProjection", "SparseRandomProjection",
     "ARDRegression", "BayesianRidge", "ElasticNet", "Lasso", "LogisticRegression",
+    "GammaRegressor", "PoissonRegressor", "TweedieRegressor",
     "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
     "RandomForestClassifier", "RandomForestRegressor", "ExtraTreesClassifier", "ExtraTreesRegressor",
     "GradientBoostingClassifier", "GradientBoostingRegressor",

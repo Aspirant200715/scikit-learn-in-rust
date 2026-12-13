@@ -33,6 +33,26 @@ pub fn regression_score(py: Python<'_>, metric: &str, a: Y<'_>, b: Y<'_>) -> PyR
 }
 
 #[pyfunction]
+pub fn tweedie(
+    py: Python<'_>,
+    a: Y<'_>,
+    b: Y<'_>,
+    power: f64,
+    score: bool,
+    weights: Option<Y<'_>>,
+) -> PyResult<f64> {
+    let (a, b) = (a.as_array().to_owned(), b.as_array().to_owned());
+    let w = weights.map(|v| v.as_array().to_owned());
+    py.detach(|| match (score, w.as_ref()) {
+        (true, None) => d2_tweedie_score(&a, &b, power),
+        (false, None) => mean_tweedie_deviance(&a, &b, power),
+        (true, Some(w)) => d2_tweedie_score_with_sample_weight(&a, &b, power, w),
+        (false, Some(w)) => mean_tweedie_deviance_with_sample_weight(&a, &b, power, w),
+    })
+    .map_err(invalid)
+}
+
+#[pyfunction]
 pub fn classification_score(
     py: Python<'_>,
     metric: &str,

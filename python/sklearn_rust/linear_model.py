@@ -122,6 +122,61 @@ class ARDRegression(_Bayesian):
         return self._fit(X, y, (None, None, self.threshold_lambda))
 
 
+class _Generalized(_Linear):
+    _params = ("alpha", "l1_ratio", "fit_intercept", "solver", "max_iter", "tol", "warm_start")
+    link = "log"
+
+    def __init__(self, *, alpha=1., l1_ratio=0., fit_intercept=True, solver="auto",
+                 max_iter=100, tol=1e-4, warm_start=False):
+        self.alpha, self.l1_ratio = alpha, l1_ratio
+        self.fit_intercept, self.solver = fit_intercept, solver
+        self.max_iter, self.tol, self.warm_start = max_iter, tol, warm_start
+
+    def fit(self, X, y, sample_weight=None):
+        if self.solver not in ("auto", "lbfgs") or (self.solver == "lbfgs" and self.l1_ratio):
+            raise ValueError("Use solver='auto' for elastic net or 'lbfgs' for L2 only")
+        x = _features(X)
+        w = None if sample_weight is None else _array(sample_weight)
+        previous = getattr(self, "_model", None) if self.warm_start else None
+        settings = (self.alpha, self.l1_ratio, self.fit_intercept,
+                    _integer(self.max_iter, "max_iter", 1), self.tol)
+        model = _native.Glm(x, _array(y), (self.power, self.link), settings, w, previous)
+        steps, converged, gradient, loss = model.diagnostics()
+        if not converged:
+            warnings.warn(f"Stopped after {steps} steps with gradient norm {gradient:.3g}",
+                          RuntimeWarning, stacklevel=2)
+        self.solver_ = "owl-qn" if self.alpha * self.l1_ratio else "lbfgs"
+        self.n_iter_, self.converged_ = steps, converged
+        self.gradient_norm_, self.loss_ = gradient, loss
+        return self._linear(model, x)
+
+    def score(self, X, y, sample_weight=None):
+        """Weighted fraction of deviance explained (D²)."""
+        w = None if sample_weight is None else _array(sample_weight)
+        return self._fitted().score(_features(X), _array(y), w)
+
+
+class PoissonRegressor(_Generalized):
+    """Log-link regression for counts and rates, with optional exposure weights."""
+    power = 1.
+
+
+class GammaRegressor(_Generalized):
+    """Log-link regression for positive, continuous targets."""
+    power = 2.
+
+
+class TweedieRegressor(_Generalized):
+    """Elastic-net GLM. Automatic link is log for positive powers, identity otherwise."""
+    _params = _Generalized._params + ("power", "link")
+
+    def __init__(self, *, power=0., alpha=1., l1_ratio=0., fit_intercept=True, link="auto",
+                 solver="auto", max_iter=100, tol=1e-4, warm_start=False):
+        super().__init__(alpha=alpha, l1_ratio=l1_ratio, fit_intercept=fit_intercept, solver=solver,
+                         max_iter=max_iter, tol=tol, warm_start=warm_start)
+        self.power, self.link = power, link
+
+
 class ElasticNet(_Linear):
     """Cyclic coordinate descent for positive alpha and a mix of L1 and L2 penalties."""
     _params = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol", "positive")
