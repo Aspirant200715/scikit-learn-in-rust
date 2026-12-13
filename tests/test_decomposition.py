@@ -10,6 +10,47 @@ from sklearn.datasets import load_digits
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("kernel", ["linear", "rbf", "poly", "cosine", "precomputed"])
+def test_kernel_pca_centering_and_reconstruction(kernel):
+    from sklearn.metrics.pairwise import rbf_kernel
+    rng = np.random.default_rng(729)
+    train = rng.normal(size=(68, 8)) + np.arange(8)/4
+    query = rng.normal(size=(347, 8))
+    inverse = kernel != "precomputed"
+    if not inverse:
+        query, train = rbf_kernel(query, train), rbf_kernel(train)
+    opts = dict(kernel=kernel, n_components=5, fit_inverse_transform=inverse, alpha=.4)
+    ref = decomposition.KernelPCA(**opts)
+    model = rust.KernelPCA(**opts)
+    z = model.fit_transform(train)
+    assert_allclose(z, ref.fit_transform(train), atol=1e-9)
+    assert_allclose(model.eigenvalues_, ref.eigenvalues_, atol=1e-10)
+    assert_allclose(model.eigenvectors_, ref.eigenvectors_, atol=1e-10)
+    assert_allclose(model.transform(train), z, atol=1e-9)
+    expected = ref.transform(query)
+    assert_allclose(model.transform(sparse.csr_array(query)), expected, atol=1e-9)
+    if inverse:
+        assert_allclose(model.dual_coef_, ref.dual_coef_, atol=1e-8)
+        assert_allclose(model.inverse_transform(expected), ref.inverse_transform(expected), atol=1e-8)
+    model.set_params(fit_inverse_transform=False).fit(sparse.csr_matrix(train))
+    assert_allclose(model.transform(query), expected, atol=1e-9)
+    assert not hasattr(model, "dual_coef_")
+    with pytest.raises(ValueError):
+        model.inverse_transform(z)
+
+
+def test_kernel_pca_null_directions_and_non_psd_input():
+    x = np.arange(10).reshape(-1, 1)
+    assert rust.KernelPCA().fit_transform(x).shape == (10, 1)
+    fit = rust.KernelPCA(4).fit(x)
+    assert_allclose(fit.transform(x)[:, 1:], 0.)
+    assert rust.KernelPCA(4, remove_zero_eig=True).fit_transform(x).shape == (10, 1)
+    with pytest.raises(ValueError):
+        rust.KernelPCA(kernel="precomputed").fit(-np.eye(4))
+    with pytest.raises(ValueError):
+        rust.KernelPCA(kernel="precomputed", fit_inverse_transform=True).fit(np.eye(4))
+
+
 @pytest.mark.parametrize("k,whiten", [(5, False), (8, True), (0.91, False)])
 def test_pca_held_out_digits(k, whiten):
     x = load_digits().data[:, ::-1]

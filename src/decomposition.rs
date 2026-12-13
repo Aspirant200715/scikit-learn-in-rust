@@ -3,7 +3,9 @@ use crate::{Axis, Matrix, Result, Vector, check};
 use ndarray::ArrayView1;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 
+mod kernel;
 mod projection;
+pub use kernel::{KernelPCA, KernelProjection};
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 

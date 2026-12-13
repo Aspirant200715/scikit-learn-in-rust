@@ -102,11 +102,19 @@ impl KernelCenterer {
         })
     }
     pub fn transform(&self, k: &Matrix) -> Result<Matrix> {
+        let mut centered = k.clone();
+        self.transform_in_place(&mut centered)?;
+        Ok(centered)
+    }
+    pub fn transform_in_place(&self, k: &mut Matrix) -> Result<()> {
         check(k, self.column_mean.len())?;
-        Ok(
-            k - &self.column_mean - &k.mean_axis(Axis(1)).unwrap().insert_axis(Axis(1))
-                + self.column_mean.mean().unwrap(),
-        )
+        let mean = self.column_mean.mean().unwrap();
+        for mut row in k.rows_mut() {
+            let offset = row.mean().unwrap() - mean;
+            row -= &self.column_mean;
+            row -= offset;
+        }
+        Ok(())
     }
 }
 

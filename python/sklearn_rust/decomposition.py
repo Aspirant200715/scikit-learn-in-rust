@@ -1,4 +1,4 @@
-"""Orthogonal projections fitted by the Rust SVD solvers."""
+"""Linear and kernel projections fitted with Rust spectral solvers."""
 import numpy as np
 
 from . import _native
@@ -44,6 +44,57 @@ class PCA(_Projection):
         self.noise_variance_ = model.noise()
         self.n_samples_ = len(x)
         return self._projection(model, x)
+
+
+class KernelPCA(_Transformer):
+    """Centered kernel PCA using a dense eigensolver and optional ridge reconstruction."""
+    _params = ("n_components", "kernel", "gamma", "degree", "coef0", "alpha",
+               "fit_inverse_transform", "eigen_solver", "remove_zero_eig")
+
+    def __init__(self, n_components=None, *, kernel="linear", gamma=None, degree=3, coef0=1.,
+                 alpha=1., fit_inverse_transform=False, eigen_solver="auto", remove_zero_eig=False):
+        self.n_components = n_components
+        self.kernel = kernel
+        self.gamma = gamma
+        self.degree = degree
+        self.coef0 = coef0
+        self.alpha = alpha
+        self.fit_inverse_transform = fit_inverse_transform
+        self.eigen_solver = eigen_solver
+        self.remove_zero_eig = remove_zero_eig
+
+    def fit(self, X, y=None):
+        if self.eigen_solver not in ("auto", "dense"):
+            raise ValueError("Supported eigen_solver values: 'auto' and 'dense'")
+        x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
+        if x.ndim != 2 or min(x.shape) == 0:
+            raise ValueError("Expected a nonempty matrix")
+        if self.fit_inverse_transform and hasattr(x, "tocsr"):
+            raise NotImplementedError("Kernel PCA reconstruction needs dense observations")
+        k = None if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        gamma = 1. / x.shape[1] if self.gamma is None else self.gamma
+        opts = (self.kernel, gamma, _integer(self.degree, "degree", 0), self.coef0)
+        model = _native.KernelAxes(_features(x), k, opts, self.remove_zero_eig,
+                                   float(self.alpha) if self.fit_inverse_transform else None)
+        for name in ("dual_coef_", "X_transformed_fit_"):
+            self.__dict__.pop(name, None)
+        self.__dict__.update(model.attributes())
+        self.gamma_ = gamma
+        self.X_fit_ = x.copy()
+        return self._store(model, x)
+
+    def fit_transform(self, X, y=None):
+        return self.fit(X, y)._model.coordinates()
+
+    def transform(self, X):
+        return self._fitted().transform(_features(X))
+
+    def inverse_transform(self, X):
+        return self._fitted().inverse(_array(X))
+
+    def get_feature_names_out(self, input_features=None):
+        self._fitted()
+        return np.asarray([f"kernelpca{i}" for i in range(len(self.eigenvalues_))], dtype=object)
 
 
 class IncrementalPCA(_Projection):

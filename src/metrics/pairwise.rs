@@ -263,6 +263,9 @@ impl Kernel {
             if x.shape().1 != *width {
                 return Err("expected one kernel value per training row");
             }
+            if coef.ncols() == 0 {
+                return Ok(out);
+            }
             match x {
                 Features::Dense(a) => general_mat_mul(1., a, coef, 0., &mut out),
                 Features::Sparse(a) => {
@@ -275,6 +278,9 @@ impl Kernel {
             }
         } else {
             let pairs = self.prepare(x, basis.view().unwrap())?;
+            if coef.ncols() == 0 {
+                return Ok(out);
+            }
             // At most 1 MiB of kernel values per worker, or a single long row.
             let rows = (131072 / m).clamp(1, 128);
             out.axis_chunks_iter_mut(Axis(0), rows)

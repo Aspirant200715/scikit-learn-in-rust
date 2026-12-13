@@ -269,6 +269,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<features::Tfidf>()?;
     m.add_class::<kernels::FeatureMap>()?;
     m.add_class::<kernels::DualRidge>()?;
+    m.add_class::<kernels::KernelAxes>()?;
     m.add_function(wrap_pyfunction!(kernels::pairwise, m)?)?;
     m.add_class::<baselines::Prior>()?;
     m.add_class::<baselines::Constant>()?;

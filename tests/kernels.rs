@@ -1,9 +1,33 @@
 use sklearn_rust::{
     Axis, Result, array,
     csr::Features,
+    decomposition::KernelPCA,
     kernel_approximation::Nystroem,
     kernel_ridge::{Kernel, KernelRidge},
 };
+
+#[test]
+fn kernel_pca_coordinates_and_centered_cross_kernel() -> Result<()> {
+    let x = array![[1., 2.], [1., 3.], [5., 4.], [2., 3.]];
+    let q = array![[0., 3.], [4., 3.]];
+    let fit = KernelPCA::default().fit(&x)?;
+    let z = fit.training_coordinates();
+    assert_eq!(z.dim(), (4, 2));
+    assert!((fit.transform(&x)? - &z).mapv(f64::abs).sum() < 1e-11);
+    let mean = x.mean_axis(Axis(0)).unwrap();
+    let centered = (&q - &mean).dot(&(&x - &mean).t());
+    let held_out = fit.transform(&Features::Dense(&q).to_csr()?)?;
+    assert!((held_out.dot(&z.t()) - centered).mapv(f64::abs).sum() < 1e-11);
+    let constant = array![[1.], [1.], [1.]];
+    assert_eq!(
+        KernelPCA::default()
+            .fit(&constant)?
+            .transform(&constant)?
+            .dim(),
+        (3, 0)
+    );
+    Ok(())
+}
 
 #[test]
 fn zero_weight_removes_a_landmark_and_precomputed_predictions_agree() -> Result<()> {

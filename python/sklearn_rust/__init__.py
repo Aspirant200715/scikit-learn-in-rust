@@ -9,7 +9,7 @@ from .covariance import (
     EllipticEnvelope, EmpiricalCovariance, GraphicalLasso, GraphicalLassoCV, LedoitWolf,
     MinCovDet, OAS, ShrunkCovariance,
 )
-from .decomposition import IncrementalPCA, PCA, TruncatedSVD
+from .decomposition import IncrementalPCA, KernelPCA, PCA, TruncatedSVD
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from .ensemble import (
     ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier,
@@ -38,7 +38,7 @@ __all__ = [
     "DummyClassifier", "DummyRegressor",
     "CountVectorizer", "TfidfTransformer", "TfidfVectorizer",
     "BernoulliNB", "CategoricalNB", "ComplementNB", "MultinomialNB",
-    "IncrementalPCA", "PCA", "TruncatedSVD",
+    "IncrementalPCA", "KernelPCA", "PCA", "TruncatedSVD",
     "ElasticNet", "Lasso", "LogisticRegression",
     "DecisionTreeClassifier", "DecisionTreeRegressor", "ExtraTreeClassifier", "ExtraTreeRegressor",
     "RandomForestClassifier", "RandomForestRegressor", "ExtraTreesClassifier", "ExtraTreesRegressor",

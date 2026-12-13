@@ -7,6 +7,7 @@ use numpy::{IntoPyArray, PyArray2};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::{
     csr::Features,
+    decomposition::{KernelPCA, KernelProjection},
     kernel_approximation::*,
     kernel_ridge::{KernelFit, KernelRidge},
     preprocessing::KernelCenterer,
@@ -76,6 +77,69 @@ impl DualRidge {
     fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<f64>>> {
         Ok(py
             .detach(|| self.0.predict_targets(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
+#[pyclass(frozen)]
+pub struct KernelAxes(KernelProjection);
+
+#[pymethods]
+impl KernelAxes {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: &Input,
+        n_components: Option<usize>,
+        options: Options,
+        remove_zero_eig: bool,
+        inverse_alpha: Option<f64>,
+    ) -> PyResult<Self> {
+        let cfg = KernelPCA {
+            kernel: kernel(options, x.view().shape().1)?,
+            n_components,
+            remove_zero_eig,
+            inverse_alpha,
+        };
+        py.detach(|| cfg.fit(x.view())).map(Self).map_err(invalid)
+    }
+
+    fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let attrs = PyDict::new(py);
+        attrs.set_item(
+            "eigenvalues_",
+            self.0.eigenvalues().clone().into_pyarray(py),
+        )?;
+        attrs.set_item(
+            "eigenvectors_",
+            self.0.eigenvectors().clone().into_pyarray(py),
+        )?;
+        if let Some(dual) = self.0.inverse_coefficients() {
+            attrs.set_item("dual_coef_", dual.clone().into_pyarray(py))?;
+            attrs.set_item(
+                "X_transformed_fit_",
+                self.0.training_coordinates().into_pyarray(py),
+            )?;
+        }
+        Ok(attrs)
+    }
+
+    fn coordinates<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        py.detach(|| self.0.training_coordinates()).into_pyarray(py)
+    }
+
+    fn transform<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        Ok(py
+            .detach(|| self.0.transform(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+
+    fn inverse<'py>(&self, py: Python<'py>, z: X<'_>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let z = z.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.inverse_transform(&z))
             .map_err(invalid)?
             .into_pyarray(py))
     }
