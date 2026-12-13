@@ -70,23 +70,48 @@ impl<'a> Distances<'a> {
         if i == j {
             return Ok(0.);
         }
-        let d = match (self.metric, self.x) {
-            (DistanceMetric::Precomputed, Features::Dense(x)) => x[[i.min(j), i.max(j)]],
-            (DistanceMetric::Precomputed, _) => unreachable!(),
-            (DistanceMetric::Euclidean, Features::Dense(x)) => euclidean(x.row(i), x.row(j)),
-            (DistanceMetric::Euclidean, x) => squared_distance(x, i, x, j).sqrt(),
-            (DistanceMetric::Manhattan, x) => sum(x, i, x, j, |a, b| (a - b).abs()),
-            (DistanceMetric::Minkowski(p), x) => {
-                sum(x, i, x, j, |a, b| (a - b).abs().powf(p)).powf(1. / p)
+        if let (DistanceMetric::Precomputed, Features::Dense(x)) = (self.metric, self.x) {
+            return Ok(x[[i.min(j), i.max(j)]]);
+        }
+        self.cross(i, self, j)
+    }
+
+    // Both sets must already be validated with the same feature metric and width.
+    pub(crate) fn cross(&self, i: usize, other: &Distances<'_>, j: usize) -> Result<f64> {
+        let (x, y) = (self.x, other.x);
+        let d = match self.metric {
+            DistanceMetric::Precomputed => return Err("expected features for cross distances"),
+            DistanceMetric::Euclidean => match (x, y) {
+                (Features::Dense(a), Features::Dense(b)) => euclidean(a.row(i), b.row(j)),
+                _ => squared_distance(x, i, y, j).sqrt(),
+            },
+            DistanceMetric::Manhattan => sum(x, i, y, j, |a, b| (a - b).abs()),
+            DistanceMetric::Minkowski(p) => {
+                sum(x, i, y, j, |a, b| (a - b).abs().powf(p)).powf(1. / p)
             }
-            (DistanceMetric::Cosine, x) => (1.
-                - sum(x, i, x, j, |a, b| (a / self.norms[i]) * (b / self.norms[j])))
+            DistanceMetric::Cosine => (1.
+                - sum(x, i, y, j, |a, b| {
+                    (a / self.norms[i]) * (b / other.norms[j])
+                }))
             .clamp(0., 2.),
         };
         if !d.is_finite() {
             return Err("distance overflow; rescale X");
         }
         Ok(d)
+    }
+
+    /// Directed neighbor rows excluding self, even in the presence of duplicates.
+    pub(crate) fn graph(&self, k: usize, limit: f64) -> Result<Graph> {
+        if k == 0 || k >= self.len() {
+            return Err("expected 1 <= n_neighbors < n_samples");
+        }
+        let (mut graph, _) = self.map_neighbors(k + 1, limit, |row| row.to_vec())?;
+        for (i, row) in graph.iter_mut().enumerate() {
+            row.retain(|&(j, _)| j != i);
+            row.truncate(k);
+        }
+        Ok(graph)
     }
 
     /// Distance to the k-th row, including the query itself. For narrow

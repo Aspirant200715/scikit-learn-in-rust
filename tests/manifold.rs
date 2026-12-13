@@ -1,13 +1,74 @@
 use sklearn_rust::{
     Matrix, Result, array,
     csr::Features,
-    manifold::{ClassicalMDS, DistanceMetric, MDS, MdsInit},
+    manifold::{ClassicalMDS, DistanceMetric, Isomap, IsomapNeighbors, MDS, MdsInit},
 };
 
 fn distances(z: &Matrix) -> Matrix {
     Matrix::from_shape_fn((z.nrows(), z.nrows()), |(i, j)| {
         (&z.row(i) - &z.row(j)).mapv(|v| v * v).sum().sqrt()
     })
+}
+
+#[test]
+fn isomap_unfolds_a_bent_path_and_attaches_new_rows() -> Result<()> {
+    let x = array![
+        [0., 0.],
+        [1., 0.],
+        [2., 0.],
+        [2., 1.],
+        [2., 2.],
+        [1., 2.],
+        [0., 2.]
+    ];
+    let cfg = Isomap {
+        neighbors: IsomapNeighbors::Radius(1.),
+        ..Isomap::new(1)
+    };
+    let fit = cfg.fit(&Features::from(&x).to_csr()?)?;
+    assert_eq!(fit.n_connected_components, 1);
+    assert_eq!(fit.dist_matrix[[0, 6]], 6.);
+    assert!(fit.reconstruction_error() < 1e-12);
+    assert!(
+        (distances(&fit.embedding) - &fit.dist_matrix)
+            .mapv(f64::abs)
+            .sum()
+            < 1e-11
+    );
+    let q = array![[0.25, 0.], [0.5, 2.]];
+    let z = fit.transform(&q)?;
+    assert!(((z[[1, 0]] - z[[0, 0]]).abs() - 5.25).abs() < 1e-12);
+    assert!(fit.transform(&array![[7., 9.]]).is_err());
+    let other = Isomap {
+        metric: DistanceMetric::Precomputed,
+        ..cfg
+    }
+    .fit(&distances(&x))?;
+    let cross = Matrix::from_shape_fn((2, 7), |(i, j)| {
+        (&q.row(i) - &x.row(j)).mapv(|v| v * v).sum().sqrt()
+    });
+    assert_eq!(other.transform(&cross)?, z);
+    assert!(other.transform(&q).is_err());
+    Ok(())
+}
+
+#[test]
+fn isomap_connects_all_component_pairs_and_keeps_duplicate_edges() -> Result<()> {
+    let x = array![[0.], [0.], [3.], [4.], [10.], [11.]];
+    let model = Isomap {
+        neighbors: IsomapNeighbors::Count(1),
+        ..Isomap::new(1)
+    }
+    .fit(&x)?;
+    assert_eq!(model.n_connected_components, 3);
+    assert_eq!(model.dist_matrix, distances(&x));
+    assert!(
+        (model.transform(&x)? - &model.embedding)
+            .mapv(f64::abs)
+            .sum()
+            < 1e-11
+    );
+    Ok(())
 }
 
 #[test]

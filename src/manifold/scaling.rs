@@ -20,13 +20,22 @@ pub struct ClassicalMap {
     pub dissimilarity_matrix: Matrix,
 }
 
-fn principal(d: &Matrix, k: usize) -> Result<(Matrix, Vector)> {
+pub(super) struct Principal {
+    pub z: Matrix,
+    pub values: Vector,
+    pub center: KernelCenterer,
+    pub residual: f64,
+}
+
+pub(super) fn principal(d: &Matrix, k: usize) -> Result<Principal> {
     if !(1..=d.nrows()).contains(&k) {
         return Err("expected 1..=n_samples coordinates");
     }
     let mut gram = d.mapv(|v| -0.5 * v * v);
-    KernelCenterer::fit(&gram)?.transform_in_place(&mut gram)?;
+    let center = KernelCenterer::fit(&gram)?;
+    center.transform_in_place(&mut gram)?;
     let (values, vectors) = symmetric_eigen(&gram)?;
+    drop(gram);
     let eigenvalues = values.slice(s![..k]).to_owned();
     let mut z = vectors.slice(s![.., ..k]).to_owned();
     let tol = values[0].abs() * f64::EPSILON * d.nrows() as f64;
@@ -41,7 +50,17 @@ fn principal(d: &Matrix, k: usize) -> Result<(Matrix, Vector)> {
             0.
         };
     }
-    Ok((z, eigenvalues))
+    let residual = values
+        .iter()
+        .enumerate()
+        .filter(|&(i, &v)| i >= k || v <= tol)
+        .fold(0_f64, |acc, (_, &v)| acc.hypot(v));
+    Ok(Principal {
+        z,
+        values: eigenvalues,
+        center,
+        residual,
+    })
 }
 
 impl ClassicalMDS {
@@ -54,7 +73,11 @@ impl ClassicalMDS {
         metric: DistanceMetric,
     ) -> Result<ClassicalMap> {
         let dissimilarity_matrix = dissimilarities(x.into(), metric)?;
-        let (embedding, eigenvalues) = principal(&dissimilarity_matrix, self.0)?;
+        let Principal {
+            z: embedding,
+            values: eigenvalues,
+            ..
+        } = principal(&dissimilarity_matrix, self.0)?;
         Ok(ClassicalMap {
             embedding,
             eigenvalues,
@@ -212,7 +235,7 @@ impl MDS {
         for _ in 0..runs {
             let initial = match &self.init {
                 MdsInit::Random => Matrix::from_shape_fn((n, k), |_| rng.uniform()),
-                MdsInit::Classical => principal(&d, k)?.0,
+                MdsInit::Classical => principal(&d, k)?.z,
                 MdsInit::Coordinates(a) => {
                     check(a, k)?;
                     if a.nrows() != n {

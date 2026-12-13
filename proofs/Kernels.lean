@@ -83,4 +83,11 @@ theorem stress_bound (d p delta : Int) (hp : p ≤ d) (h : 0 ≤ delta) :
   have := Int.mul_le_mul_of_nonneg_right hp h
   grind
 
+-- Attaching a query through neighbor i cannot make a training distance
+-- smaller when the query is that training row. The self route attains it.
+theorem shortest_path_extension (direct to_i through_i : Int)
+    (triangle : direct ≤ to_i + through_i) :
+    min (0 + direct) (to_i + through_i) = direct := by
+  omega
+
 end Kernels

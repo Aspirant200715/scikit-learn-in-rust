@@ -3,6 +3,8 @@ pub use crate::cluster::DistanceMetric;
 use crate::{Axis, Matrix, Result, cluster::Distances, csr::Features};
 use rayon::prelude::*;
 
+mod isomap;
+pub use isomap::{Isomap, IsomapNeighbors, IsomapProjection};
 mod scaling;
 pub use scaling::{ClassicalMDS, ClassicalMap, MDS, MdsInit, StressMap};
 mod spectral;
@@ -11,7 +13,7 @@ pub use spectral::{AffinityMatrix, SpectralAffinity, SpectralEmbedding, Spectral
 #[cfg(feature = "full")]
 pub use ferrolearn_decomp as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_decomp::{Isomap, LLE as LocallyLinearEmbedding, Tsne as TSNE};
+pub use ferrolearn_decomp::{LLE as LocallyLinearEmbedding, Tsne as TSNE};
 
 fn dissimilarities(x: Features<'_>, metric: DistanceMetric) -> Result<Matrix> {
     let d = Distances::new(x, metric)?;

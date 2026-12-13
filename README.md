@@ -564,6 +564,12 @@ the Rust solver sorts the nonzero dissimilarities once, pools ties, and
 fits a monotone curve each iteration. Choose `MdsInit::Random` for seeded
 restarts. Both scaling methods store a full sample-by-sample distance matrix.
 
+`Isomap` replaces direct distances with shortest paths on a neighbor graph.
+Choose `IsomapNeighbors::Count(k)` or `IsomapNeighbors::Radius(r)`. Check
+`n_connected_components` before interpreting the map: disconnected parts
+are bridged at their closest rows. `transform` attaches each new row
+independently, using one path buffer per worker. [Bent-path example](tests/manifold.rs)
+
 Use `SparseRandomProjection::new(k)` to choose the width, or `Default::default()`
 to use the Johnson–Lindenstrauss bound. A fitted sparse map's `transform_sparse`
 keeps inputs and outputs in CSR. Its column index stores only sampled weights;
@@ -671,9 +677,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 121 | All 14 clustering paths, multidimensional scaling, spectral embedding, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| Rust core in this repository | 122 | All 14 clustering paths, Isomap, multidimensional scaling, spectral embedding, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 82 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 81 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
