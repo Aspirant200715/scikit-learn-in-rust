@@ -269,4 +269,22 @@ theorem ridge_deleted_residual (y fitted deleted h scale : Int)
 theorem ridge_dual_deletion (residual diagonal lambda : Int) :
     (lambda*residual)*diagonal = residual*(lambda*diagonal) := by grind
 
+-- Logistic validation masks a held-out row by setting its weight to
+-- zero. The same identity applies to each gradient coordinate.
+theorem masked_fold (left right : List (Int × Int)) (loss : Int) :
+    ((left ++ (0,loss)::right).map (fun x => x.1*x.2)).sum =
+    ((left ++ right).map (fun x => x.1*x.2)).sum := by
+  simp
+
+-- With denominators cleared, averaging parameter vectors before
+-- computing a logit gives the same value as averaging the fold logits.
+theorem mean_logit (models : List (Int × Int)) (x : Int) :
+    (models.map (fun m => m.1*x+m.2)).sum =
+    (models.map Prod.fst).sum*x+(models.map Prod.snd).sum := by
+  induction models with
+  | nil => simp
+  | cons head tail ih =>
+    simp only [List.map_cons,List.sum_cons]
+    grind
+
 end Coordinate

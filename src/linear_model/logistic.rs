@@ -6,6 +6,9 @@ use crate::{
 };
 use rayon::prelude::*;
 
+mod cv;
+pub use cv::{LogisticRegressionCV, LogisticScore, LogisticSelection};
+
 /// L2-regularized logistic regression. Binary models fit one logit; multiclass
 /// models fit a joint softmax. `alpha` multiplies the squared coefficient
 /// penalty in the summed loss (`alpha = 1/C`); intercepts are not penalized.
@@ -30,6 +33,7 @@ impl Default for LogisticRegression {
     }
 }
 
+#[derive(Clone, Debug)]
 pub struct LogisticModel {
     classes: Vec<usize>,
     coef: Matrix,
@@ -44,33 +48,49 @@ pub struct LogisticModel {
 // accumulation both touch only stored entries for sparse training documents.
 struct Objective<'a> {
     x: Features<'a>,
+    classes: Vec<usize>,
     codes: Vec<usize>,
     weights: Vector,
-    mass: f64,
     outputs: usize,
     options: LogisticRegression,
 }
 
 impl Objective<'_> {
-    fn evaluate(&self, params: &[f64], gradient: &mut [f64]) -> f64 {
+    fn dim(&self) -> usize {
+        (self.x.shape().1 + usize::from(self.options.fit_intercept)) * self.outputs
+    }
+
+    fn logits(&self, params: &[f64], i: usize, scores: &mut [f64]) {
+        let c = self.outputs;
+        if self.options.fit_intercept {
+            scores.copy_from_slice(&params[self.x.shape().1 * c..]);
+        } else {
+            scores.fill(0.);
+        }
+        self.x.visit(i, |j, v| {
+            for (s, w) in scores.iter_mut().zip(&params[j * c..]) {
+                *s += v * w;
+            }
+        });
+    }
+
+    fn evaluate(
+        &self,
+        weights: &Vector,
+        mass: f64,
+        l2: f64,
+        params: &[f64],
+        gradient: &mut [f64],
+    ) -> f64 {
         let c = self.outputs;
         let end = self.x.shape().1 * c;
         let mut scores = vec![0.; c];
         let mut loss = 0.;
-        for (i, &weight) in self.weights.iter().enumerate() {
+        for (i, &weight) in weights.iter().enumerate() {
             if weight == 0. {
                 continue;
             }
-            if self.options.fit_intercept {
-                scores.copy_from_slice(&params[end..]);
-            } else {
-                scores.fill(0.);
-            }
-            self.x.visit(i, |j, v| {
-                for (s, w) in scores.iter_mut().zip(&params[j * c..]) {
-                    *s += v * w;
-                }
-            });
+            self.logits(params, i, &mut scores);
             loss += weight * likelihood(&mut scores, self.codes[i]);
             for v in &mut scores {
                 *v *= weight;
@@ -87,13 +107,56 @@ impl Objective<'_> {
             }
         }
         for (g, &w) in gradient.iter_mut().zip(&params[..end]) {
-            loss += 0.5 * self.options.alpha * w * w;
-            *g += self.options.alpha * w;
+            loss += 0.5 * l2 * w * w;
+            *g += l2 * w;
         }
         for g in gradient {
-            *g /= self.mass;
+            *g /= mass;
         }
-        loss / self.mass
+        loss / mass
+    }
+
+    fn solve(
+        &self,
+        weights: &Vector,
+        alpha: f64,
+        ratio: f64,
+        init: Vec<f64>,
+        max_iter: usize,
+    ) -> Result<lbfgs::Solution> {
+        let mass = weights.sum();
+        if !mass.is_finite() || mass <= 0. || !(0.0..=1.).contains(&ratio) {
+            return Err("expected positive sample mass and an L1 ratio in [0,1]");
+        }
+        let l2 = alpha * (1. - ratio);
+        let l1 = alpha * ratio / mass;
+        lbfgs::minimize_l1(
+            init,
+            max_iter,
+            self.options.tol,
+            self.x.shape().1 * self.outputs,
+            l1,
+            |w, g| self.evaluate(weights, mass, l2, w, g),
+        )
+    }
+
+    fn model(self, solution: lbfgs::Solution) -> LogisticModel {
+        let (p, outputs) = (self.x.shape().1, self.outputs);
+        let coef = Matrix::from_shape_fn((outputs, p), |(k, j)| solution.params[j * outputs + k]);
+        let intercept = if self.options.fit_intercept {
+            Vector::from_iter(solution.params[p * outputs..].iter().copied())
+        } else {
+            Vector::zeros(outputs)
+        };
+        LogisticModel {
+            classes: self.classes,
+            coef,
+            intercept,
+            n_iter: solution.iterations,
+            loss: solution.loss,
+            gradient_norm: solution.gradient_norm,
+            converged: solution.gradient_norm <= self.options.tol,
+        }
     }
 }
 
@@ -122,7 +185,7 @@ impl LogisticRegression {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Labels) -> Result<LogisticModel> {
-        self.train(x.into(), y, Vector::ones(y.len()))
+        self.fit_elastic(x, y, None, 0.)
     }
     pub fn fit_with_sample_weight<'a>(
         &self,
@@ -130,9 +193,34 @@ impl LogisticRegression {
         y: &Labels,
         w: &Vector,
     ) -> Result<LogisticModel> {
-        self.train(x.into(), y, w.clone())
+        self.fit_elastic(x, y, Some(w), 0.)
     }
-    fn train(&self, x: Features<'_>, y: &Labels, mut weights: Vector) -> Result<LogisticModel> {
+
+    /// Mix L1 and L2 regularization on the slopes. The intercept is free.
+    pub fn fit_elastic<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        weights: Option<&Vector>,
+        l1_ratio: f64,
+    ) -> Result<LogisticModel> {
+        let objective = self.prepare(x.into(), y, weights)?;
+        let solution = objective.solve(
+            &objective.weights,
+            self.alpha,
+            l1_ratio,
+            vec![0.; objective.dim()],
+            self.max_iter,
+        )?;
+        Ok(objective.model(solution))
+    }
+
+    fn prepare<'a>(
+        &self,
+        x: Features<'a>,
+        y: &Labels,
+        weights: Option<&Vector>,
+    ) -> Result<Objective<'a>> {
         if self.alpha < 0.
             || !self.alpha.is_finite()
             || self.tol <= 0.
@@ -142,7 +230,8 @@ impl LogisticRegression {
             return Err("require finite nonnegative alpha and positive tol and max_iter");
         }
         x.validate(|_| true)?;
-        let (n, p) = x.shape();
+        let n = x.shape().0;
+        let mut weights = weights.cloned().unwrap_or_else(|| Vector::ones(n));
         if n != y.len() || n != weights.len() || weights.iter().any(|v| *v < 0. || !v.is_finite()) {
             return Err("expected one label and one finite nonnegative weight per row");
         }
@@ -170,32 +259,13 @@ impl LogisticRegression {
             }
         }
         let outputs = if classes.len() == 2 { 1 } else { classes.len() };
-        let objective = Objective {
+        Ok(Objective {
             x,
+            classes,
             codes,
             weights,
-            mass,
             outputs,
             options: *self,
-        };
-        let dim = (p + usize::from(self.fit_intercept)) * outputs;
-        let solution = lbfgs::minimize(vec![0.; dim], self.max_iter, self.tol, |w, g| {
-            objective.evaluate(w, g)
-        })?;
-        let coef = Matrix::from_shape_fn((outputs, p), |(k, j)| solution.params[j * outputs + k]);
-        let intercept = if self.fit_intercept {
-            Vector::from_iter(solution.params[p * outputs..].iter().copied())
-        } else {
-            Vector::zeros(outputs)
-        };
-        Ok(LogisticModel {
-            classes,
-            coef,
-            intercept,
-            n_iter: solution.iterations,
-            loss: solution.loss,
-            gradient_norm: solution.gradient_norm,
-            converged: solution.gradient_norm <= self.tol,
         })
     }
 }

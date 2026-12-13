@@ -196,6 +196,13 @@ with L-BFGS. Set `alpha` for L2 regularization (equivalently `1 / C`).
 Sample weights and `class_weight="balanced"` are supported. See the
 [held-out Iris comparison](tests/test_linear_model.py).
 
+`LogisticRegressionCV` tunes penalties and L1 ratios on stratified folds.
+Each path warm-starts the next fit and shares the dense or CSR matrix
+across workers. Choose accuracy or negative log loss. Set `parallel_folds`
+to bound simultaneous optimizers, and `store_paths` to retain every
+coefficient. `refit: false` averages the individual fold winners.
+[Independent fold fits and optimality checks →](tests/logistic_cv.rs)
+
 `DBSCAN` finds clusters in dense Euclidean data without choosing a cluster
 count. It queries neighborhoods on demand, so auxiliary storage is linear
 in the number of rows. Worst-case distance work remains quadratic. Sample
@@ -849,8 +856,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 146 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, cross-validated ridge regression and classification, Huber, RANSAC, least-angle regression, orthogonal matching pursuit, multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 61 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 147 | All 14 clustering, 6 manifold and 4 cross-decomposition paths, cross-validated logistic and ridge models, Huber, RANSAC, least-angle regression, orthogonal matching pursuit, multi-task regression, Poisson, Gamma and Tweedie regression, random projections, Bayesian ridge, ARD, iterative and KNN imputation, feature selection, label spreading, kernel PCA, QDA, random forests, Lasso, TF-IDF |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 60 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:

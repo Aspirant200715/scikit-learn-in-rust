@@ -21,7 +21,9 @@ pub use bayesian::{ARDRegression, BayesianFit, BayesianOptions, BayesianRidge};
 mod glm;
 pub use glm::{GammaRegressor, GlmFit, GlmOptions, Link, PoissonRegressor, TweedieRegressor};
 mod logistic;
-pub use logistic::{LogisticModel, LogisticRegression};
+pub use logistic::{
+    LogisticModel, LogisticRegression, LogisticRegressionCV, LogisticScore, LogisticSelection,
+};
 mod lars;
 pub use lars::{Lars, LarsKnot, LarsOptions, LarsPath, LassoLars};
 mod least_squares;
@@ -39,9 +41,7 @@ pub use selection::{LarsCV, LarsCriterion, LarsSelection, LassoLarsCV, LassoLars
 #[cfg(feature = "full")]
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
-pub use ferrolearn_linear::{
-    LogisticRegressionCV, QuantileRegressor, SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd,
-};
+pub use ferrolearn_linear::{QuantileRegressor, SGDClassifier, SGDOneClassSVM, SGDRegressor, sgd};
 
 #[derive(Clone, Debug)]
 pub struct LinearModel {
