@@ -34,7 +34,7 @@ discovery, runs the Python lesson snippets and compares numerical behavior:
 
 ```sh
 uv venv --python 3.12
-uv pip install . pytest scikit-learn==1.10.0
+uv pip install . pytest scikit-learn==1.10.0 'numpy>=2.3,<2.4'
 uv run --no-project pytest -q tests
 ```
 

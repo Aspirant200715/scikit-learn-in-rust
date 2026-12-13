@@ -27,6 +27,7 @@ mod modes;
 mod naive_bayes;
 mod neighbors;
 mod random_projection;
+mod reachability;
 mod selection;
 mod semi_supervised;
 mod transforms;
@@ -261,6 +262,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<centroid::Centroids>()?;
     m.add_class::<hierarchy::Hierarchy>()?;
     m.add_class::<hierarchy::SummaryTree>()?;
+    m.add_class::<reachability::Reachability>()?;
+    m.add_class::<reachability::DensityTree>()?;
     m.add_class::<modes::Modes>()?;
     m.add_class::<modes::Exemplars>()?;
     m.add_function(wrap_pyfunction!(modes::estimate_bandwidth, m)?)?;

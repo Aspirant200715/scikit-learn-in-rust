@@ -473,6 +473,8 @@ offers `dbscan_clustering(distance, min_size)` to cut the tree without
 border points. Optional centroids and medoids use those strengths as
 weights. The exact spanning-tree pass takes quadratic time and linear
 working space in the row count; it never builds a pairwise distance table.
+Equal-weight edges keep their insertion order. A different tie order in
+NumPy's default sort can change branch membership or strength at a split.
 
 ## 🗂️ Sparse text classification
 

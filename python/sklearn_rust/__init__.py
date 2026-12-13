@@ -6,7 +6,7 @@ from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
-    FeatureAgglomeration, KMeans, MeanShift, MiniBatchKMeans,
+    FeatureAgglomeration, HDBSCAN, KMeans, MeanShift, MiniBatchKMeans, OPTICS,
 )
 from .covariance import (
     EllipticEnvelope, EmpiricalCovariance, GraphicalLasso, GraphicalLassoCV, LedoitWolf,
@@ -43,7 +43,7 @@ from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassi
 
 __all__ = [
     "GaussianNB", "AffinityPropagation", "AgglomerativeClustering", "Birch", "BisectingKMeans",
-    "DBSCAN", "FeatureAgglomeration", "KMeans", "MeanShift", "MiniBatchKMeans",
+    "DBSCAN", "FeatureAgglomeration", "HDBSCAN", "KMeans", "MeanShift", "MiniBatchKMeans", "OPTICS",
     "KNeighborsClassifier", "KNeighborsRegressor",
     "KernelDensity", "LinearRegression", "NearestCentroid", "Ridge", "StandardScaler",
     "MaxAbsScaler", "MinMaxScaler", "RobustScaler",

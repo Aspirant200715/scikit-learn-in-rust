@@ -152,6 +152,102 @@ class DBSCAN(_Estimator):
         return self.fit(X, sample_weight=sample_weight).labels_
 
 
+def _optics_size(value, n, name):
+    if isinstance(value, (float, np.floating)) and 0 <= value <= 1:
+        if name == "min_cluster_size" and value == 0:
+            raise ValueError("min_cluster_size must be positive")
+        return max(2, int(n * value))
+    return _integer(value, name, 2)
+
+
+class OPTICS(_Estimator):
+    """Order samples by density and reuse the graph for Xi and radius cuts."""
+    _params = ("min_samples", "max_eps", "metric", "p", "cluster_method", "eps",
+               "xi", "predecessor_correction", "min_cluster_size")
+
+    def __init__(self, *, min_samples=5, max_eps=np.inf, metric="minkowski", p=2,
+                 cluster_method="xi", eps=None, xi=.05, predecessor_correction=True,
+                 min_cluster_size=None):
+        self.min_samples, self.max_eps, self.metric, self.p = min_samples, max_eps, metric, p
+        self.cluster_method, self.eps, self.xi = cluster_method, eps, xi
+        self.predecessor_correction, self.min_cluster_size = predecessor_correction, min_cluster_size
+
+    def fit(self, X, y=None):
+        x = _features(X)
+        if self.cluster_method not in ("xi", "dbscan"):
+            raise ValueError("Expected xi or dbscan")
+        count = _optics_size(self.min_samples, x.shape[0], "min_samples")
+        size = self.min_cluster_size
+        if size is not None:
+            size = _optics_size(size, x.shape[0], "min_cluster_size")
+        model = _native.Reachability(x, count, self.max_eps, self.metric, self.p)
+        attrs = model.attributes()
+        attrs["ordering_"] = attrs["ordering_"].view(np.intp)
+        if self.cluster_method == "xi":
+            labels, spans = model.xi(self.xi, size, self.predecessor_correction)
+            attrs["cluster_hierarchy_"] = spans.view(np.intp)
+        else:
+            labels = model.dbscan(self.max_eps if self.eps is None else self.eps)
+        self.__dict__.pop("cluster_hierarchy_", None)
+        self.__dict__.update(attrs, labels_=labels)
+        return self._store(model, x)
+
+    def fit_predict(self, X, y=None):
+        return self.fit(X).labels_
+
+    def dbscan_clustering(self, eps):
+        return self._fitted().dbscan(eps)
+
+    def xi_clustering(self, xi=.05, min_cluster_size=None, predecessor_correction=True):
+        model = self._fitted()
+        if min_cluster_size is not None:
+            min_cluster_size = _optics_size(min_cluster_size, len(self.labels_), "min_cluster_size")
+        labels, spans = model.xi(xi, min_cluster_size, predecessor_correction)
+        return labels, spans.view(np.intp)
+
+
+class HDBSCAN(_Estimator):
+    """Select stable density branches and optionally compute weighted centers."""
+    _params = ("min_cluster_size", "min_samples", "cluster_selection_epsilon", "max_cluster_size",
+               "metric", "metric_params", "alpha", "cluster_selection_method",
+               "allow_single_cluster", "store_centers")
+
+    def __init__(self, min_cluster_size=5, min_samples=None, cluster_selection_epsilon=0.,
+                 max_cluster_size=None, metric="euclidean", metric_params=None, alpha=1.,
+                 cluster_selection_method="eom", allow_single_cluster=False, store_centers=None):
+        self.min_cluster_size, self.min_samples = min_cluster_size, min_samples
+        self.cluster_selection_epsilon, self.max_cluster_size = cluster_selection_epsilon, max_cluster_size
+        self.metric, self.metric_params, self.alpha = metric, metric_params, alpha
+        self.cluster_selection_method = cluster_selection_method
+        self.allow_single_cluster, self.store_centers = allow_single_cluster, store_centers
+
+    def fit(self, X, y=None):
+        x = _features(X)
+        minimum = _integer(self.min_cluster_size, "min_cluster_size", 2)
+        k, limit = self.min_samples, self.max_cluster_size
+        if k is not None:
+            k = _integer(k, "min_samples", 1)
+        if limit is not None:
+            limit = _integer(limit, "max_cluster_size", 1)
+        params = self.metric_params or {}
+        if set(params) - {"p"} or (params and self.metric != "minkowski"):
+            raise ValueError("Only Minkowski p is supported in metric_params")
+        dist = (self.metric, params.get("p", 2), self.alpha)
+        selection = (self.cluster_selection_method, self.cluster_selection_epsilon,
+                     self.allow_single_cluster)
+        model = _native.DensityTree(x, (minimum, k, limit), dist, selection, self.store_centers)
+        self.__dict__.pop("centroids_", None)
+        self.__dict__.pop("medoids_", None)
+        self.__dict__.update(model.attributes())
+        return self._store(model, x)
+
+    def fit_predict(self, X, y=None):
+        return self.fit(X).labels_
+
+    def dbscan_clustering(self, cut_distance, min_cluster_size=5):
+        return self._fitted().cut(cut_distance, _integer(min_cluster_size, "min_cluster_size", 1))
+
+
 def estimate_bandwidth(X, *, quantile=.3, n_samples=None, random_state=0):
     """Mean distance to the selected neighbor, including each row itself."""
     n = None if n_samples is None else _integer(n_samples, "n_samples", 1)
