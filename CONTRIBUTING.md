@@ -43,7 +43,8 @@ examples in both languages. `docs/models.js` defines the example surfaces and
 `docs/viewer.js` renders them with Three.js. Staging copies the two browser
 modules and their MIT license from the pinned npm dependency and runs
 `examples/forest_surface.rs` to export tree splits and leaf values for the forest
-and gradient boosting labs. After staging,
+and gradient boosting labs. `examples/kernel_surfaces.rs` exports RBF coefficients
+for kernel ridge and kernel PCA at each slider setting. After staging,
 `python tools/figures.py` uses Playwright, Chrome and Pillow to export the
 default PNGs to `target/figures` and update the WebGL-free previews in
 `docs/figures`. Stage again to preview them. `tools/terrain.py` generates

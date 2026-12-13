@@ -37,8 +37,10 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [random forests](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest),
 [gradient boosting](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting),
 [local outlier detection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/lof),
-[covariance shrinkage](https://dmoliveira.github.io/scikit-learn-in-rust/#models/covariance) and
-[quadratic discriminant analysis](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda).
+[covariance shrinkage](https://dmoliveira.github.io/scikit-learn-in-rust/#models/covariance),
+[quadratic discriminant analysis](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda),
+[kernel ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-ridge) and
+[kernel PCA](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kernel-pca).
 
 ## 🚀 Quick start
 
@@ -158,6 +160,32 @@ Both support class priors, probabilities and regularized eigen solvers.
 [Compare the two decision rules](https://dmoliveira.github.io/scikit-learn-in-rust/#models/qda)
 on classes with the same center and opposite correlations.
 
+## 🌀 Kernel methods
+
+`KernelRidge` supports sample weights and a separate penalty per output.
+`KernelPCA` learns principal coordinates from a centered kernel, with an
+optional ridge map back to the original features. Both accept dense, CSR
+or precomputed kernels. Fitting needs a square training matrix; predictions
+and transforms evaluate new rows in blocks.
+
+```python
+from sklearn_rust import KernelRidge
+
+fit = KernelRidge(alpha=.2, kernel="rbf", gamma=.4)
+fit.fit([[0], [1], [3], [4]], [1, 2, -1, 1], sample_weight=[1, 0, 2, 3])
+print(fit.predict([[1], [2]]).round(3))  # [ 0.17  -0.955]
+```
+
+For larger datasets, use `Nystroem` to sample landmarks or fit an
+`RBFSampler` once and reuse its frequencies in every batch. The
+[million-row nonlinear example](examples/kernel_stream.rs) used
+[22.17 MiB peak RSS](BENCHMARKS.md#a-million-nonlinear-training-rows).
+`PolynomialCountSketch`
+uses FFT convolution, and `AdditiveChi2Sampler` preserves CSR output for
+nonnegative histograms. `SkewedChi2Sampler` maps log-shifted features.
+[Reference tests](tests/test_kernels.py) compare seeded maps, eight pairwise
+kernels, `KernelCenterer` and held-out predictions against scikit-learn.
+
 ## 🌳 Decision trees
 
 `DecisionTreeClassifier` and `DecisionTreeRegressor` fit dense inputs with
@@ -238,9 +266,9 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 80 | LDA, QDA, covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
+| Rust core in this repository | 84 | Kernel ridge, kernel PCA, LDA, QDA, covariance, local outlier factor, gradient boosting, random forests, decision trees, PCA, ridge, Lasso, logistic regression, KMeans, DBSCAN, neighbors, naive Bayes, TF-IDF |
 | Local selection with FerroLearn solvers | 4 | LarsCV, LassoLarsCV, LassoLarsIC, OrthogonalMatchingPursuitCV |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 123 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 119 | Histogram boosting, SVMs, neural networks, pipelines, model selection |
 
 For the last two rows install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -262,7 +290,8 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 - [Lean 4](proofs/) checks identities behind [shard merging, fourth moments and covariance shrinkage](proofs/Streaming.lean), clustering,
   [KD-tree pruning, voting and local density](proofs/Neighbors.lean),
   [tree split gains, forest averaging and residual shrinkage](proofs/Baselines.lean),
-  [naive Bayes likelihoods and Gaussian discriminants](proofs/NaiveBayes.lean) and
+  [naive Bayes likelihoods and Gaussian discriminants](proofs/NaiveBayes.lean),
+  [kernel centering and weighted dual regression](proofs/Kernels.lean) and
   [coordinate minimization and block inversion](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
 - [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers,

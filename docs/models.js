@@ -1,4 +1,5 @@
 import {trees,corrections,mean,rate,mse} from "./forest-data.js";
+import {anchors,ridgeWeights,rings,axes} from "./kernel-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -204,6 +205,36 @@ function qda(reg) {
   };
 }
 
+// Rust re-fits each gamma at build time. The viewer only evaluates the
+// learned expansion, so changing mesh density never changes the predictions.
+function rbf(points,weights,gamma,offset=0) {
+  return (x,z) => {
+    let y = -offset;
+    for (let i=0;i<points.length;i++) y += weights[i]*Math.exp(-gamma*sq(x,z,points[i]));
+    return y;
+  };
+}
+
+function kernelRidge(gamma) {
+  const height = rbf(anchors,ridgeWeights[gamma-1],gamma);
+  return {
+    height, dots:anchors, pitch:.59,
+    pins:[[.55,.65,"TEST"],[.47,.41,"FIT"]].map(([x,z,s])=>[x,z,`${s} ${fmt(height(x,z))}`]),
+    readout:`Prediction at (0.55, 0.65): ${height(.55,.65).toFixed(3)} · α = 0.05`
+  };
+}
+
+function kernelPCA(gamma) {
+  const [offset,weights] = axes[gamma-1];
+  const score = rbf(rings,weights,gamma,offset);
+  const gap = rings.reduce((s,p,i)=>s+(i<8 ? 1 : -1)*score(...p)/8,0);
+  return {
+    height:(x,z)=>.5+score(x,z)/1.5, dots:rings, pitch:.71,
+    pins:[rings[4],rings[8]].map(([x,z])=>[x,z,`PC1 ${fmt(score(x,z))}`]),
+    readout:`Gap between mean scores of the two rings: ${Math.abs(gap).toFixed(3)}`
+  };
+}
+
 export const models = [
   {
     id:"kde", name:"Kernel density estimation", build:density,
@@ -282,5 +313,17 @@ export const models = [
     title:"Can classes share a center and still be separable?",
     text:"One class follows the rising diagonal and the other follows the falling diagonal. Their centers coincide, so a shared covariance gives a tie. QDA fits each shape separately. Raise regularization to make both covariances approach the identity.",
     label:"Regularization", range:[0,1,.01,.02]
+  },
+  {
+    id:"kernel-ridge", name:"Kernel ridge regression", build:kernelRidge,
+    title:"How far does one observation reach?",
+    text:"Each of the five dots marks a training location. Height is the fitted value. A larger γ narrows the radial basis functions. Watch the low target near the center pull the fit down, then see what happens between the dots.",
+    label:"RBF γ", range:[1,ridgeWeights.length,1,16]
+  },
+  {
+    id:"kernel-pca", name:"Kernel PCA", build:kernelPCA,
+    title:"Can one coordinate distinguish two rings?",
+    text:"Height shows the first kernel principal component, with zero halfway up. The dots form two rings. At γ = 5 the leading direction runs from left to right. Increase γ until a different direction takes over: inner versus outer. Training uses no ring labels.",
+    label:"RBF γ", range:[1,axes.length,1,18]
   }
 ];

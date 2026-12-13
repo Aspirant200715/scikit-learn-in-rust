@@ -385,6 +385,53 @@ for model in [LDA(), QDA(reg_param=.02)]:
     print(p[:, 1].round(2))  # [.50 .50], then [.78 .22]`
   },
   {
+    title: "What happens between training points?",
+    text: "Kernel ridge learns one coefficient per training row. At prediction time, multiply each coefficient by exp(−γ × squared distance) and add the results. The last training target is only 0.05. Compare its fitted value with the prediction at a location the model never saw.",
+    try: "Change γ from 16 to 1 and then 40. Where does the prediction approach zero fastest? Keep α fixed so only the range of the kernel changes.",
+    imports: "kernel_ridge::{Kernel, KernelRidge}",
+    rust: `let x = array![[0.20,0.15],[0.75,0.20],[0.30,0.76],
+               [0.79,0.68],[0.47,0.41]];
+let y = array![0.8,0.3,0.6,0.9,0.05];
+let fit = KernelRidge::new(0.05)
+    .with_kernel(Kernel::Rbf(16.))
+    .fit(&x, &y)?;
+let q = array![[0.55,0.65],[0.47,0.41]];
+println!("{:.3}", fit.predict(&q)?);`,
+    python: `from sklearn_rust import KernelRidge
+
+x = [[.20,.15],[.75,.20],[.30,.76],[.79,.68],[.47,.41]]
+y = [.8,.3,.6,.9,.05]
+fit = KernelRidge(alpha=.05, kernel="rbf", gamma=16).fit(x, y)
+q = [[.55,.65],[.47,.41]]
+print(fit.predict(q).round(3))  # [0.454 0.058]`
+  },
+  {
+    title: "Can a projection discover rings without labels?",
+    text: "Sample eight points on each ellipse. Center their kernel matrix and take its leading eigenvector, scaled by the square root of the eigenvalue. Compare the mean coordinate on each ring. Take the absolute gap because an eigenvector can flip sign.",
+    try: "Try γ = 5, 10, 11 and 18. The leading component changes abruptly when two eigenvalues exchange order. In the 3D lab, rotate overhead to see which points share a height.",
+    imports: "Matrix, decomposition::KernelPCA, metrics::pairwise::Kernel",
+    rust: `let x = Matrix::from_shape_fn((16, 2), |(i,j)| {
+    let t = (i%8) as f64 * std::f64::consts::FRAC_PI_4;
+    let r = if i<8 { [0.14,0.12] } else { [0.42,0.38] };
+    0.5 + r[j] * [t.cos(),t.sin()][j]
+});
+let fit = KernelPCA::new(1).with_kernel(Kernel::Rbf(18.)).fit(&x)?;
+let z = fit.training_coordinates();
+let gap: f64 = (0..8).map(|i| z[[i,0]] - z[[i+8,0]]).sum();
+println!("{:.3}", gap.abs()/8.);
+println!("{:.3}", fit.transform(&array![[0.5,0.5]])?);`,
+    python: `import numpy as np
+from sklearn_rust import KernelPCA
+
+t = np.arange(8)*np.pi/4
+unit = np.column_stack([np.cos(t), np.sin(t)])
+x = .5 + np.vstack([unit*[.14,.12], unit*[.42,.38]])
+fit = KernelPCA(1, kernel="rbf", gamma=18)
+z = fit.fit_transform(x)[:, 0]
+print(round(abs(z[:8].mean() - z[8:].mean()), 3))
+print(fit.transform([[.5,.5]]).round(3))`
+  },
+  {
     title: "Keep the offset or the variation?",
     text: "Each training row has a first coordinate of 10. PCA subtracts the mean and keeps the vertical spread. Truncated SVD keeps the larger horizontal offset instead. Reconstruct a held-out point after compressing it to one number.",
     try: "Change every 10 to 1, including in the query. Compare the two reconstructions, then move the slider in the projection lab.",
