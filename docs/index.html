@@ -107,7 +107,7 @@
     <div class="wrap stats">
       <a href="#catalog"><strong>207</strong> Rust estimator paths</a>
       <a href="#python-api" id="showPython"><strong id="boundCount">…</strong> Python bindings</a>
-      <a href="#speed"><strong>1M</strong> rows in the demo</a>
+      <a href="#speed"><strong>7</strong> benchmark experiments</a>
       <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/proofs"><strong>Lean 4</strong> math checks ↗</a>
     </div>
   </div>
@@ -378,12 +378,27 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
   <section class="wrap speed" id="speed">
     <div>
       <div class="eyebrow">06 / Measurements</div>
-      <h2>Measure your workload.</h2>
-      <p>Median milliseconds across seven trials on an Apple M5 Pro with 18 Rayon threads. The native Rust benchmark times fitting and the next operation, with data generation outside the timer.</p>
-      <pre>cargo xtask benchmark</pre>
-      <a class="textlink" href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Reproduce the measurements ↗</a>
+      <h2><em>Rust</em> vs. Python.</h2>
+      <p>How long does it take to fit a model and use it on new data? Compare native Rust with Python scikit-learn on the same rows. Check peak RAM and prediction quality before choosing an implementation.</p>
+      <pre>cargo xtask benchmark all</pre>
+      <div class="actions">
+        <a class="button" id="compareLink" href="benchmarks/">Explore all seven <span>→</span></a>
+        <a class="textlink" href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Methodology ↗</a>
+      </div>
     </div>
     <div>
+      <div id="comparison" hidden>
+        <select id="workload" aria-label="Benchmark experiment"></select>
+        <table aria-label="Rust and Python measurements">
+          <thead><tr><th>Per batch</th><th>Rust</th><th>Python</th></tr></thead>
+          <tbody id="pairedRows"></tbody>
+        </table>
+        <p class="hint" id="pairedInfo"></p>
+      </div>
+      <details class="native-times" open>
+      <summary>Native Rust only · fit + operation</summary>
+      <p class="hint">Median of seven trials on an Apple M5 Pro with 18 Rayon threads. This run combines fitting and the next operation.</p>
+      <pre>cargo xtask benchmark</pre>
       <table>
         <thead><tr><th>Fit + operation</th><th aria-hidden="true">0 – 5 ms</th><th>Median (ms)</th></tr></thead>
         <tbody>
@@ -394,6 +409,7 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
       </table>
       <p class="hint">16 features · 250k rows for scaling and ridge, 10k for density. Ridge and density use 512 queries.</p>
       <p class="hint">Sparse text: the <a class="textlink" href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/sparse_text.rs">Rust demo ↗</a> stored 300,000 values across 100,000 documents and 50,003 terms. Peak RSS was 26.47 MiB on the same Mac.</p>
+      </details>
     </div>
   </section>
   <aside class="wrap support" id="support">

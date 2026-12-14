@@ -1,9 +1,133 @@
 # Measuring Rust machine learning
 
+## Native Rust vs Python scikit-learn
+
+[Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) ·
+[All scores and ratios](docs/benchmarks/README.md) ·
+[CSV](docs/benchmarks/report.csv) · [Raw trials and environment](docs/benchmarks/report.json)
+
+From a checkout with stable Rust and [uv](https://docs.astral.sh/uv/), run:
+
+```sh
+cargo xtask benchmark all
+```
+
+Open **`target/benchmarks/all/index.html`** directly in a browser. It contains
+the measurements, so you can share the HTML file offline. `README.md` has
+the tables printed to the terminal, `report.csv` has one row per experiment
+and engine, and `report.json` retains every timing, the two RSS baselines,
+hardware, versions and settings. The charts let you switch between training,
+inference, RAM, throughput and quality. Bar lengths compare the two engines
+**within a row**. Use the numbers to compare different workloads.
+
+```sh
+cargo xtask benchmark all --quick --repeats 2
+cargo xtask benchmark digits
+cargo xtask benchmark forest --threads 4 --seed 7 --repeats 9
+cargo xtask benchmark all --threads 4 --output target/benchmarks/four-threads
+cargo xtask benchmark --help
+```
+
+The [Rust coordinator](benchmarks/src/main.rs) uses `uv` to provision CPython
+3.12 and the [pinned reference packages](benchmarks/requirements.txt) in
+`target/benchmark-env/`. The first run may download the interpreter and
+wheels. PyO3 needs a Python build with a linkable shared library. Only the
+[reference worker](benchmarks/src/reference.rs) embeds CPython; it calls
+upstream scikit-learn directly. The [native worker](benchmarks/src/native.rs)
+calls this crate with its default features. Both executables are built in
+release mode. No Python setup is needed for `cargo xtask benchmark` alone.
+
+### Seven experiments
+
+The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.
+Six workloads simulate use cases with seeded `f64` data. The seventh uses
+the [UCI handwritten digits](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_digits.html)
+bundled with scikit-learn. Synthetic training and test rows use independent
+random streams. For digits, one seeded permutation supplies disjoint splits.
+`--quick` caps synthetic inputs at 2,048 training and 256 test rows, keeping
+the full digits split.
+
+| Case | Question | Train / test × features | Held-out checks |
+|---|---|---:|---|
+| `ridge` | Predict noisy linear energy demand | 100,000 / 20,000 × 16 | RMSE, MAE, R² |
+| `logistic` | Estimate churn probability under class imbalance | 50,000 / 10,000 × 12 | Log loss, accuracy, positive-class F1, balanced accuracy |
+| `digits` | Classify 8 × 8 images by five nearest neighbors | 1,437 / 360 × 64 | Accuracy, macro F1 over ten classes, balanced accuracy |
+| `kmeans` | Recover four overlapping delivery zones | 40,000 / 10,000 × 2 | Adjusted Rand index (ARI), cluster purity |
+| `scale` | Standardize sensors with different offsets and gains | 200,000 / 50,000 × 16 | Worst absolute column mean and deviation of population SD from one |
+| `kde` | Estimate the density of standard Gaussian sensor readings | 10,000 / 512 × 4 | Mean log density, MAE against the known log density |
+| `forest` | Predict nonlinear house prices using 16 depth-limited trees | 10,000 / 2,000 × 8 | RMSE, MAE, R² |
+
+### What the measured run shows
+
+Apple M5 Pro, 64 GiB, macOS arm64, rustc 1.100.1, CPython 3.12.16,
+scikit-learn 1.10.0, NumPy 2.3.5, SciPy 1.18.1. Seed 42, **one thread per
+engine**, median of seven timed calls. Each cell is **Rust / Python**.
+Times are per batch; memory is sampled peak process RSS.
+
+| Workload | Fit ms | Inference ms | Fit MiB | Test MiB |
+|---|---:|---:|---:|---:|
+| Energy demand | 3.376 / 2.350 | 0.123 / 0.098 | 20.22 / 141.42 | 22.83 / 143.89 |
+| Customer churn | 33.313 / 7.747 | 0.440 / 0.110 | 12.56 / 122.52 | 13.27 / 122.55 |
+| Handwritten digits | 0.037 / 0.158 | 20.326 / 1.233 | 8.38 / 119.95 | 8.94 / 121.19 |
+| Delivery zones | 2.567 / 2.241 | 0.173 / 0.096 | 8.77 / 127.08 | 8.81 / 127.11 |
+| Sensor calibration | 2.768 / 9.824 | 0.498 / 1.003 | 30.95 / 155.41 | 43.28 / 167.66 |
+| Sensor density | 0.014 / 1.031 | 26.361 / 112.814 | 6.91 / 119.50 | 7.19 / 119.59 |
+| House prices | 114.323 / 282.172 | 1.290 / 2.395 | 9.14 / 126.59 | 9.89 / 127.08 |
+
+- **Digits:** both predicted the same labels and got 351 of 360 right
+  (97.5%). Rust fit faster, but Python classified the batch about 16.5×
+  faster. How often you refit matters.
+- **Scaling:** Rust fit 3.55× as fast and transformed the test rows 2.02×
+  as fast. The largest difference in transformed values was below `5e-13`.
+  Both processes grew by **6.125 MiB** during the test call despite very
+  different total footprints.
+- **Forests:** Rust and Python achieved R² of **0.8240** and **0.8221**.
+  A shared seed does not produce the same bootstrap draws in different
+  random number generators. The RMSE between predictions was 6.87, distinct
+  from either model's RMSE against the test targets.
+
+### How the comparison works
+
+1. **Isolation.** Each experiment runs one fresh process per implementation,
+   sequentially, alternating which engine goes first. `--threads` sets the
+   Rayon, BLAS and OpenMP thread limits and the Python forest job count.
+   This is a requested budget, not CPU affinity. Some operations are serial.
+2. **Time.** Each phase has one profiled warm-up. The [same Rust clock](benchmarks/src/lib.rs)
+   then measures fresh estimator construction and fitting, or a batch call
+   on the final fitted model. Inference uses `predict`, `predict_proba` for
+   churn, `transform` for scaling and `score_samples` for density. Estimator
+   validation, internal copies and result allocation count. Startup, imports,
+   generating arrays, moving them into NumPy, dropping prior results, extracting
+   predictions and scoring are outside the timers. Throughput is rows divided
+   by median seconds. Ratios use Python time divided by Rust time.
+3. **RAM.** A separate thread samples the worker's current resident set before,
+   during (about every 0.5 ms) and immediately after the first call, with the
+   output still alive. Sampling stops before timed trials. Peak includes
+   runtime, libraries, inputs and allocator pages; extra is peak minus that
+   phase's baseline. The test phase starts after releasing caller-owned training
+   inputs, with the fitted model and test batch present. Models may retain
+   data, and allocators can retain pages. A zero increase can reflect reuse
+   or a missed short peak. This measures the worker, not the whole machine,
+   helper processes or serialized model size.
+4. **Quality.** [One Rust scorer](benchmarks/src/quality.rs) evaluates both
+   outputs against the same held-out truth. A separate column compares outputs
+   to each other. For instance, the two K-means partitions agree perfectly
+   (ARI 1) but achieve ARI 0.770 against the generating zones. Cluster names
+   do not matter; [Lean checks the pair-count identity](proofs/Baselines.lean).
+   Scaling diagnostics on unseen rows need not be zero.
+
+The [settings table](docs/benchmarks/README.md#relative-time-and-prediction-agreement)
+records matching hyperparameters. Implementations can do different work:
+the exact Rust KDE scans the stored rows, while scikit-learn builds a tree.
+K-means uses the same four initial centers and one Lloyd run. Distance ties
+at a neighbor cutoff can change labels. Repeats measure timing variability on
+one split. Rerun with other seeds, thread budgets and hardware before drawing
+conclusions about a different workload.
+
 ## Native Rust
 
 ```sh
-cargo run --release --locked --example benchmark -- --rows 250000 --repeats 7
+cargo xtask benchmark --rows 250000 --repeats 7
 ```
 
 The [Rust benchmark](examples/benchmark.rs) creates seeded `f64` inputs

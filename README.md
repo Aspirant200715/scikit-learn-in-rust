@@ -15,6 +15,7 @@ The [million-row ridge example](examples/stream.rs) used **3.94 MiB peak RSS**
 on an Apple M5 Pro. [Measurements and limitations →](BENCHMARKS.md)
 
 **[📘 Open the playbook](https://dmoliveira.github.io/scikit-learn-in-rust/)** ·
+[Rust vs. Python benchmarks](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) ·
 [Visual notebooks](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks) ·
 [3D model lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models) ·
 [Interactive ridge lab](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) ·
@@ -127,6 +128,28 @@ fn main() -> sklearn_rust::Result<()> {
 }
 ```
 
+## 📊 Rust vs. Python scikit-learn benchmarks
+
+Compare **training time, inference time, throughput, RAM in each phase and
+held-out quality** across seven experiments. Run them together from the
+checkout with Rust and [uv](https://docs.astral.sh/uv/):
+
+```sh
+cargo xtask benchmark all
+```
+
+Open `target/benchmarks/all/index.html` or
+[explore the published comparison →](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/)
+
+On one Apple M5 Pro run with one thread per engine, Rust transformed 50,000
+sensor rows in **0.50 ms** versus **1.00 ms** for Python. On handwritten
+digits, both scored **97.5% accuracy**. Python predicted the 360 images in
+**1.23 ms** versus **20.33 ms** for Rust. Sampled peak RAM during prediction
+was **121.19 MiB** for Python and **8.94 MiB** for Rust, including each runtime.
+
+[Datasets and method](BENCHMARKS.md) · [Results by use case](docs/benchmarks/README.md) ·
+[CSV](docs/benchmarks/report.csv) · [Raw trials](docs/benchmarks/report.json)
+
 ## 🛠️ Native commands
 
 ### Train from CSV
@@ -181,6 +204,7 @@ library independently of the tooling and Python extension.
 
 ```sh
 cargo xtask benchmark                 # Time native estimators in release mode
+cargo xtask benchmark all --quick     # Compare all seven cases on smaller inputs
 cargo xtask catalog                   # Compile the core and full Rust inventory
 cargo xtask notebooks                 # Run Rust cells and check their saved charts
 cargo xtask site                      # Build the playbook and Rust API

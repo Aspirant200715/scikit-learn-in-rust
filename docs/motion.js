@@ -100,7 +100,8 @@ for (const row of document.querySelectorAll(".lab .timeline")) {
   button.hidden = false;
 }
 
-const timings = document.querySelector(".speed table");
+// Keep the native-only chart available even without the paired snapshot.
+const timings = document.querySelector(".native-times table");
 if (timings) {
   const bars = new IntersectionObserver(([entry])=>{
     if (!entry.isIntersecting) return;
@@ -113,3 +114,49 @@ if (timings) {
   });
   bars.observe(timings);
 }
+
+async function comparison(panel) {
+  const response = await fetch(new URL("benchmarks/report.json",import.meta.url));
+  if (!response.ok) return;
+  const {experiments} = await response.json();
+  const select = panel.querySelector("select"), rows = panel.querySelector("tbody");
+  for (const c of experiments) select.add(new Option(c.name+" · "+c.model,c.case));
+  function render() {
+    const c = experiments[select.selectedIndex];
+    rows.replaceChildren();
+    function pair(label,a,b,digits) {
+      const row = rows.insertRow(), title = document.createElement("th");
+      title.textContent = label;
+      title.scope = "row";
+      row.append(title);
+      for (const value of [a,b]) {
+        const cell = row.insertCell();
+        cell.textContent = value.toFixed(digits);
+        const bar = document.createElement("i");
+        bar.style.setProperty("--length",`${100*value/Math.max(a,b)}%`);
+        cell.append(bar);
+      }
+    }
+    for (const [key,label] of [["fit","Training"],["inference","Test"]]) {
+      const a = c.rust[key], b = c.python[key];
+      pair(label+" · ms",a.median_ms,b.median_ms,3);
+      pair(label+" · MiB",a.peak_mib,b.peak_mib,2);
+    }
+    const score = c.scores[0];
+    const quality = `${score.name} ${score.higher_is_better?"↑":"↓"}: Rust ${score.rust.toFixed(4)}, Python ${score.python.toFixed(4)}.`;
+    panel.querySelector("p").textContent = `${c.train.toLocaleString("en-US")} train / ${c.test.toLocaleString("en-US")} test · median of ${c.repeats} · ${c.threads} thread${c.threads===1?"":"s"} per engine. RAM is sampled peak RSS. ${quality}`;
+    document.getElementById("compareLink").href = "benchmarks/#"+c.case;
+  }
+  select.onchange = render;
+  render();
+  panel.hidden = false;
+  document.querySelector(".native-times").open = false;
+  const bars = new IntersectionObserver(([entry])=>{
+    if (!entry.isIntersecting) return;
+    rows.classList.add("reveal");
+    bars.disconnect();
+  });
+  bars.observe(rows);
+}
+const panel = document.getElementById("comparison");
+if (panel) comparison(panel).catch(()=>{}); // The native table is the offline fallback.
