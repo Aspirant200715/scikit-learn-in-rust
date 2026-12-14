@@ -393,6 +393,14 @@ theorem sparse_topic_score (terms : List (Int × Int)) :
   | cons head tail ih =>
     by_cases h : head.1 = 0 <;> simp [h, ih]
 
+-- Criteo: all signed unit features sharing one bucket use the same
+-- weight. Coalescing them first, even if they cancel, preserves the logit.
+theorem signed_bucket (signs : List Int) (weight : Int) :
+    signs.sum * weight = (signs.map (fun s => s * weight)).sum := by
+  induction signs with
+  | nil => simp
+  | cons head tail ih => simp [Int.add_mul, ih]
+
 -- For an unregularized passive-aggressive I step with no intercept,
 -- an uncapped update reaches the unit margin in a single step.
 theorem passive_margin (score label norm step : Int)

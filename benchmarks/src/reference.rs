@@ -318,6 +318,42 @@ mod native;
 
 #[test]
 #[ignore = "requires the pinned scikit-learn environment on PYTHONPATH"]
+fn criteo_signed_buckets_match_sklearn() -> Result<()> {
+    use sklearn_rust::feature_extraction::FeatureHasher;
+    use std::collections::BTreeMap;
+
+    let keys: Vec<_> = (1..=26).map(|i| format!("C{i}=0000000a")).collect();
+    Python::initialize();
+    Python::attach(|py| -> Result<()> {
+        let hasher = py
+            .import("sklearn.feature_extraction")?
+            .getattr("FeatureHasher")?;
+        for width in [1, 7, 1 << 16, 1 << 20] {
+            let opts = PyDict::new(py);
+            opts.set_item("n_features", width)?;
+            opts.set_item("input_type", "string")?;
+            let csr = hasher
+                .call((), Some(&opts))?
+                .call_method1("transform", (vec![&keys],))?;
+            csr.call_method0("eliminate_zeros")?;
+            let indices: Vec<usize> = csr.getattr("indices")?.call_method0("tolist")?.extract()?;
+            let values: Vec<f64> = csr.getattr("data")?.call_method0("tolist")?.extract()?;
+            let mut actual = BTreeMap::new();
+            for key in &keys {
+                let (col, sign) = FeatureHasher(width)
+                    .signed_hash(key)
+                    .map_err(anyhow::Error::msg)?;
+                *actual.entry(col).or_insert(0.) += sign;
+            }
+            actual.retain(|_, value| *value != 0.);
+            assert_eq!(actual, indices.into_iter().zip(values).collect());
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn environment on PYTHONPATH"]
 fn criteo_workers_agree_across_partial_csr_batches() -> Result<()> {
     use sklearn_bench::{Job, criteo::write_row};
     use std::fs::File;
