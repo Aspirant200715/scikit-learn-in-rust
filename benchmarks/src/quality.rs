@@ -66,7 +66,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     let n = job.test as f64;
     let metrics = match job.case {
         Case::Poker => anyhow::bail!("Poker Hand requires batched scoring"),
-        Case::Ridge | Case::Forest | Case::Bike => {
+        Case::Ridge | Case::Forest | Case::Bike | Case::Year => {
             let p = Vector::from_vec(pred.to_vec());
             vec![
                 (
@@ -250,6 +250,7 @@ mod tests {
     fn probabilities_score_the_true_class_and_reject_incomplete_outputs() {
         let job = Job {
             case: Case::Logistic,
+            batch_rows: None,
             train: 10,
             test: 2,
             features: 3,

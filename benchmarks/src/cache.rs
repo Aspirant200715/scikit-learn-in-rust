@@ -82,7 +82,18 @@ pub const POKER: Dataset = Dataset {
     ],
 };
 
-const CATALOG: &[Dataset] = &[COVERTYPE, ADULT, BIKE, POKER];
+pub const YEAR: Dataset = Dataset {
+    id: "year",
+    shape: "515,345 songs × 90 predictors",
+    source: "https://archive.ics.uci.edu/dataset/203/yearpredictionmsd",
+    files: &[Asset {
+        url: "https://archive.ics.uci.edu/ml/machine-learning-databases/00203/YearPredictionMSD.txt.zip",
+        bytes: 211_011_981,
+        sha256: "06f801af323bb7798e800583acce4ea1ed2697ac12c23f4424aea0a7a3d09e11",
+    }],
+};
+
+const CATALOG: &[Dataset] = &[COVERTYPE, ADULT, BIKE, POKER, YEAR];
 const CACHE: &str = "target/datasets";
 
 impl Asset {

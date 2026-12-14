@@ -177,6 +177,7 @@ mod tests {
         let request = Request {
             job: Job {
                 case: Case::Poker,
+                batch_rows: None,
                 train: 1,
                 test: n,
                 features: 1,

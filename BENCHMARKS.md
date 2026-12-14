@@ -142,6 +142,33 @@ Splitting on one card at a time makes it difficult to learn relationships
 across positions. Macro F1 gives each class equal weight, exposing this
 limitation even when the two trees agree on most predictions.
 
+#### YearPredictionMSD: does training memory have to grow with the data?
+
+```sh
+cargo xtask dataset fetch year
+cargo xtask benchmark year --train-rows 1000 --batch-rows 1024 --repeats 3 --output target/benchmarks/year-small
+cargo xtask benchmark year --train-rows 100000 --batch-rows 1024 --repeats 3 --output target/benchmarks/year-medium
+cargo xtask benchmark year --repeats 3 --output target/benchmarks/year-dense
+cargo xtask benchmark year --batch-rows 1024 --repeats 3 --output target/benchmarks/year-stream
+cargo xtask benchmark year --batch-rows 8192 --repeats 3 --output target/benchmarks/year-wide
+```
+
+[YearPredictionMSD](https://doi.org/10.24432/C50K61) by Thierry Bertin-Mahieux
+(UCI, CC BY 4.0) uses 90 timbre features per song. Preserve the official
+artist-disjoint boundary: use a prefix of the first 463,715 rows, skip any
+unused training rows, then test on the final 51,630. No shuffling. Predict
+years directly and compare with the mean release year in the chosen prefix.
+Budget about 202 MiB for the ZIP and 360 MiB of temporary space for a full run.
+
+Both engines use Ridge with an intercept and α = 1. Without `--batch-rows`
+both train in memory. With it, Rust accumulates [centered cross-products](src/linear_model.rs)
+one chunk at a time and solves once; scikit-learn Ridge always trains on
+the full selected matrix. The streamed timer sums the updates and final
+solve, excluding reads. Compare Rust runs against the same dense reference
+and check the maximum prediction gap alongside peak RSS. The [merge
+identity](proofs/Streaming.lean) holds in exact arithmetic; changing chunk
+size may still change rounding. Test prediction uses the same dense holdout.
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.

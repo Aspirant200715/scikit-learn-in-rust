@@ -20,6 +20,7 @@ pub enum Case {
     Adult,
     Bike,
     Poker,
+    Year,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -31,6 +32,8 @@ pub struct Job {
     pub seed: u32,
     pub threads: usize,
     pub repeats: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_rows: Option<usize>,
 }
 
 /// A private directory is shared by the two workers, never published in reports.
@@ -164,6 +167,14 @@ impl Case {
                 1_000_000,
                 10,
             ),
+            Self::Year => (
+                "UCI YearPredictionMSD",
+                "Ridge",
+                "α = 1, intercept, artist-disjoint split",
+                463_715,
+                51_630,
+                90,
+            ),
         }
     }
 
@@ -240,9 +251,7 @@ impl Job {
                         + 60. * f64::from(r[4] > 0.5)
                         + 9. * normal(&mut rng)
                 }
-                Case::Digits | Case::Covertype | Case::Adult | Case::Bike | Case::Poker => {
-                    unreachable!()
-                }
+                _ => anyhow::bail!("expected prepared public dataset"),
             }
         }
         // Discard synthetic ground truth before profiling unsupervised fits.

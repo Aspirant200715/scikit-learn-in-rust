@@ -1,14 +1,17 @@
-use anyhow::{Error, Result};
-use sklearn_bench::{Case, Request, Worker, measure};
+use anyhow::{Context, Error, Result};
+use sklearn_bench::{Case, Request, Worker, measure, measure_passes, training_batches};
 use sklearn_rust::{
     Matrix,
     cluster::{CentroidInit, KMeans},
     ensemble::RandomForestRegressor,
-    linear_model::{LogisticRegression, Ridge, SGDClassifier, SgdLoss, SgdOptions, SgdRate},
+    linear_model::{
+        LogisticRegression, Ridge, RidgeStats, SGDClassifier, SgdLoss, SgdOptions, SgdRate,
+    },
     neighbors::{KNeighborsClassifier, KernelDensity},
     preprocessing::StandardScaler,
     tree::DecisionTreeClassifier,
 };
+use std::time::{Duration, Instant};
 
 fn bench<T, M, O>(
     request: &Request,
@@ -32,7 +35,43 @@ fn bench<T, M, O>(
     })
 }
 
+fn stream_ridge(request: &Request, rows: usize) -> Result<Worker> {
+    let job = &request.job;
+    let (fit, model) = measure_passes(job.train, job.repeats, |_| {
+        let mut elapsed = Duration::ZERO;
+        let mut state: Option<RidgeStats> = None;
+        training_batches(request, rows, |x, y| {
+            let start = Instant::now();
+            match &mut state {
+                Some(stats) => stats.partial_fit(&x, &y).map_err(Error::msg)?,
+                None => state = Some(RidgeStats::from_batch(&x, &y).map_err(Error::msg)?),
+            }
+            elapsed += start.elapsed();
+            Ok(())
+        })?;
+        let start = Instant::now();
+        let model = state
+            .context("no training rows")?
+            .solve(1.)
+            .map_err(Error::msg)?;
+        Ok((elapsed + start.elapsed(), model))
+    })?;
+    let test = request.split(false)?.0;
+    let (inference, out) = measure(job.test, job.repeats, || {
+        model.predict(&test).map_err(Error::msg)
+    })?;
+    Ok(Worker {
+        fit,
+        inference,
+        predictions: out.to_vec(),
+        versions: None,
+    })
+}
+
 pub fn run(request: &Request) -> Result<Worker> {
+    if let (Case::Year, Some(rows)) = (request.job.case, request.job.batch_rows) {
+        return stream_ridge(request, rows);
+    }
     let (x, y) = request.split(true)?;
     match request.job.case {
         Case::Poker => {
@@ -65,7 +104,7 @@ pub fn run(request: &Request) -> Result<Worker> {
                 versions: None,
             })
         }
-        Case::Ridge | Case::Bike => bench(
+        Case::Ridge | Case::Bike | Case::Year => bench(
             request,
             (x, y),
             |(x, y)| Ridge::new(1.).fit(x, y),

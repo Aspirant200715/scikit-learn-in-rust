@@ -29,7 +29,7 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     );
     let kwargs = PyDict::new(py);
     let module = match job.case {
-        Case::Ridge | Case::Bike => {
+        Case::Ridge | Case::Bike | Case::Year => {
             kwargs.set_item("alpha", 1.)?;
             "linear_model"
         }
@@ -86,7 +86,9 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
         Case::Digits | Case::Logistic | Case::Covertype | Case::Adult | Case::Poker => {
             inputs.push(y.mapv_into_any(|v| v as usize).into_pyarray(py).into_any())
         }
-        Case::Ridge | Case::Forest | Case::Bike => inputs.push(y.into_pyarray(py).into_any()),
+        Case::Ridge | Case::Forest | Case::Bike | Case::Year => {
+            inputs.push(y.into_pyarray(py).into_any())
+        }
         _ => {}
     }
     let inputs = PyTuple::new(py, inputs)?;

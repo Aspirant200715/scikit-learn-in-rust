@@ -29,7 +29,7 @@ pub struct Experiment {
     job: Job,
     name: &'static str,
     model: &'static str,
-    parameters: &'static str,
+    parameters: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     dataset: Option<&'static crate::cache::Dataset>,
     rust: Measurements,
@@ -49,6 +49,10 @@ impl Experiment {
         comparison: Comparison,
     ) -> Self {
         let (name, model, parameters, ..) = job.case.spec();
+        let parameters = match job.batch_rows {
+            Some(n) => format!("{parameters}, Rust {n}-row updates / scikit-learn dense"),
+            None => parameters.into(),
+        };
         let measurements = |w: Worker| Measurements {
             fit: w.fit,
             inference: w.inference,
@@ -178,6 +182,13 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
         .flat_map(|e| e.scores.iter().map(|s| s.name))
         .collect();
     header.extend(&metrics);
+    let batched = report
+        .experiments
+        .iter()
+        .any(|e| e.job.batch_rows.is_some());
+    if batched {
+        header.push("batch_rows");
+    }
     let dummy: std::collections::BTreeSet<_> = report
         .experiments
         .iter()
@@ -231,6 +242,12 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
                         .map(|v| v.to_string())
                         .unwrap_or_default(),
                 );
+            }
+            if batched {
+                let rows = j
+                    .batch_rows
+                    .filter(|_| j.case != sklearn_bench::Case::Year || engine == "Rust");
+                row.push(rows.map(|n| n.to_string()).unwrap_or_default());
             }
             for metric in &dummy {
                 row.push(

@@ -13,7 +13,7 @@ use std::{
 mod data;
 pub use data::{Case, Job, Request};
 mod stream;
-pub use stream::{BATCH_ROWS, predict_batches};
+pub use stream::{BATCH_ROWS, predict_batches, training_batches};
 
 // Cargo's target cache can prune package resources while retaining parts
 // of a virtual environment. Keep the reference installation separate.

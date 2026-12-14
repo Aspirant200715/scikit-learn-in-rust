@@ -1,5 +1,5 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
-use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, POKER};
+use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, POKER, YEAR};
 use anyhow::{Error, Result, ensure};
 use flate2::read::GzDecoder;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
@@ -17,6 +17,7 @@ use tempfile::TempDir;
 
 mod adult;
 mod bike;
+mod numeric;
 pub mod poker;
 
 pub fn source(case: Case) -> Option<&'static Dataset> {
@@ -25,6 +26,7 @@ pub fn source(case: Case) -> Option<&'static Dataset> {
         Case::Adult => Some(&ADULT),
         Case::Bike => Some(&BIKE),
         Case::Poker => Some(&POKER),
+        Case::Year => Some(&YEAR),
         _ => None,
     }
 }
@@ -101,6 +103,16 @@ impl Split {
 
 pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
     let split = match job.case {
+        Case::Year => {
+            let mut archive = zip::ZipArchive::new(YEAR.open(0)?)?;
+            let input = archive.by_name("YearPredictionMSD.txt")?;
+            return Ok(Some(numeric::prepare(
+                job,
+                input,
+                job.case.spec().3,
+                tempfile::tempdir_in("target")?,
+            )?));
+        }
         Case::Poker => return Ok(Some(poker::prepare(job, POKER.open(0)?, POKER.open(1)?)?)),
         Case::Adult => adult::load(ADULT.open(0)?, ADULT.open(1)?)?,
         Case::Bike => {

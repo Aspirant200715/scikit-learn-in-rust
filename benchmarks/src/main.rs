@@ -32,12 +32,15 @@ struct Args {
     threads: NonZeroUsize,
     #[arg(long, default_value_t = 42)]
     seed: u32,
-    /// Cap synthetic splits at 2,048/256. Use 1,000 training rows for Covertype.
+    /// Cap synthetic splits at 2,048/256 or use a 1,000-row public training prefix.
     #[arg(long)]
     quick: bool,
-    /// Use 1,000–464,809 Covertype training rows, keeping the full test split.
+    /// Training prefix (at least 1,000) for covertype or year. Test rows stay fixed.
     #[arg(long, conflicts_with_all=["quick", "publish"])]
     train_rows: Option<NonZeroUsize>,
+    /// Stream Rust Ridge training on year; the reference stays dense.
+    #[arg(long)]
+    batch_rows: Option<NonZeroUsize>,
     /// Write the HTML, Markdown, CSV and JSON reports here.
     #[arg(long, value_name = "DIR")]
     output: Option<PathBuf>,
@@ -166,12 +169,14 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let args = Args::parse();
+    let prefix = matches!(args.case, Some(Case::Covertype | Case::Year));
     ensure!(
-        args.train_rows.is_none() || args.case == Some(Case::Covertype),
-        "--train-rows requires the covertype case"
+        args.batch_rows.is_none() || args.case == Some(Case::Year),
+        "--batch-rows requires the year case"
     );
     if let Some(rows) = args.train_rows {
-        let max = Case::Covertype.spec().3;
+        ensure!(prefix, "--train-rows requires covertype or year");
+        let max = args.case.unwrap().spec().3;
         ensure!(
             (1000..=max).contains(&rows.get()),
             "expected 1000..={max} training rows"
@@ -179,7 +184,7 @@ fn main() -> Result<()> {
     }
     if let Some(dataset) = args.case.and_then(real::source) {
         ensure!(
-            !args.quick || args.case == Some(Case::Covertype),
+            !args.quick || prefix,
             "{} uses a fixed split; omit --quick",
             dataset.id
         );
@@ -204,7 +209,7 @@ fn main() -> Result<()> {
             continue;
         }
         let (name, model, _, mut train, mut test, features) = case.spec();
-        if case == Case::Covertype {
+        if prefix {
             train = if args.quick {
                 1000
             } else {
@@ -222,6 +227,7 @@ fn main() -> Result<()> {
             seed: args.seed,
             threads: args.threads.get(),
             repeats: args.repeats.get(),
+            batch_rows: args.batch_rows.map(NonZeroUsize::get),
         };
         let prepared = real::prepare(&job)?;
         eprintln!(
