@@ -28,17 +28,15 @@ impl Variable {
 // bounds for a saturated simplex rather than subtracting rounded weights.
 pub(super) fn fill(vars: &mut [Variable], mass: f64) -> Result<()> {
     let capacity: f64 = vars.iter().map(|v| v.upper - v.lower).sum();
-    if !mass.is_finite() || mass <= 0. || !capacity.is_finite() || mass > capacity {
+    // A feasible boundary such as 0.14 * 100 / 2 can round above 7.
+    let saturated = (mass - capacity).abs() <= 8. * f64::EPSILON * capacity;
+    if !mass.is_finite() || mass <= 0. || !capacity.is_finite() || (mass > capacity && !saturated) {
         return Err("infeasible dual mass; check nu and weights");
     }
     let mut remaining = mass;
     for v in vars {
         let cap = v.upper - v.lower;
-        let amount = if mass == capacity {
-            cap
-        } else {
-            remaining.min(cap)
-        };
+        let amount = if saturated { cap } else { remaining.min(cap) };
         v.u = if v.lower < 0. { -amount } else { amount };
         remaining -= amount;
     }
@@ -148,6 +146,9 @@ fn coefficients(vars: &[Variable], n: usize) -> Vector {
 pub(super) struct Solution {
     pub coef: Vector,
     pub intercept: f64,
+    // Half the difference of the positive and negative KKT levels:
+    // epsilon for nu-SVR, minus the unnormalized margin for nu-SVC.
+    pub half_difference: f64,
     pub status: SolverStatus,
 }
 
@@ -157,8 +158,20 @@ pub(super) fn solve(
     kernel: Kernel,
     options: KernelOptions,
     mut vars: Vec<Variable>,
+    nu_mass: Option<f64>,
 ) -> Result<Solution> {
     let n = ids.len();
+    // Nu problems additionally fix the positive and negative masses.
+    // Pair steps within either block preserve both constraints.
+    let split = if let Some(mass) = nu_mass {
+        vars.sort_by_key(|v| v.lower < 0.);
+        let split = vars.partition_point(|v| v.lower == 0.);
+        fill(&mut vars[..split], mass)?;
+        fill(&mut vars[split..], mass)?;
+        split
+    } else {
+        vars.len()
+    };
     let mut rows = Rows {
         x,
         ids,
@@ -182,7 +195,20 @@ pub(super) fn solve(
             }
             refresh = false;
         }
-        let pair = Pair::select(&vars, &scores)?;
+        let mut pair = Pair::select(&vars[..split], &scores)?;
+        let mut intercept = pair.bias();
+        let mut half_difference = 0.;
+        if split < vars.len() {
+            let mut other = Pair::select(&vars[split..], &scores)?;
+            let second = other.bias();
+            half_difference = intercept.midpoint(-second);
+            intercept = intercept.midpoint(second);
+            if other.gap() > pair.gap() {
+                other.inc += split;
+                other.dec += split;
+                pair = other;
+            }
+        }
         let violation = pair.gap();
         if !violation.is_finite() {
             return Err("kernel violation overflow");
@@ -195,7 +221,8 @@ pub(super) fn solve(
             }
             return Ok(Solution {
                 coef: coefficients(&vars, n),
-                intercept: pair.bias(),
+                intercept,
+                half_difference,
                 status: SolverStatus {
                     n_iter,
                     violation,

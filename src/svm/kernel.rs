@@ -125,6 +125,9 @@ pub struct SupportModel {
     /// Signed coefficients, aligned with `support`.
     pub dual_coef: Vector,
     pub intercept: f64,
+    /// For nu-SVC only: multiply the returned dual and intercept by
+    /// this margin to recover the fixed-mass solution before scaling.
+    pub nu_scale: Option<f64>,
     pub status: SolverStatus,
     positions: Vec<usize>,
 }
@@ -143,6 +146,7 @@ impl SupportModel {
             support,
             dual_coef: Vector::from_vec(dual),
             intercept: solution.intercept,
+            nu_scale: None,
             status: solution.status,
             positions: Vec::new(),
         }
@@ -264,7 +268,7 @@ impl SVC {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Labels) -> Result<SVCFit> {
-        self.train(x.into(), y, None)
+        self.train(x.into(), y, None, None)
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -273,10 +277,19 @@ impl SVC {
         y: &Labels,
         w: &Vector,
     ) -> Result<SVCFit> {
-        self.train(x.into(), y, Some(w))
+        self.train(x.into(), y, Some(w), None)
     }
 
-    fn train(&self, x: Features<'_>, y: &Labels, w: Option<&Vector>) -> Result<SVCFit> {
+    pub(super) fn train(
+        &self,
+        x: Features<'_>,
+        y: &Labels,
+        w: Option<&Vector>,
+        nu: Option<f64>,
+    ) -> Result<SVCFit> {
+        if let Some(nu) = nu {
+            validate_nu(nu)?;
+        }
         let (classes, costs) = classification(x, y, self.c, w, &self.class_weight)?;
         let kernel = self.options.resolve(x)?;
         let mut models = Vec::new();
@@ -290,11 +303,28 @@ impl SVC {
                     .enumerate()
                     .map(|(row, &i)| {
                         let sign = if y[i] == second { 1. } else { -1. };
-                        Variable::new(row, sign, sign, costs[i])
+                        let target = if nu.is_some() { 0. } else { sign };
+                        Variable::new(row, target, sign, costs[i])
                     })
                     .collect();
-                let solution = solve(x, &ids, kernel, self.options, vars)?;
-                models.push(SupportModel::new(&ids, solution));
+                let mass = nu.map(|v| v * ids.iter().map(|&i| costs[i]).sum::<f64>() / 2.);
+                let solution = solve(x, &ids, kernel, self.options, vars, mass)?;
+                let margin = -solution.half_difference;
+                let mut model = SupportModel::new(&ids, solution);
+                if nu.is_some() {
+                    if margin <= 0. || !margin.is_finite() {
+                        return Err("nu-SVC has no positive margin to normalize");
+                    }
+                    model.nu_scale = Some(margin);
+                    model.intercept /= margin;
+                    model.dual_coef /= margin;
+                    if !model.intercept.is_finite()
+                        || model.dual_coef.iter().any(|c| !c.is_finite())
+                    {
+                        return Err("nu-SVC normalization overflow");
+                    }
+                }
+                models.push(model);
             }
         }
         let vectors = Vectors::collect(x, kernel, &mut models)?;
@@ -403,7 +433,7 @@ impl SVR {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<SVRFit> {
-        self.train(x.into(), y, None)
+        self.train(x.into(), y, None, None)
     }
 
     pub fn fit_with_sample_weight<'a>(
@@ -412,10 +442,19 @@ impl SVR {
         y: &Vector,
         w: &Vector,
     ) -> Result<SVRFit> {
-        self.train(x.into(), y, Some(w))
+        self.train(x.into(), y, Some(w), None)
     }
 
-    fn train(&self, x: Features<'_>, y: &Vector, w: Option<&Vector>) -> Result<SVRFit> {
+    pub(super) fn train(
+        &self,
+        x: Features<'_>,
+        y: &Vector,
+        w: Option<&Vector>,
+        nu: Option<f64>,
+    ) -> Result<SVRFit> {
+        if let Some(nu) = nu {
+            validate_nu(nu)?;
+        }
         let costs = regression(x, y, self.c, w, self.epsilon)?;
         let kernel = self.options.resolve(x)?;
         let ids: Vec<_> = (0..y.len()).filter(|&i| costs[i] > 0.).collect();
@@ -430,12 +469,18 @@ impl SVR {
                 ));
             }
         }
-        let solution = solve(x, &ids, kernel, self.options, vars)?;
+        let mass = nu.map(|v| v * costs.iter().sum::<f64>() / 2.);
+        let solution = solve(x, &ids, kernel, self.options, vars, mass)?;
+        let epsilon = if nu.is_some() {
+            solution.half_difference.max(0.)
+        } else {
+            self.epsilon
+        };
         let mut model = SupportModel::new(&ids, solution);
         let vectors = Vectors::collect(x, kernel, std::slice::from_mut(&mut model))?;
         Ok(SVRFit {
             model,
-            epsilon: self.epsilon,
+            epsilon,
             vectors,
         })
     }
@@ -519,7 +564,7 @@ impl OneClassSVM {
             .map(|(row, &i)| Variable::new(row, 0., 1., weights[i]))
             .collect();
         fill(&mut vars, self.nu * weights.iter().sum::<f64>())?;
-        let solution = solve(x, &ids, kernel, self.options, vars)?;
+        let solution = solve(x, &ids, kernel, self.options, vars, None)?;
         let mut model = SupportModel::new(&ids, solution);
         let vectors = Vectors::collect(x, kernel, std::slice::from_mut(&mut model))?;
         Ok(OneClassSVMFit { model, vectors })
