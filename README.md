@@ -1,4 +1,4 @@
-[![Open the interactive machine learning playbook on GitHub Pages](docs/banner.png)](https://dmoliveira.github.io/scikit-learn-in-rust/)
+[![Scikit-learn in Rust: start learning on GitHub Pages with 3D models, Rust notebooks and hands-on labs](docs/banner.png)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 
 # Scikit-learn in Rust 🦀
 

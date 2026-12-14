@@ -75,16 +75,20 @@ pub fn cover(write: bool) -> Result<()> {
         const style=document.createElement('style');
         style.textContent=`
             html,body {overflow:hidden}
-            header,.actions,.strip,section,footer,aside,.model-tools,figcaption button {display:none}
+            header,.actions .textlink,.strip,section,footer,aside,.model-tools,figcaption button {display:none}
             .hero {height:540px; padding:0; width:89%}
-            .intro p {max-width:520px; font:16px Plex; margin:34px 0 0; color:#c1cbcf}
+            .intro p {max-width:520px; font:16px Plex; margin:28px 0; color:#c1cbcf}
+            .intro .button {background:var(--mint); color:#101417; font-size:18px}
             .eyebrow {margin-bottom:30px; font-size:14px; letter-spacing:2px}
             h1 {font-size:102px}
             figcaption {font-size:12px}
             body {background:radial-gradient(ellipse at 87% 45%,#1e2327,#101417 65%)}`;
         document.head.append(style);
-        document.querySelector('.intro p').textContent='Streaming models  /  Parallel kernels  /  NumPy';
-        document.querySelector('.eyebrow').lastChild.textContent='Rust machine learning  •  v0.1';
+        document.querySelector('.intro p').textContent='3D models  /  Rust notebooks  /  Hands-on labs';
+        document.querySelector('.eyebrow').lastChild.textContent='Experimental machine learning playbook';
+        const link=document.querySelector('.intro .button');
+        link.firstChild.textContent='Start learning on GitHub Pages';
+        link.querySelector('span').textContent='↗';
         await document.fonts.ready;await frame();await frame();
     "#)?;
     let png = browser.screenshot()?;
