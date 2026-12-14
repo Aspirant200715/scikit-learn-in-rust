@@ -34,7 +34,7 @@ fn bench<T, M, O>(
 pub fn run(request: &Request) -> Result<Worker> {
     let (x, y) = request.split(true)?;
     match request.job.case {
-        Case::Ridge => bench(
+        Case::Ridge | Case::Bike => bench(
             request,
             (x, y),
             |(x, y)| Ridge::new(1.).fit(x, y),

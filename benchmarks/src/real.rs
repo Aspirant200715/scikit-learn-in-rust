@@ -1,10 +1,14 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
-use crate::cache::{ADULT, COVERTYPE, Dataset};
+use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset};
 use anyhow::{Error, Result, ensure};
 use flate2::read::GzDecoder;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 use sklearn_bench::{Case, Job};
-use sklearn_rust::{Axis, Matrix, Vector, dummy::DummyClassifier, preprocessing::StandardScaler};
+use sklearn_rust::{
+    Axis, Matrix, Vector,
+    dummy::{DummyClassifier, DummyRegressor, Statistic},
+    preprocessing::StandardScaler,
+};
 use std::{
     fs::File,
     io::{Read, Write},
@@ -12,11 +16,13 @@ use std::{
 use tempfile::TempDir;
 
 mod adult;
+mod bike;
 
 pub fn source(case: Case) -> Option<&'static Dataset> {
     match case {
         Case::Covertype => Some(&COVERTYPE),
         Case::Adult => Some(&ADULT),
+        Case::Bike => Some(&BIKE),
         _ => None,
     }
 }
@@ -44,20 +50,28 @@ impl Split {
                 && truth.len() == job.test,
             "wrong split dimensions"
         );
-        let labels = y.mapv(|v| v as usize);
-        let baseline = DummyClassifier::fit(&x, &labels).map_err(Error::msg)?;
-        let dummy = if job.case == Case::Adult {
-            baseline
-                .predict_proba(&test)
+        let dummy = match job.case {
+            Case::Bike => DummyRegressor::fit(&x, &y, Statistic::Mean)
+                .and_then(|model| model.predict(&test))
                 .map_err(Error::msg)?
-                .into_iter()
-                .collect()
-        } else {
-            baseline
-                .predict(&test)
-                .map_err(Error::msg)?
-                .mapv(|v| v as f64)
-                .to_vec()
+                .to_vec(),
+            _ => {
+                let labels = y.mapv(|v| v as usize);
+                let baseline = DummyClassifier::fit(&x, &labels).map_err(Error::msg)?;
+                if job.case == Case::Adult {
+                    baseline
+                        .predict_proba(&test)
+                        .map_err(Error::msg)?
+                        .into_iter()
+                        .collect()
+                } else {
+                    baseline
+                        .predict(&test)
+                        .map_err(Error::msg)?
+                        .mapv(|v| v as f64)
+                        .to_vec()
+                }
+            }
         };
         // Same host, same native-endian f64 layout. The temp directory stays
         // alive through both workers, then disappears even on a worker error.
@@ -74,6 +88,10 @@ impl Split {
 pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
     let split = match job.case {
         Case::Adult => adult::load(ADULT.open(0)?, ADULT.open(1)?)?,
+        Case::Bike => {
+            let mut archive = zip::ZipArchive::new(BIKE.open(0)?)?;
+            bike::load(archive.by_name("hour.csv")?)?
+        }
         Case::Covertype => {
             let (_, _, _, pool, _, _) = job.case.spec();
             let mut split = covertype(

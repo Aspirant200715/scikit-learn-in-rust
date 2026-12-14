@@ -101,6 +101,21 @@ block. The result has 108 columns. Compare logistic regression with constant
 training class probabilities. F1 uses `>50K` as positive. These labels
 describe a historical US census sample, not current or individual prospects.
 
+#### Bike Sharing: can a calendar predict a future year?
+
+```sh
+cargo xtask dataset fetch bike
+cargo xtask benchmark bike --repeats 3
+```
+
+[Bike Sharing](https://doi.org/10.24432/C5W894) by Hadi Fanaee-T (UCI,
+CC BY 4.0) records hourly rentals in Washington, DC. Fit Ridge on 8,645
+observed hours from 2011 and predict all 8,734 observed hours of 2012
+without updating. Use hour crossed with working-day status, month, weekday
+and holiday. Exclude IDs, realized weather and the counts `casual` and
+`registered`: **their sum is the target**. Compare RMSE, MAE and R² to the
+2011 mean. A random split would hide changes in ridership over time.
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.

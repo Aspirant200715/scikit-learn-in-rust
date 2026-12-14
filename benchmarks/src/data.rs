@@ -18,6 +18,7 @@ pub enum Case {
     Forest,
     Covertype,
     Adult,
+    Bike,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -146,6 +147,14 @@ impl Case {
                 16_281,
                 108,
             ),
+            Self::Bike => (
+                "UCI Bike Sharing",
+                "Ridge",
+                "α = 1, intercept, calendar-only 2011 → 2012",
+                8_645,
+                8_734,
+                68,
+            ),
         }
     }
 
@@ -222,7 +231,7 @@ impl Job {
                         + 60. * f64::from(r[4] > 0.5)
                         + 9. * normal(&mut rng)
                 }
-                Case::Digits | Case::Covertype | Case::Adult => unreachable!(),
+                Case::Digits | Case::Covertype | Case::Adult | Case::Bike => unreachable!(),
             }
         }
         // Discard synthetic ground truth before profiling unsupervised fits.

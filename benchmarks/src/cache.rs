@@ -53,7 +53,18 @@ pub const ADULT: Dataset = Dataset {
     ],
 };
 
-const CATALOG: &[Dataset] = &[COVERTYPE, ADULT];
+pub const BIKE: Dataset = Dataset {
+    id: "bike",
+    shape: "17,379 hourly observations",
+    source: "https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset",
+    files: &[Asset {
+        url: "https://archive.ics.uci.edu/static/public/275/bike+sharing+dataset.zip",
+        bytes: 279_992,
+        sha256: "b70182d0d0508e9abbb79306ce5c0cec34869000f8220175ac83d11dbe845401",
+    }],
+};
+
+const CATALOG: &[Dataset] = &[COVERTYPE, ADULT, BIKE];
 const CACHE: &str = "target/datasets";
 
 impl Asset {

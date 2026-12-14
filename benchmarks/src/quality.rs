@@ -63,7 +63,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     );
     let n = job.test as f64;
     let metrics = match job.case {
-        Case::Ridge | Case::Forest => {
+        Case::Ridge | Case::Forest | Case::Bike => {
             let p = Vector::from_vec(pred.to_vec());
             vec![
                 (
