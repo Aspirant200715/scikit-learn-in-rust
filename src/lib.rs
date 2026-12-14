@@ -16,6 +16,7 @@ pub type Labels = Array1<usize>;
 pub type Error = &'static str;
 pub type Result<T> = std::result::Result<T, Error>;
 
+pub mod calibration;
 pub mod cluster;
 pub mod compose;
 pub mod covariance;
