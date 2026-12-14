@@ -4,7 +4,7 @@ use flate2::read::GzDecoder;
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
 use sklearn_rust::{Axis, Matrix, Vector, array};
-use std::fs::File;
+use std::{fs::File, io::Read, path::PathBuf};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -16,6 +16,7 @@ pub enum Case {
     Scale,
     Kde,
     Forest,
+    Covertype,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -27,6 +28,37 @@ pub struct Job {
     pub seed: u32,
     pub threads: usize,
     pub repeats: usize,
+}
+
+/// A private directory is shared by the two workers, never published in reports.
+#[derive(Serialize, Deserialize)]
+pub struct Request {
+    pub job: Job,
+    pub prepared: Option<PathBuf>,
+}
+
+impl Request {
+    pub fn split(&self, training: bool) -> Result<(Matrix, Vector)> {
+        let Some(dir) = &self.prepared else {
+            return self.job.split(training);
+        };
+        let rows = if training {
+            self.job.train
+        } else {
+            self.job.test
+        };
+        let mut f = File::open(dir.join(if training { "train" } else { "test" }))?;
+        let mut x = Matrix::zeros((rows, self.job.features));
+        // Held-out labels stay with the coordinator.
+        let mut y = Vector::zeros(if training { rows } else { 0 });
+        f.read_exact(bytemuck::cast_slice_mut(x.as_slice_mut().unwrap()))?;
+        f.read_exact(bytemuck::cast_slice_mut(y.as_slice_mut().unwrap()))?;
+        ensure!(
+            f.read(&mut [0])? == 0,
+            "unexpected trailing data in prepared split"
+        );
+        Ok((x, y))
+    }
 }
 
 impl Case {
@@ -96,6 +128,14 @@ impl Case {
                 10_000,
                 2_000,
                 8,
+            ),
+            Self::Covertype => (
+                "UCI Covertype",
+                "SGDClassifier",
+                "One-vs-rest log loss, L2 α = 1e-4, constant η = 0.01, one averaged epoch",
+                464_809,
+                116_203,
+                54,
             ),
         }
     }
@@ -173,7 +213,7 @@ impl Job {
                         + 60. * f64::from(r[4] > 0.5)
                         + 9. * normal(&mut rng)
                 }
-                Case::Digits => unreachable!(),
+                Case::Digits | Case::Covertype => unreachable!(),
             }
         }
         // Discard synthetic ground truth before profiling unsupervised fits.

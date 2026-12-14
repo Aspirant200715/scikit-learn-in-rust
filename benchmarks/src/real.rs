@@ -1,0 +1,189 @@
+//! Prepare one immutable train/test pair for both engines, before either clock.
+use crate::cache::{COVERTYPE, Dataset};
+use anyhow::{Error, Result, ensure};
+use flate2::read::GzDecoder;
+use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+use sklearn_bench::{Case, Job};
+use sklearn_rust::{Axis, Matrix, Vector, dummy::DummyClassifier, preprocessing::StandardScaler};
+use std::{
+    fs::File,
+    io::{Read, Write},
+};
+use tempfile::TempDir;
+
+pub fn source(case: Case) -> Option<&'static Dataset> {
+    match case {
+        Case::Covertype => Some(&COVERTYPE),
+        _ => None,
+    }
+}
+
+pub struct Prepared {
+    pub dir: TempDir,
+    pub truth: Vector,
+    pub dummy: Vec<f64>,
+}
+
+struct Split {
+    x: Matrix,
+    y: Vector,
+    test: Matrix,
+    truth: Vector,
+}
+
+impl Split {
+    fn stage(self, job: &mut Job) -> Result<Prepared> {
+        let Self { x, y, test, truth } = self;
+        ensure!(
+            x.nrows() == job.train
+                && y.len() == job.train
+                && test.dim() == (job.test, x.ncols())
+                && truth.len() == job.test,
+            "wrong split dimensions"
+        );
+        job.features = x.ncols();
+        let labels = y.mapv(|v| v as usize);
+        let baseline = DummyClassifier::fit(&x, &labels).map_err(Error::msg)?;
+        let dummy = baseline
+            .predict(&test)
+            .map_err(Error::msg)?
+            .mapv(|v| v as f64)
+            .to_vec();
+        // Same host, same native-endian f64 layout. The temp directory stays
+        // alive through both workers, then disappears even on a worker error.
+        let dir = tempfile::tempdir_in("target")?;
+        let mut train = File::create(dir.path().join("train"))?;
+        train.write_all(bytemuck::cast_slice(x.as_slice().unwrap()))?;
+        train.write_all(bytemuck::cast_slice(y.as_slice().unwrap()))?;
+        File::create(dir.path().join("test"))?
+            .write_all(bytemuck::cast_slice(test.as_slice().unwrap()))?;
+        Ok(Prepared { dir, truth, dummy })
+    }
+}
+
+pub fn prepare(job: &mut Job) -> Result<Option<Prepared>> {
+    let split = match job.case {
+        Case::Covertype => {
+            let (_, _, _, pool, _, _) = job.case.spec();
+            let mut split = covertype(
+                GzDecoder::new(COVERTYPE.open(0)?),
+                pool,
+                job.train,
+                job.test,
+                job.seed,
+            )?;
+            // Standardize only quantitative columns. Soil and wilderness
+            // indicators stay binary, including categories absent in training.
+            let mut train = split.x.slice_axis(Axis(1), (..10).into()).to_owned();
+            let scaler = StandardScaler::fit(&train).map_err(Error::msg)?;
+            scaler.transform_inplace(&mut train).map_err(Error::msg)?;
+            split
+                .x
+                .slice_axis_mut(Axis(1), (..10).into())
+                .assign(&train);
+            let mut test = split.test.slice_axis_mut(Axis(1), (..10).into());
+            test -= scaler.mean();
+            test /= &scaler.scale();
+            split
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(split.stage(job)?))
+}
+
+fn covertype(input: impl Read, pool: usize, train: usize, test: usize, seed: u32) -> Result<Split> {
+    ensure!(train <= pool, "training prefix exceeds the training pool");
+    // Shuffle destination ranks, not rows. A smaller run skips the tail of
+    // the training pool, never moving it into the fixed holdout.
+    let mut ranks: Vec<_> = (0..pool + test).collect();
+    ranks.shuffle(&mut StdRng::seed_from_u64(seed.into()));
+    let mut data = Split {
+        x: Matrix::zeros((train, 54)),
+        y: Vector::zeros(train),
+        test: Matrix::zeros((test, 54)),
+        truth: Vector::zeros(test),
+    };
+    let mut csv = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .from_reader(input);
+    let mut record = csv::StringRecord::new();
+    let mut values = [0_i32; 55];
+    for rank in ranks {
+        ensure!(
+            csv.read_record(&mut record)? && record.len() == 55,
+            "expected 55 Covertype columns"
+        );
+        for (value, field) in values.iter_mut().zip(&record) {
+            *value = field.parse()?;
+        }
+        ensure!((1..=7).contains(&values[54]), "invalid Covertype class");
+        for block in [&values[10..14], &values[14..54]] {
+            ensure!(
+                block.iter().all(|&v| v == 0 || v == 1) && block.iter().sum::<i32>() == 1,
+                "invalid Covertype indicator block"
+            );
+        }
+        let (mut row, label) = if rank < train {
+            (data.x.row_mut(rank), &mut data.y[rank])
+        } else if rank >= pool {
+            (data.test.row_mut(rank - pool), &mut data.truth[rank - pool])
+        } else {
+            continue;
+        };
+        for (cell, value) in row.iter_mut().zip(values) {
+            *cell = f64::from(value);
+        }
+        *label = f64::from(values[54]);
+    }
+    ensure!(
+        !csv.read_record(&mut record)?,
+        "unexpected extra Covertype rows"
+    );
+    Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> String {
+        (0..20)
+            .map(|i| {
+                let mut row = [0; 55];
+                row[0] = i;
+                row[10] = 1;
+                row[14] = 1;
+                row[54] = 1 + i % 7;
+                row.map(|x| x.to_string()).join(",") + "\n"
+            })
+            .collect()
+    }
+
+    #[test]
+    fn prefixes_keep_holdout_disjoint_fixed_and_labels_aligned() -> Result<()> {
+        let csv = fixture();
+        let a = covertype(csv.as_bytes(), 16, 7, 4, 42)?;
+        let b = covertype(csv.as_bytes(), 16, 16, 4, 42)?;
+        assert_eq!(a.test, b.test);
+        assert_eq!(a.x, b.x.slice_axis(Axis(0), (..7).into()));
+        for (&id, &class) in b.x.column(0).iter().zip(&b.y) {
+            assert!(!b.test.column(0).iter().any(|&t| t == id));
+            assert_eq!(class, 1. + id % 7.);
+        }
+        assert_ne!(b.test, covertype(csv.as_bytes(), 16, 16, 4, 7)?.test);
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_or_partial_tables_are_rejected_even_outside_the_prefix() {
+        let csv = fixture();
+        for bad in [
+            csv.replace(",1\n", ",8\n"),
+            csv.replace(",1,0,0,0,", ",0,0,0,0,"),
+            csv.lines().take(19).collect::<Vec<_>>().join("\n"),
+            format!("{csv}{csv}"),
+        ] {
+            assert!(covertype(bad.as_bytes(), 16, 2, 4, 42).is_err());
+        }
+    }
+}

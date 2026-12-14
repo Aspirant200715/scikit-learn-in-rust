@@ -14,6 +14,7 @@ reference = ["dep:numpy", "dep:pyo3"]
 
 [dependencies]
 anyhow = "1"
+bytemuck = "1"
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 csv = "1.4"
 flate2 = "1"

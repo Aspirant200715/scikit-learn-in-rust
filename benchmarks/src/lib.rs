@@ -11,7 +11,7 @@ use std::{
 };
 
 mod data;
-pub use data::{Case, Job};
+pub use data::{Case, Job, Request};
 
 // Cargo's target cache can prune package resources while retaining parts
 // of a virtual environment. Keep the reference installation separate.

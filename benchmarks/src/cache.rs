@@ -9,12 +9,14 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+#[derive(serde::Serialize)]
 pub struct Asset {
     url: &'static str,
     bytes: u64,
     sha256: &'static str,
 }
 
+#[derive(serde::Serialize)]
 pub struct Dataset {
     pub id: &'static str,
     shape: &'static str,
@@ -93,6 +95,11 @@ impl Asset {
 }
 
 impl Dataset {
+    pub fn open(&self, index: usize) -> Result<File> {
+        let (_, path) = self.paths().nth(index).context("unknown dataset file")?;
+        Ok(File::open(path)?)
+    }
+
     fn paths(&self) -> impl Iterator<Item = (&Asset, PathBuf)> {
         self.files.iter().map(|file| {
             let path = Path::new(CACHE).join(self.id).join(file.name());

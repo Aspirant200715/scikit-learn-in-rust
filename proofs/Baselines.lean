@@ -186,4 +186,20 @@ theorem rand_perfect (total joint left right : Int) (ht : 0 < total)
     simp at gap
     omega
 
+-- Given a training mode, no other constant label makes fewer *training*
+-- mistakes. There is no assumption about which class dominates future rows.
+theorem majority_errors (ys : List Nat) (mode other : Nat)
+    (most : ∀ k, ys.count k ≤ ys.count mode) :
+    ys.countP (fun y => decide (y ≠ mode)) ≤ ys.countP (fun y => decide (y ≠ other)) := by
+  have complement (k : Nat) (rows : List Nat) :
+      rows.countP (fun y => decide (y ≠ k)) + rows.count k = rows.length := by
+    induction rows with
+    | nil => simp
+    | cons y rest ih =>
+      by_cases same : y = k <;> simp [same] at ih ⊢ <;> omega
+  have := most other
+  have hm := complement mode ys
+  have ho := complement other ys
+  omega
+
 end Baselines

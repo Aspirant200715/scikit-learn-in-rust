@@ -6,10 +6,11 @@ use pyo3::{
     prelude::*,
     types::{PyDict, PyTuple},
 };
-use sklearn_bench::{Case, Job, Worker, interpreter, measure};
+use sklearn_bench::{Case, Request, Worker, interpreter, measure};
 use std::{env, io};
 
-fn run(py: Python<'_>, job: &Job) -> Result<Worker> {
+fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
+    let job = &request.job;
     // Joblib's threaded forest can start a multiprocessing resource tracker.
     // Embedded CPython otherwise tries to launch this Rust worker as Python.
     py.import("sys")?
@@ -37,6 +38,18 @@ fn run(py: Python<'_>, job: &Job) -> Result<Worker> {
             "linear_model"
         }
         Case::Digits => "neighbors",
+        Case::Covertype => {
+            kwargs.set_item("loss", "log_loss")?;
+            kwargs.set_item("learning_rate", "constant")?;
+            kwargs.set_item("eta0", 0.01)?;
+            kwargs.set_item("max_iter", 1)?;
+            kwargs.set_item("average", true)?;
+            kwargs.set_item("shuffle", false)?;
+            kwargs.set_item("tol", py.None())?;
+            kwargs.set_item("random_state", job.seed)?;
+            kwargs.set_item("n_jobs", job.threads)?;
+            "linear_model"
+        }
         Case::Kmeans => {
             kwargs.set_item("n_clusters", 4)?;
             kwargs.set_item("init", Case::centers().into_pyarray(py))?;
@@ -59,10 +72,10 @@ fn run(py: Python<'_>, job: &Job) -> Result<Worker> {
     let class = py
         .import(format!("sklearn.{module}"))?
         .getattr(job.case.spec().1)?;
-    let (x, y) = job.split(true)?;
+    let (x, y) = request.split(true)?;
     let mut inputs = vec![x.into_pyarray(py).into_any()];
     match job.case {
-        Case::Digits | Case::Logistic => {
+        Case::Digits | Case::Logistic | Case::Covertype => {
             inputs.push(y.mapv_into_any(|v| v as usize).into_pyarray(py).into_any())
         }
         Case::Ridge | Case::Forest => inputs.push(y.into_pyarray(py).into_any()),
@@ -75,7 +88,7 @@ fn run(py: Python<'_>, job: &Job) -> Result<Worker> {
             .call_method1("fit", &inputs)?)
     })?;
     drop(inputs);
-    let test = job.split(false)?.0.into_pyarray(py);
+    let test = request.split(false)?.0.into_pyarray(py);
     let method = match job.case {
         Case::Scale => "transform",
         Case::Kde => "score_samples",

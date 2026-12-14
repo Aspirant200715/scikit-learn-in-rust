@@ -10,6 +10,8 @@ pub struct Score {
     pub higher_is_better: bool,
     pub rust: f64,
     pub python: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dummy: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -81,9 +83,14 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
                 ),
             ]
         }
-        Case::Digits | Case::Logistic => {
+        Case::Digits | Case::Logistic | Case::Covertype => {
             let y = truth.mapv(|v| v as usize);
             let mut scores = vec![];
+            let classes = if job.case == Case::Covertype {
+                1..8
+            } else {
+                0..10
+            };
             let labels = if job.case == Case::Logistic {
                 let probabilities = pred.as_chunks::<2>().0;
                 let mut loss = 0.;
@@ -100,8 +107,8 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
             } else {
                 ensure!(
                     pred.iter()
-                        .all(|&v| v.fract() == 0. && (0.0..10.0).contains(&v)),
-                    "invalid digit"
+                        .all(|&v| v.fract() == 0. && v >= 0. && classes.contains(&(v as usize))),
+                    "invalid class label"
                 );
                 Labels::from_iter(pred.iter().map(|&v| v as usize))
             };
@@ -111,11 +118,11 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
                 metrics::accuracy_score(&y, &labels).map_err(Error::msg)?,
             ));
             let f1 = |class| metrics::f1_score(&y, &labels, class).map_err(Error::msg);
-            if job.case == Case::Digits {
+            if job.case != Case::Logistic {
                 scores.push((
                     "Macro F1",
                     true,
-                    (0..10).map(f1).sum::<Result<f64>>()? / 10.,
+                    classes.clone().map(f1).sum::<Result<f64>>()? / classes.len() as f64,
                 ));
             } else {
                 scores.push(("F1", true, f1(1)?));
@@ -167,24 +174,39 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     Ok(metrics)
 }
 
-pub fn compare(job: &Job, rust: &[f64], python: &[f64]) -> Result<(Vec<Score>, Comparison)> {
-    let (_, truth) = job.split(false)?;
-    let a = score(job, &truth, rust)?;
-    let b = score(job, &truth, python)?;
+pub fn compare(
+    job: &Job,
+    prepared: Option<&crate::real::Prepared>,
+    rust: &[f64],
+    python: &[f64],
+) -> Result<(Vec<Score>, Comparison)> {
+    let generated;
+    let (truth, dummy) = if let Some(data) = prepared {
+        (&data.truth, Some(score(job, &data.truth, &data.dummy)?))
+    } else {
+        generated = job.split(false)?.1;
+        (&generated, None)
+    };
+    let a = score(job, truth, rust)?;
+    let b = score(job, truth, python)?;
     let scores = a
         .into_iter()
         .zip(b)
-        .map(|((name, higher_is_better, rust), (_, _, python))| Score {
-            name,
-            higher_is_better,
-            rust,
-            python,
-        })
+        .enumerate()
+        .map(
+            |(i, ((name, higher_is_better, rust), (_, _, python)))| Score {
+                name,
+                higher_is_better,
+                rust,
+                python,
+                dummy: dummy.as_ref().map(|values| values[i].2),
+            },
+        )
         .collect();
     let diff = rust.iter().zip(python).map(|(a, b)| (a - b).abs());
     let (name, value) = match job.case {
         Case::Kmeans => ("Partition ARI", partition(rust, python).0),
-        Case::Digits => (
+        Case::Digits | Case::Covertype => (
             "Label agreement",
             diff.filter(|&v| v == 0.).count() as f64 / job.test as f64,
         ),

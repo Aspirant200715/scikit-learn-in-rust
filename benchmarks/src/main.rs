@@ -1,7 +1,7 @@
 //! Benchmark coordinator. Always launch a new worker for each (experiment, engine).
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, ValueEnum};
-use sklearn_bench::{Case, ENVIRONMENT, Job, Worker, digits_path, interpreter, packages};
+use sklearn_bench::{Case, ENVIRONMENT, Job, Request, Worker, digits_path, interpreter, packages};
 use std::{
     env, io,
     num::NonZeroUsize,
@@ -12,13 +12,14 @@ use std::{
 mod cache;
 mod native;
 mod quality;
+mod real;
 mod report;
 
 #[derive(Parser)]
 #[command(
     name = "cargo xtask benchmark",
     override_usage = "cargo xtask benchmark <all|CASE> [OPTIONS]",
-    about = "Compare release Rust and Python scikit-learn. Use 'all' for every experiment."
+    about = "Compare Rust and scikit-learn. 'all' runs the seven default cases; public datasets require an explicit name and a verified cache."
 )]
 struct Args {
     #[arg(value_enum)]
@@ -31,9 +32,12 @@ struct Args {
     threads: NonZeroUsize,
     #[arg(long, default_value_t = 42)]
     seed: u32,
-    /// Cap synthetic splits at 2,048 training rows and 256 test rows.
+    /// Cap synthetic splits at 2,048/256. Use 1,000 training rows for Covertype.
     #[arg(long)]
     quick: bool,
+    /// Use 1,000–464,809 Covertype training rows, keeping the full test split.
+    #[arg(long, conflicts_with_all=["quick", "publish"])]
+    train_rows: Option<NonZeroUsize>,
     /// Write the HTML, Markdown, CSV and JSON reports here.
     #[arg(long, value_name = "DIR")]
     output: Option<PathBuf>,
@@ -101,7 +105,8 @@ fn prepare(needs_digits: bool) -> Result<PathBuf> {
     Ok(env::current_exe()?.with_file_name(format!("sklearn-reference{}", env::consts::EXE_SUFFIX)))
 }
 
-fn worker(job: &Job, reference: Option<&Path>) -> Result<Worker> {
+fn worker(request: &Request, reference: Option<&Path>) -> Result<Worker> {
+    let job = &request.job;
     let mut command = if let Some(path) = reference {
         let mut cmd = Command::new(path);
         cmd.env("PYTHONPATH", packages().canonicalize()?)
@@ -140,7 +145,7 @@ fn worker(job: &Job, reference: Option<&Path>) -> Result<Worker> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;
-    serde_json::to_writer(child.stdin.take().unwrap(), job)?;
+    serde_json::to_writer(child.stdin.take().unwrap(), request)?;
     let out = child.wait_with_output()?;
     ensure!(
         out.status.success(),
@@ -161,6 +166,20 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let args = Args::parse();
+    ensure!(
+        args.train_rows.is_none() || args.case == Some(Case::Covertype),
+        "--train-rows requires the covertype case"
+    );
+    if let Some(rows) = args.train_rows {
+        let max = Case::Covertype.spec().3;
+        ensure!(
+            (1000..=max).contains(&rows.get()),
+            "expected 1000..={max} training rows"
+        );
+    }
+    if let Some(dataset) = args.case.and_then(real::source) {
+        dataset.verify()?;
+    }
     let label = args
         .case
         .map(|c| c.to_possible_value().unwrap().get_name().to_string())
@@ -173,15 +192,24 @@ fn main() -> Result<()> {
     let mut results = Vec::new();
     let mut versions = None;
     for &case in Case::value_variants() {
-        if args.case.is_some_and(|selected| selected != case) {
+        if args
+            .case
+            .map_or_else(|| real::source(case).is_some(), |selected| selected != case)
+        {
             continue;
         }
         let (name, model, _, mut train, mut test, features) = case.spec();
-        if args.quick && case != Case::Digits {
+        if case == Case::Covertype {
+            train = if args.quick {
+                1000
+            } else {
+                args.train_rows.map_or(train, NonZeroUsize::get)
+            };
+        } else if args.quick && case != Case::Digits {
             train = train.min(2048);
             test = test.min(256);
         }
-        let job = Job {
+        let mut job = Job {
             case,
             train,
             test,
@@ -190,15 +218,29 @@ fn main() -> Result<()> {
             threads: args.threads.get(),
             repeats: args.repeats.get(),
         };
-        eprintln!("{name} · {model} · {train} train / {test} test × {features}");
-        let (rust, python) = if results.len().is_multiple_of(2) {
-            (worker(&job, None)?, worker(&job, Some(&reference))?)
-        } else {
-            let python = worker(&job, Some(&reference))?;
-            (worker(&job, None)?, python)
+        let prepared = real::prepare(&mut job)?;
+        eprintln!(
+            "{name} · {model} · {train} train / {test} test × {}",
+            job.features
+        );
+        let request = Request {
+            job,
+            prepared: prepared.as_ref().map(|p| p.dir.path().to_owned()),
         };
+        let (rust, python) = if results.len().is_multiple_of(2) {
+            (worker(&request, None)?, worker(&request, Some(&reference))?)
+        } else {
+            let python = worker(&request, Some(&reference))?;
+            (worker(&request, None)?, python)
+        };
+        let job = request.job;
         versions = python.versions.clone();
-        let (scores, comparison) = quality::compare(&job, &rust.predictions, &python.predictions)?;
+        let (scores, comparison) = quality::compare(
+            &job,
+            prepared.as_ref(),
+            &rust.predictions,
+            &python.predictions,
+        )?;
         results.push(report::Experiment::new(
             job, rust, python, scores, comparison,
         ));

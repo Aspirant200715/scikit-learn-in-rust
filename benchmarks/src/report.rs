@@ -30,6 +30,8 @@ pub struct Experiment {
     name: &'static str,
     model: &'static str,
     parameters: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dataset: Option<&'static crate::cache::Dataset>,
     rust: Measurements,
     python: Measurements,
     fit_ratio: f64,
@@ -52,6 +54,7 @@ impl Experiment {
             inference: w.inference,
         };
         Self {
+            dataset: crate::real::source(job.case),
             job,
             name,
             model,
@@ -109,19 +112,26 @@ fn markdown(report: &Report) -> Result<String> {
             e.comparison.value
         )?;
     }
-    md.push_str(
-        "\n## Held-out quality\n\n| Model | Metric | Rust | Python |\n|---|---|---:|---:|\n",
-    );
+    let baseline = report.experiments.iter().any(|e| e.dataset.is_some());
+    md.push_str("\n## Held-out quality\n\n");
+    if baseline {
+        md.push_str(
+            "| Model | Metric | Rust | Python | Train-only dummy |\n|---|---|---:|---:|---:|\n",
+        );
+    } else {
+        md.push_str("| Model | Metric | Rust | Python |\n|---|---|---:|---:|\n");
+    }
     for e in &report.experiments {
         for s in &e.scores {
             writeln!(
                 md,
-                "| {} | {} {} | {:.6} | {:.6} |",
+                "| {} | {} {} | {:.6} | {:.6} |{}",
                 e.model,
                 s.name.replace('|', "\\|"),
                 if s.higher_is_better { "↑" } else { "↓" },
                 s.rust,
-                s.python
+                s.python,
+                s.dummy.map(|v| format!(" {v:.6} |")).unwrap_or_default()
             )?;
         }
     }
@@ -163,7 +173,18 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
         .flat_map(|e| e.scores.iter().map(|s| s.name))
         .collect();
     header.extend(&metrics);
-    out.write_record(header)?;
+    let dummy: std::collections::BTreeSet<_> = report
+        .experiments
+        .iter()
+        .flat_map(|e| &e.scores)
+        .filter_map(|s| s.dummy.map(|_| s.name))
+        .collect();
+    out.write_record(
+        header
+            .into_iter()
+            .map(String::from)
+            .chain(dummy.iter().map(|name| format!("Dummy {name}"))),
+    )?;
     for e in &report.experiments {
         let j = &e.job;
         for (engine, m) in [("Rust", &e.rust), ("Python", &e.python)] {
@@ -202,6 +223,16 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
                 row.push(
                     score
                         .map(|s| if engine == "Rust" { s.rust } else { s.python })
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                );
+            }
+            for metric in &dummy {
+                row.push(
+                    e.scores
+                        .iter()
+                        .find(|s| s.name == *metric)
+                        .and_then(|s| s.dummy)
                         .map(|v| v.to_string())
                         .unwrap_or_default(),
                 );

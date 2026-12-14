@@ -132,7 +132,7 @@
       </table>
       <h3>Held-out quality</h3>
       <table aria-label="Test metrics by engine">
-        <thead><tr><th>Better ↑ / ↓</th><th>Rust</th><th>Python</th></tr></thead>
+        <thead><tr><th>Better ↑ / ↓</th><th>Rust</th><th>Python</th><th id="dummy" hidden>Dummy</th></tr></thead>
         <tbody id="quality"></tbody>
       </table>
       <div id="agreement"></div>
@@ -152,7 +152,7 @@
       <p id="system"></p>
       <p>Each pair runs in separate processes on one machine. Rust calls the native crate; the reference calls Python scikit-learn in embedded CPython. Time covers the estimator API, including its output allocation. Import, input preparation and quality scoring are outside the clock.</p>
       <p>RAM is sampled resident process memory, including libraries, inputs and the allocator. The extra amount is peak minus the starting value for that phase. The first call is profiled at its boundaries and roughly every 0.5 ms, so short peaks can be missed. Timed trials run without sampling.</p>
-      <p>Digits are from UCI. Other workloads are synthetic. Independent forest draws and tied neighbors may produce different predictions. Each row describes one workload; combining unrelated scores into one ranking would hide these trade-offs.</p>
+      <p id="provenance">The default suite uses UCI digits and six synthetic workloads. Independent forest draws and tied neighbors may produce different predictions. Each row describes one workload; combining unrelated scores into one ranking would hide these trade-offs.</p>
       <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md">Datasets, scoring and reproduction ↗</a>
     </details>
   </footer>
@@ -182,6 +182,7 @@ function row(table,label,a,b) {
   add(tr,"th",label).scope="row";
   add(tr,"td",a);
   add(tr,"td",b);
+  return tr;
 }
 function display(report) {
   const cases=report.experiments, first=cases[0];
@@ -189,8 +190,9 @@ function display(report) {
   const date=new Date(report.unix_seconds*1000).toISOString().slice(0,10);
   el("run").textContent=`${date} · ${first.threads} thread${first.threads===1?"":"s"} per engine · median of ${first.repeats} · seed ${first.seed}${report.quick?" · quick run":""}`;
   el("system").textContent=`${report.system} · ${report.reference}`;
+  if (first.dataset) el("provenance").textContent=`${first.dataset.source} · UCI, CC BY 4.0. Dummy predictions use only training labels. See the raw trials for file hashes.`;
   el("command").textContent=`cargo xtask benchmark ${cases.length===1?first.case:"all"}`+
-    (report.quick?" --quick":"")+(first.threads===1?"":` --threads ${first.threads}`)+
+    (report.quick?" --quick":first.case==="covertype"?` --train-rows ${first.train}`:"")+(first.threads===1?"":` --threads ${first.threads}`)+
     (first.seed===42?"":` --seed ${first.seed}`)+(first.repeats===7?"":` --repeats ${first.repeats}`);
   cases.forEach(c=>select.add(new Option(c.name,c.case)));
   if(cases.some(c=>c.case===location.hash.slice(1))) select.value=location.hash.slice(1);
@@ -220,8 +222,11 @@ function display(report) {
       row(el("ranges"),label,range(a),range(b));
     }
     el("quality").replaceChildren();
-    for(const s of c.scores)
-      row(el("quality"),`${s.name} ${s.higher_is_better?"↑":"↓"}`,s.rust.toFixed(5),s.python.toFixed(5));
+    el("dummy").hidden=!c.dataset;
+    for(const s of c.scores) {
+      const tr=row(el("quality"),`${s.name} ${s.higher_is_better?"↑":"↓"}`,s.rust.toFixed(5),s.python.toFixed(5));
+      if (s.dummy!=null) add(tr,"td",s.dummy.toFixed(5));
+    }
     el("agreement").textContent=c.comparison.name+": "+Number(c.comparison.value.toPrecision(5));
   }
   function render() {

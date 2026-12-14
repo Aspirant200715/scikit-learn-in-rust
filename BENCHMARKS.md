@@ -58,6 +58,33 @@ and CI do not download these datasets. Data files stay outside Git.
 Learning Repository (1998), is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 The compressed file uses the same SHA-256 pin as scikit-learn's `fetch_covtype`.
 
+#### Covertype: how much does a larger training set help?
+
+```sh
+cargo xtask benchmark covertype --quick --repeats 3 --output target/benchmarks/cover-1k
+cargo xtask benchmark covertype --train-rows 100000 --repeats 3 --output target/benchmarks/cover-100k
+cargo xtask benchmark covertype --repeats 3 --output target/benchmarks/cover-full
+cargo xtask benchmark covertype --threads 4 --repeats 3 --output target/benchmarks/cover-parallel
+```
+
+One seeded permutation assigns each record a rank. Ranks below 464,809
+form the training pool. Choose a prefix (`--quick` means 1,000 rows) and
+always test on the last 116,203 ranks. The ten quantitative columns use
+training means and scales; 44 wilderness and soil indicators remain binary.
+Both engines see the same ordered rows for one epoch of averaged one-vs-rest
+logistic SGD. The dummy always predicts the most frequent **training** class.
+[Lean checks why this minimizes training mistakes](proofs/Baselines.lean).
+Compare accuracy to balanced accuracy and macro F1 over all seven classes:
+common cover types can mask poor rare-class recall. Nearby sites can appear
+in both splits, so this measures random holdout performance, not transfer
+to a new geographic region.
+
+The Rust coordinator verifies, parses and preprocesses the data once. It
+stages temporary native-endian arrays under `target/` (about 243 MiB for
+full Covertype) and keeps test labels outside both workers. The clocks and
+worker RSS exclude preparation. The comparison tests the estimators on
+identical inputs; it does not independently validate the preprocessing.
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.
