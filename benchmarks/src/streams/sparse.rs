@@ -57,12 +57,12 @@ fn fingerprint(model: &SgdRegressorFit) -> Result<String> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn states(blocks: &[Block]) -> Result<(SgdRegressorFit, SgdRegressorFit)> {
+fn states(warmup: &Block, blocks: &[Block]) -> Result<(SgdRegressorFit, SgdRegressorFit)> {
     let initial = regressor(RATE)
-        .partial_fit(&blocks[0].0, &blocks[0].1, None)
+        .partial_fit(&warmup.0, &warmup.1, None)
         .map_err(Error::msg)?;
     let mut expected = initial.clone();
-    for (x, y) in &blocks[1..] {
+    for (x, y) in blocks {
         expected.partial_fit(x, y, None).map_err(Error::msg)?;
     }
     Ok((initial, expected))
@@ -71,7 +71,7 @@ fn states(blocks: &[Block]) -> Result<(SgdRegressorFit, SgdRegressorFit)> {
 fn measure(width: usize) -> Result<Case> {
     let single = events(width, 1)?;
     let batch = events(width, BATCH)?;
-    let (initial, expected) = states(&batch)?;
+    let (initial, expected) = states(&batch[0], &batch[1..])?;
     let state_sha256 = fingerprint(&expected)?;
     let time = |blocks: &[Block]| -> Result<Trial> {
         let mut model = initial.clone();
@@ -177,13 +177,39 @@ fn load(file: &Path) -> Result<Study> {
                 );
             }
         }
-        let (_, model) = states(&events(c.width, BATCH)?)?;
+        let batch = events(c.width, BATCH)?;
+        let (_, model) = states(&batch[0], &batch[1..])?;
         ensure!(
             fingerprint(&model)? == c.state_sha256,
             "different sparse coefficients or clock"
         );
     }
     Ok(study)
+}
+
+pub(super) fn archive(root: &Path) -> Result<()> {
+    let first = load(&root.join("sparse-before.json"))?;
+    // The reader checks the batched state. Replay the immediate path once
+    // per width as well, without measuring anything.
+    for case in &first.cases {
+        let batch = events(case.width, BATCH)?;
+        let (_, model) = states(&batch[0], &events(case.width, 1)?[BATCH..])?;
+        ensure!(
+            fingerprint(&model)? == case.state_sha256,
+            "different state on sparse singletons at width {}",
+            case.width
+        );
+    }
+    let mut last = first.start_ms;
+    for name in ["after", "repeat-after", "repeat-before"] {
+        let study = load(&root.join(format!("sparse-{name}.json")))?;
+        ensure!(
+            study.system == first.system && study.start_ms > last,
+            "different sparse environment or wrong recording order"
+        );
+        last = study.start_ms;
+    }
+    Ok(())
 }
 
 pub(super) fn run(
@@ -222,6 +248,24 @@ pub(super) fn run(
     }
     if let Some(path) = output {
         write_new(path, &study)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_packings_preserve_each_labeled_event() -> Result<()> {
+    for width in WIDTHS {
+        let rows = events(width, 1)?;
+        let mut singles = rows.iter();
+        for (block, labels) in events(width, BATCH)? {
+            for (i, &label) in labels.iter().enumerate() {
+                let (row, target) = singles.next().unwrap();
+                assert_eq!(label, target[0]);
+                assert_eq!(row.nnz(), STORED);
+                assert!(row.row(0).eq(block.row(i)));
+            }
+        }
+        assert!(singles.next().is_none());
     }
     Ok(())
 }

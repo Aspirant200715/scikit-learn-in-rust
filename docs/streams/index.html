@@ -296,6 +296,13 @@ cargo xtask streams pairs docs/streams/paired.json</code></pre>
         <p>Median paired prediction p99 did not change. Some calls even measured zero nanoseconds: the clock didn’t tick between reads. Throughput over thousands of calls exposed a difference that one timer reading could miss. Both long runs predate this edit.</p>
         <pre><code>cargo xtask streams pairs docs/streams/scalar-paired.json</code></pre>
       </details>
+      <details>
+        <summary>What if an event has 65,536 possible features but uses only 16?</summary>
+        <p>Imagine an event that activates a few categories out of thousands. A sparse row stores just the active columns and their values. The original solver still copied and scanned every coefficient for every label.</p>
+        <p>With unpenalized squared loss, a constant step and no averaging, only the stored columns need to change. The solver can check those changes before applying them. On this machine the median active time per event at 65,536 columns fell from 54,552.0 to 57.7 ns across 2,048 updates per trial. At 64 columns it fell from 140.5 to 46.0 ns.</p>
+        <p>Both versions ended with identical coefficients and intercepts. Waiting for batches of 64 also reduced the original cost per event, but the next forecast might then miss an update. These timings exclude the wait for labels. <a href="sparse-before.json">Original trials</a> · <a href="sparse-after.json">Optimized trials</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/fixtures/README.md#third-iteration-update-only-the-stored-entries">Reverse-order repeat and limits ↗</a></p>
+        <pre><code>cargo xtask streams sparse</code></pre>
+      </details>
       <p>From a checkout, verify the saved experiment, replay every issued prediction or run the seeded reversal. These commands use no live feeds.</p>
       <pre><code>cargo xtask streams verify
 cargo xtask streams replay docs/streams/capture

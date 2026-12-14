@@ -179,6 +179,46 @@ label per second, the first label in a block waits 63 seconds for the
 last. Predictions made during that wait can differ even when the states
 agree after the block. These timings measure active work only.
 
+### Third iteration: update only the stored entries
+
+For fitted `SGDRegressor` models, compare [the baseline](https://github.com/dmoliveira/scikit-learn-in-rust/commit/363b956)
+with [the sparse step](https://github.com/dmoliveira/scikit-learn-in-rust/commit/918db20).
+Run the same `cargo xtask streams sparse` command at both revisions. The
+first comparison ran old then new; the repeat ran new then old. Each file
+contains its own eight single/batch pairs. The speedups below compare
+**separate processes** using the ratio of median time per row, old/new.
+
+```sh
+cargo xtask streams sparse --read docs/streams/sparse-after.json --compare docs/streams/sparse-before.json
+cargo xtask streams sparse --read docs/streams/sparse-repeat-after.json --compare docs/streams/sparse-repeat-before.json
+```
+
+| Columns | New single ns/row | New batch ns/row | New single / batch p99 ns | Single speedup, first / repeat | Batch speedup, first / repeat |
+|---:|---:|---:|---:|---:|---:|
+| 64 | 46.0 | 51.0 | 42 / 3,396 | 3.05× / 4.32× | 1.06× / 1.54× |
+| 4,096 | 46.3 | 99.9 | 42 / 6,542 | 70.48× / 69.14× | 1.02× / 1.09× |
+| 65,536 | 57.7 | 881.2 | 42 / 67,479 | 944.96× / 905.47× | 1.02× / 1.01× |
+
+[First candidate](../../docs/streams/sparse-after.json) ·
+[Repeat candidate](../../docs/streams/sparse-repeat-after.json) ·
+[Repeat baseline](../../docs/streams/sparse-repeat-before.json).
+The active update loop now favors single events at all three widths.
+The wide batch p99 rose from 66,458 to 67,479 ns in the first comparison
+and fell from 71,334 to 62,708 ns on repeat. The batch algorithm itself
+did not change. Very short calls approach the clock's resolution. Compare
+total time over many updates rather than extrapolating from a 42 ns timer
+reading. The large ratios apply only to this sparse update workload.
+
+Why does it work? With no penalty or averaging, an absent coordinate adds
+zero to the prediction and gets a zero update. CSR columns are unique.
+The solver can compute the step, check every proposed change, then commit
+only the stored coordinates. A conservative coefficient bound protects
+the norm overflow check. The first eligible event after a general solver
+call checks that bound across the model. Subsequent updates cost work
+proportional to the stored entries. Model storage still scales with width.
+The fast path requires one unweighted CSR row, squared loss and a constant
+rate. Other configurations and extreme values use the general solver.
+
 ### What each trial measures in `streams bench`
 
 - **Sensor loop:** read and check the log once, then measure whole passes

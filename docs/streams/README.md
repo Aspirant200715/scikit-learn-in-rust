@@ -17,13 +17,15 @@ cargo xtask streams bench --output target/before.json
 cargo xtask streams bench --compare target/before.json --eta 0.1
 cargo xtask streams compare docs/streams/before.json docs/streams/after.json --require-equivalent
 cargo xtask streams pairs docs/streams/paired.json
+cargo xtask streams sparse
 cargo xtask streams holdout
 cargo xtask streams traffic
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`
-reads saved trials. See [the two measured optimizations](../../benchmarks/fixtures/README.md)
-for the tradeoff between throughput and tail latency. Use `--capture docs/streams/capture`
+reads saved trials. `sparse` compares immediate and batched updates with
+16 stored entries in up to 65,536 columns. See [the measured optimizations](../../benchmarks/fixtures/README.md)
+for the tradeoff between throughput and tail latency. Use `bench --capture docs/streams/capture`
 to benchmark this entire overnight recording instead. The development
 sample is a prefix of the recording, not a separate test set.
 
@@ -120,7 +122,9 @@ predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [drift windows](drift.json) and
 [repeated draws](drift-seeds.json) to the saved results (absolute tolerance
 `1e-9` for model outputs). It also reproduces the development scores and
-checks the standalone, paired and control trials for both optimizations.
+checks the standalone, paired and control trials for both dense optimizations.
+It checks all four sparse recordings against the final model fingerprints
+and replays single events to confirm the same final states.
 Counts and integral clocks must match exactly.
 `replay` prints the summary. Add `--timeline target/targets.json` to export
 the scored rows separately. Replaying the log **preserves** the original
@@ -160,7 +164,9 @@ checks that discarding timestamps older than 390 seconds preserves every
 later candidate in order. `scheduled_accounting` partitions
 offered rows into on-time, late and dropped. `load_window_folding` shows
 that passing state from window to window gives the same final state as
-processing all completed rows in order. These are mathematical identities.
+processing all completed rows in order. `sparse_untouched` shows that an
+unpenalized step on stored entries leaves absent coordinates unchanged.
+These are mathematical identities.
 The Rust tests exercise the implementation and clock ordering.
 
 ## What counts as a forecast?

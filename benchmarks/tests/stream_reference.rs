@@ -84,6 +84,13 @@ fn close(a: f64, b: f64) {
 
 #[test]
 #[ignore = "requires the pinned scikit-learn environment"]
+fn sparse_updates_at_every_batch_boundary() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(sparse::check)
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn environment"]
 fn online_and_frozen_forecasts_through_drift() -> PyResult<()> {
     Python::initialize();
     Python::attach(|py| {

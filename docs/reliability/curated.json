@@ -739,6 +739,7 @@
       "tests": [
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/stream_reference.rs",
+        "benchmarks/tests/stream_reference/sparse.rs",
         "tests/stochastic.rs"
       ],
       "theorems": [
@@ -796,6 +797,11 @@
           "name": "load_window_folding",
           "path": "proofs/Streaming.lean",
           "scope": "Passing state between ordered windows yields the same final state as processing the rows uninterrupted."
+        },
+        {
+          "name": "sparse_untouched",
+          "path": "proofs/Streaming.lean",
+          "scope": "A step applied only at stored columns of a sparse row leaves all other coordinates unchanged."
         }
       ]
     },
