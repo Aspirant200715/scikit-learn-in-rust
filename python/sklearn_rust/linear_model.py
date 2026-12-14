@@ -4,7 +4,7 @@ import warnings
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _features, _integer, _Regressor, _seed
+from ._base import _array, _Classifier, _Estimator, _features, _integer, _parallel_limit, _Regressor, _seed
 from ._stochastic import Perceptron, SGDClassifier, SGDOneClassSVM, SGDRegressor
 
 
@@ -491,8 +491,7 @@ class ElasticNetCV(_Coordinate):
     def fit(self, X, y, sample_weight=None):
         x, y, w = self._inputs(X, y, sample_weight)
         cv = 5 if self.cv is None else _integer(self.cv, "cv", 2)
-        parallel = 2 if self.n_jobs is None else (
-            cv if self.n_jobs == -1 else _integer(self.n_jobs, "n_jobs", 1))
+        parallel = _parallel_limit(self.n_jobs, cv)
         settings = (cv, parallel, self.fit_intercept, _integer(self.max_iter, "max_iter", 1),
                     self.tol, self.positive)
         ratios = np.atleast_1d(_array(self.l1_ratio))
@@ -793,22 +792,33 @@ class LogisticRegression(_Classifier, _Estimator):
 
 
 class LogisticRegressionCV(LogisticRegression):
-    """Warm-started stratified paths, using accuracy or negative log loss."""
+    """Warm-started stratified paths, using accuracy or negative log loss.
+
+    n_jobs limits simultaneous fold workspaces independently of Rayon:
+    None keeps the existing limit of two, -1 permits all folds, and positive
+    integers set a limit. parallel_folds is retained as an explicit override;
+    specifying it together with a non-None n_jobs raises ValueError.
+    """
     _params = ("alphas", "l1_ratios", "fit_intercept", "cv", "scoring", "max_iter",
-               "tol", "class_weight", "refit", "store_paths", "parallel_folds")
+               "tol", "class_weight", "refit", "store_paths", "parallel_folds", "n_jobs")
 
     def __init__(self, *, alphas=10, l1_ratios=(0.,), fit_intercept=True, cv=None,
                  scoring=None, max_iter=100, tol=1e-4, class_weight=None, refit=True,
-                 store_paths=True, parallel_folds=2):
+                 store_paths=True, parallel_folds=None, n_jobs=None):
         self.alphas, self.l1_ratios, self.cv = alphas, l1_ratios, cv
         self.fit_intercept, self.scoring, self.refit = fit_intercept, scoring, refit
         self.max_iter, self.tol, self.class_weight = max_iter, tol, class_weight
         self.store_paths, self.parallel_folds = store_paths, parallel_folds
+        self.n_jobs = n_jobs
 
     def fit(self, X, y, sample_weight=None):
         if self.scoring not in (None, "accuracy", "neg_log_loss"):
             raise ValueError("Expected 'accuracy' or 'neg_log_loss'")
         cv = 5 if self.cv is None else _integer(self.cv, "cv", 2)
+        if self.parallel_folds is not None and self.n_jobs is not None:
+            raise ValueError("Specify only one of n_jobs and parallel_folds")
+        parallel = (_parallel_limit(self.n_jobs, cv) if self.parallel_folds is None
+                    else _integer(self.parallel_folds, "parallel_folds", 1))
         if isinstance(self.alphas, (int, np.integer)):
             alphas = _array(_native.Logit.grid(_integer(self.alphas, "alphas", 1)))
         else:
@@ -821,7 +831,7 @@ class LogisticRegressionCV(LogisticRegression):
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
         grid = (alphas.tolist(), ratios.tolist(), cv, self.scoring == "neg_log_loss", self.refit)
         solver = (self.fit_intercept, self.class_weight == "balanced", _integer(self.max_iter, "max_iter", 1),
-                  self.tol, self.store_paths, _integer(self.parallel_folds, "parallel_folds", 1))
+                  self.tol, self.store_paths, parallel)
         model, alpha, ratio, scores, steps, paths, converged = _native.Logit.select(x, codes, grid, solver, weights)
         if not converged:
             warnings.warn("L-BFGS stopped before all logistic fits converged", RuntimeWarning, stacklevel=2)

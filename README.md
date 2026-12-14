@@ -264,6 +264,13 @@ to bound simultaneous optimizers, and `store_paths` to retain every
 coefficient. `refit: false` averages the individual fold winners.
 [Independent fold fits and optimality checks →](tests/logistic_cv.rs)
 
+In Python, `LogisticRegressionCV` and the coordinate CV estimators accept
+`n_jobs` to bound simultaneous fold workspaces independently of the Rayon
+thread pool: `None` keeps the default of two, `-1` permits all folds, and
+positive integers set an explicit limit. Other negative values are unsupported.
+`LogisticRegressionCV(parallel_folds=...)` remains supported; pass only one
+of `n_jobs` and `parallel_folds`. Rust CV estimators use `parallel_folds`.
+
 `SGDRegressor`, `SGDClassifier` and `SGDOneClassSVM` learn one row at a
 time. Call `partial_fit` on the configuration to start, then on the fitted
 model for later batches. For classification, declare every possible class
