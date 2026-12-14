@@ -69,9 +69,9 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     let metrics = match job.case {
         Case::Poker => anyhow::bail!("Poker Hand requires batched scoring"),
         Case::Rcv1 => anyhow::bail!("RCV1 requires multilabel scoring"),
-        Case::Ridge | Case::Forest | Case::Bike | Case::Year => {
+        Case::Ridge | Case::Forest | Case::Bike | Case::Year | Case::Taxi | Case::TaxiFeb => {
             let p = Vector::from_vec(pred.to_vec());
-            vec![
+            let mut scores = vec![
                 (
                     "RMSE",
                     false,
@@ -87,7 +87,19 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
                     true,
                     metrics::r2_score(truth, &p).map_err(Error::msg)?,
                 ),
-            ]
+            ];
+            if job.case.taxi() {
+                // Nearest-rank quantile: at least 95% of errors are ≤ this value.
+                let mut errors: Vec<_> = truth
+                    .iter()
+                    .zip(pred)
+                    .map(|(&a, b)| (a - b).abs())
+                    .collect();
+                let index = errors.len() - errors.len() / 20 - 1;
+                let (_, p95, _) = errors.select_nth_unstable_by(index, f64::total_cmp);
+                scores.push(("P95 absolute error", false, *p95));
+            }
+            scores
         }
         Case::Digits
         | Case::Mnist
@@ -296,6 +308,30 @@ pub fn compare(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn taxi_tail_uses_the_smallest_rank_covering_95_percent() -> Result<()> {
+        for (n, expected) in [(2, 2.), (19, 19.), (20, 19.), (21, 20.)] {
+            let job = Job {
+                case: Case::Taxi,
+                train: 10,
+                test: n,
+                features: 13,
+                seed: 42,
+                threads: 1,
+                repeats: 1,
+                average: None,
+                batch_rows: Some(8192),
+            };
+            let truth = Vector::from_iter((1..=n).rev().map(|i| i as f64));
+            let scores = score(&job, &truth, &vec![0.; n])?;
+            assert_eq!(
+                scores.last(),
+                Some(&("P95 absolute error", false, expected))
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn agreement_is_independent_of_cluster_names_but_detects_mixed_groups() {
         let a = [0., 0., 1., 1.];

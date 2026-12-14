@@ -33,6 +33,29 @@ impl Measurements {
 }
 
 #[derive(Serialize)]
+pub struct Preparation {
+    prepare_ms: f64,
+    prepare_peak_mib: f64,
+    prepare_extra_mib: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rejected: Option<[usize; 2]>,
+}
+
+impl Preparation {
+    pub fn new(job: &Job, elapsed: std::time::Duration, baseline: usize, peak: usize) -> Self {
+        Self {
+            prepare_ms: elapsed.as_secs_f64() * 1e3,
+            prepare_peak_mib: peak as f64 / 1048576.,
+            prepare_extra_mib: (peak - baseline) as f64 / 1048576.,
+            rejected: job.case.taxi().then(|| {
+                let (_, _, _, train, test, _) = job.case.spec();
+                [train - job.train, test - job.test]
+            }),
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub struct Experiment {
     #[serde(flatten)]
     job: Job,
@@ -41,8 +64,8 @@ pub struct Experiment {
     parameters: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     dataset: Option<&'static crate::cache::Dataset>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    prepare_ms: Option<f64>,
+    #[serde(flatten)]
+    preparation: Option<Preparation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     train_prefix: Option<usize>,
     rust: Measurements,
@@ -60,7 +83,7 @@ impl Experiment {
         python: Worker,
         scores: Vec<Score>,
         comparison: Comparison,
-        prepare_ms: Option<f64>,
+        preparation: Option<Preparation>,
     ) -> Self {
         let (name, model, parameters, ..) = job.case.spec();
         let parameters = match job.batch_rows {
@@ -80,7 +103,7 @@ impl Experiment {
         Self {
             dataset: crate::real::source(job.case),
             train_prefix: (job.case.prefix() && job.train < job.case.spec().3).then_some(job.train),
-            prepare_ms,
+            preparation,
             job,
             name,
             model,
@@ -108,12 +131,15 @@ fn markdown(report: &Report) -> Result<String> {
     );
     md.push_str("Times are milliseconds per full pass. RAM is sampled peak process RSS in MiB, including the runtime and inputs. Each phase has a separate baseline. Ratios are Python time / Rust time; above 1 favors Rust.\n\n");
     for e in &report.experiments {
-        if let Some(ms) = e.prepare_ms {
+        if let Some(p) = &e.preparation {
             writeln!(
                 md,
-                "{} · shared input preparation: {ms:.1} ms (outside estimator times).\n",
-                e.name
+                "{} · shared input preparation: {:.1} ms (outside estimator times), {:.2} MiB peak / {:.2} MiB extra RSS.\n",
+                e.name, p.prepare_ms, p.prepare_peak_mib, p.prepare_extra_mib
             )?;
+            if let Some([train, test]) = p.rejected {
+                writeln!(md, "Rejected rows: {train} training / {test} test.\n")?;
+            }
         }
     }
     md.push_str("| Experiment | Train / test × features | Engine | Fit ms | Test ms | Fit RAM | Test RAM | Test rows/s |\n|---|---|---|---:|---:|---:|---:|---:|\n");
@@ -234,9 +260,13 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
         .flat_map(|e| e.scores.iter().map(|s| s.name))
         .collect();
     header.extend(&metrics);
-    let prepared = report.experiments.iter().any(|e| e.prepare_ms.is_some());
+    let prepared = report.experiments.iter().any(|e| e.preparation.is_some());
     if prepared {
-        header.push("shared_prepare_ms");
+        header.extend(["shared_prepare_ms", "prepare_peak_mib", "prepare_extra_mib"]);
+    }
+    let filtered = report.experiments.iter().any(|e| e.job.case.taxi());
+    if filtered {
+        header.extend(["rejected_train", "rejected_test"]);
     }
     let batched = report
         .experiments
@@ -316,12 +346,24 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
                 );
             }
             if prepared {
-                row.push(e.prepare_ms.map(|ms| ms.to_string()).unwrap_or_default());
+                if let Some(p) = &e.preparation {
+                    row.extend(
+                        [p.prepare_ms, p.prepare_peak_mib, p.prepare_extra_mib]
+                            .map(|n| n.to_string()),
+                    );
+                } else {
+                    row.resize(row.len() + 3, String::new());
+                }
+            }
+            if filtered {
+                if let Some(counts) = e.preparation.as_ref().and_then(|p| p.rejected) {
+                    row.extend(counts.map(|n| n.to_string()));
+                } else {
+                    row.resize(row.len() + 2, String::new());
+                }
             }
             if batched {
-                let rows = j
-                    .batch_rows
-                    .filter(|_| j.case != sklearn_bench::Case::Year || engine == "Rust");
+                let rows = j.batch_rows.filter(|_| j.case.online() || engine == "Rust");
                 row.push(rows.map(|n| n.to_string()).unwrap_or_default());
             }
             if online {

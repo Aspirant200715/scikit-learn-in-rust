@@ -20,6 +20,7 @@ csv = "1.4"
 flate2 = "1"
 memory-stats = { version = "1.2", features = ["always_use_statm"] }
 numpy = { version = "0.28", optional = true }
+parquet = { version = "60.2", default-features = false, features = ["zstd"] }
 pyo3 = { version = "0.28", optional = true }
 rand = "0.9"
 serde = { version = "1", features = ["derive"] }

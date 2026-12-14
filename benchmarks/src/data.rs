@@ -28,6 +28,8 @@ pub enum Case {
     MnistKnn,
     FashionMnistKnn,
     Rcv1,
+    Taxi,
+    TaxiFeb,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -77,6 +79,10 @@ impl Request {
 }
 
 impl Case {
+    pub fn taxi(self) -> bool {
+        matches!(self, Self::Taxi | Self::TaxiFeb)
+    }
+
     pub fn images(self) -> bool {
         matches!(
             self,
@@ -244,6 +250,23 @@ impl Case {
                 23_149,
                 781_265,
                 47_236,
+            ),
+            // Raw files. The loader updates both row counts after filtering.
+            Self::Taxi | Self::TaxiFeb => (
+                "NYC yellow taxi duration",
+                "Ridge",
+                if self == Self::Taxi {
+                    "α = 1, Jan–Feb → March 2024, minutes"
+                } else {
+                    "α = 1, February → March 2024, minutes"
+                },
+                if self == Self::Taxi {
+                    5_972_150
+                } else {
+                    3_007_526
+                },
+                3_582_628,
+                13,
             ),
         }
     }

@@ -212,6 +212,8 @@ function display(report) {
     el("model").textContent=`${c.model} · ${c.parameters}`;
     el("shape").textContent=`${integer(c.train)} training · ${integer(c.test)} test · ${c.features} features`;
     if (c.prepare_ms!=null) el("shape").textContent+=` · ${integer(c.prepare_ms)} ms shared input preparation`;
+    if (c.prepare_peak_mib!=null) el("shape").textContent+=` · ${c.prepare_peak_mib.toFixed(2)} MiB peak / ${c.prepare_extra_mib.toFixed(2)} MiB extra during preparation`;
+    if (c.rejected) el("shape").textContent+=` · Rejected rows: ${integer(c.rejected[0])} training / ${integer(c.rejected[1])} test`;
     const time=(phase,k)=>`${phase}: ${k>=1?"Rust":"Python"} ${(k>=1?k:1/k).toFixed(2)}× as fast`;
     el("ratio").textContent=`${time("Fit",c.fit_ratio)} · ${time("Test",c.inference_ratio)}`;
     const t=el("performance");

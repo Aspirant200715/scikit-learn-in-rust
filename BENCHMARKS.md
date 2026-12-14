@@ -54,6 +54,11 @@ digest, then atomically installs each file. It reuses valid files and repairs
 corrupted ones. `verify` checks the cache offline. `cargo xtask benchmark all`
 and CI do not download these datasets. Data files stay outside Git.
 
+For named public runs, shared preparation includes reading, decoding,
+feature construction and staging inputs. The coordinator samples its own
+peak and incremental RSS during that pass. Download, verification and
+reference setup precede it. Worker clocks and memory are measured separately.
+
 [Covertype](https://doi.org/10.24432/C50K5N) by Jock Blackard, UCI Machine
 Learning Repository (1998), is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 The compressed file uses the same SHA-256 pin as scikit-learn's `fetch_covtype`.
@@ -305,6 +310,40 @@ worker peak bytes by the corresponding number of nonzeros. This includes
 runtime and model overhead as well as CSR storage. Conversion into each
 library's CSR layout occurs before the clock and sampling. [Lean verifies
 that skipping zero terms preserves the exact dot product](proofs/Coordinate.lean).
+
+#### NYC yellow taxis: predicting March trip duration at pickup
+
+```sh
+cargo xtask dataset fetch taxi
+cargo xtask benchmark taxi-feb --repeats 3
+cargo xtask benchmark taxi --repeats 3
+```
+
+Use the January–March 2024 [NYC Taxi and Limousine Commission yellow
+trip records](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page)
+under [NYC Open Data terms](https://opendata.cityofnewyork.us/overview/#termsofuse).
+TLC publishes vendor submissions and does not guarantee their accuracy.
+The cache pins all three Parquet files by size and SHA-256. Allow 1.5 GiB
+of disk including temporary files. `taxi-feb` learns from February alone;
+`taxi` adds January. Both predict on the same March trips.
+
+The [Rust reader](benchmarks/src/real/taxi.rs) streams 8,192 rows at a
+time from three nullable columns: `tpep_pickup_datetime` and
+`tpep_dropoff_datetime` (local INT64 timestamps in microseconds) and
+`PULocationID` (INT32). Reject nulls, pickups outside the named month,
+unknown zones (outside 1–263), durations outside 1–120 minutes, trips
+touching the skipped March 10 hour, and training trips ending at or after
+March 1. Reports count rejected rows by split. These scores describe
+filtered, completed trips, excluding very long rides.
+
+Only pickup information enters Ridge: daily and half-daily sine/cosine
+pairs, six weekday indicators (Monday as reference) and three airport
+origin flags (Newark, JFK, LaGuardia). Drop-off time supplies the target
+and eligibility check. Compare the historical **training mean** to both
+models in minutes, including the [nearest-rank P95](proofs/Baselines.lean)
+of absolute errors. Rust fits in 8,192-row updates by default (adjust with
+`--batch-rows`); scikit-learn fits a dense array. Both predict on a dense
+March matrix. The coordinator retains labels for exact quantile scoring.
 
 ### Seven default experiments
 

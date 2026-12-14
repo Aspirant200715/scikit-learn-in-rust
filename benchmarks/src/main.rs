@@ -50,7 +50,7 @@ struct Args {
     /// Training prefix (at least 1,000) for covertype, year, online SGD or images. Test rows stay fixed.
     #[arg(long, conflicts_with_all=["quick", "publish"])]
     train_rows: Option<NonZeroUsize>,
-    /// Stream updates for both online classifiers (default 8,192), or Rust Ridge on year.
+    /// Stream updates for online classifiers or Rust Ridge on year or taxi (taxi defaults to 8,192).
     #[arg(long)]
     batch_rows: Option<NonZeroUsize>,
     /// Average online SGD iterates. See the scikit-learn 1.10 intercept caveat in BENCHMARKS.md.
@@ -195,8 +195,11 @@ fn main() -> Result<()> {
     ensure!(!args.average || online, "--average requires online SGD");
     let prefix = args.case.is_some_and(Case::prefix);
     ensure!(
-        args.batch_rows.is_none() || online || args.case == Some(Case::Year),
-        "--batch-rows requires year or online SGD"
+        args.batch_rows.is_none()
+            || online
+            || args.case == Some(Case::Year)
+            || args.case.is_some_and(Case::taxi),
+        "--batch-rows requires year, taxi or online SGD"
     );
     if let Some(rows) = args.train_rows {
         ensure!(
@@ -244,7 +247,7 @@ fn main() -> Result<()> {
             train = train.min(2048);
             test = test.min(256);
         }
-        let job = Job {
+        let mut job = Job {
             case,
             train,
             test,
@@ -256,17 +259,25 @@ fn main() -> Result<()> {
             batch_rows: args
                 .batch_rows
                 .map(NonZeroUsize::get)
-                .or_else(|| online.then_some(sklearn_bench::BATCH_ROWS)),
+                .or_else(|| (online || case.taxi()).then_some(sklearn_bench::BATCH_ROWS)),
+        };
+        let (prepared, preparation) = if real::source(case).is_some() {
+            let ((data, elapsed), baseline, peak) = sklearn_bench::profile(|| {
+                let start = std::time::Instant::now();
+                let data = real::prepare(&mut job)?.context("missing public dataset inputs")?;
+                Ok((data, start.elapsed()))
+            })?;
+            (
+                Some(data),
+                Some(report::Preparation::new(&job, elapsed, baseline, peak)),
+            )
+        } else {
+            (None, None)
         };
         eprintln!(
-            "{name} · {model} · {train} train / {test} test × {}",
-            job.features
+            "{name} · {model} · {} train / {} test × {}",
+            job.train, job.test, job.features
         );
-        let start = std::time::Instant::now();
-        let prepared = real::prepare(&job)?;
-        let prepare_ms = prepared
-            .as_ref()
-            .map(|_| start.elapsed().as_secs_f64() * 1e3);
         let request = Request {
             job,
             prepared: prepared.as_ref().map(|p| p.dir.path().to_owned()),
@@ -286,7 +297,12 @@ fn main() -> Result<()> {
             &python.predictions,
         )?;
         results.push(report::Experiment::new(
-            job, rust, python, scores, comparison, prepare_ms,
+            job,
+            rust,
+            python,
+            scores,
+            comparison,
+            preparation,
         ));
     }
     report::write(

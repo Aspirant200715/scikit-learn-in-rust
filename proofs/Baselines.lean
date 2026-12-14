@@ -2,6 +2,12 @@ import Std
 
 namespace Baselines
 
+-- The one-based nearest rank for a nonempty P95 sample covers at least
+-- 19/20 of the data, and a rank one smaller would miss that threshold.
+theorem p95_rank (n : Nat) (positive : n > 0) :
+    19 * n ≤ 20 * (n - n / 20) ∧ 20 * (n - n / 20 - 1) < 19 * n := by
+  omega
+
 -- Completing the square for a constant predictor: n times its squared error
 -- exceeds the optimum by (n*c - total)^2. No division or integral mean needed.
 theorem mean_excess (n total squares c : Int) :

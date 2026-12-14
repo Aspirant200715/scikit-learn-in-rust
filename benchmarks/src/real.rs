@@ -1,6 +1,6 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
 use crate::cache::{
-    ADULT, BIKE, COVERTYPE, Dataset, FASHION, HIGGS, MNIST, POKER, RCV1, SUSY, YEAR,
+    ADULT, BIKE, COVERTYPE, Dataset, FASHION, HIGGS, MNIST, POKER, RCV1, SUSY, TAXI, YEAR,
 };
 use anyhow::{Error, Result, ensure};
 use flate2::read::{GzDecoder, MultiGzDecoder};
@@ -23,6 +23,7 @@ mod idx;
 mod numeric;
 pub mod poker;
 pub mod rcv1;
+mod taxi;
 
 pub fn source(case: Case) -> Option<&'static Dataset> {
     match case {
@@ -34,6 +35,7 @@ pub fn source(case: Case) -> Option<&'static Dataset> {
         Case::Higgs => Some(&HIGGS),
         Case::Susy => Some(&SUSY),
         Case::Rcv1 => Some(&RCV1),
+        Case::Taxi | Case::TaxiFeb => Some(&TAXI),
         Case::Mnist | Case::MnistKnn => Some(&MNIST),
         Case::FashionMnist | Case::FashionMnistKnn => Some(&FASHION),
         _ => None,
@@ -111,8 +113,9 @@ impl Split {
     }
 }
 
-pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
+pub fn prepare(job: &mut Job) -> Result<Option<Prepared>> {
     let split = match job.case {
+        Case::Taxi | Case::TaxiFeb => return Ok(Some(taxi::prepare(job)?)),
         Case::Rcv1 => return Ok(Some(rcv1::prepare(job)?)),
         case if case.images() => idx::load(job, source(case).expect("image dataset"))?,
         Case::Higgs | Case::Susy => {

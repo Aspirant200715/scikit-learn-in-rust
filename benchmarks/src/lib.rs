@@ -66,7 +66,7 @@ fn rss() -> Result<usize> {
 
 // Read current RSS, not the process high-water mark: the latter would include
 // training allocations in the inference measurement even after they were freed.
-fn profile<T>(run: &impl Fn() -> Result<T>) -> Result<(usize, usize)> {
+pub fn profile<T>(run: impl FnOnce() -> Result<T>) -> Result<(T, usize, usize)> {
     let (started, ready) = mpsc::channel();
     let (stop, done) = mpsc::channel::<()>();
     let monitor = thread::spawn(move || -> Result<usize> {
@@ -84,8 +84,7 @@ fn profile<T>(run: &impl Fn() -> Result<T>) -> Result<(usize, usize)> {
     let end = rss();
     drop(stop);
     let peak = monitor.join().expect("RSS sampler panicked")?.max(end?);
-    drop(black_box(output?));
-    Ok((baseline, peak))
+    Ok((black_box(output?), baseline, peak))
 }
 
 /// Profile the first call. Time fresh calls without the sampler, dropping the
@@ -106,7 +105,7 @@ pub fn measure_passes<T>(
     pass: impl Fn(bool) -> Result<(Duration, T)>,
 ) -> Result<(Phase, T)> {
     ensure!(repeats > 0, "need at least one trial");
-    let (baseline, peak) = profile(&|| pass(false))?;
+    let (_, baseline, peak) = profile(|| pass(false))?;
     let mut trials_ms = Vec::with_capacity(repeats);
     let mut last = None;
     for i in 0..repeats {

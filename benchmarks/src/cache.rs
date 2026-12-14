@@ -223,8 +223,32 @@ pub const RCV1: Dataset = Dataset {
     ],
 };
 
+pub const TAXI: Dataset = Dataset {
+    id: "taxi",
+    shape: "9,554,778 raw yellow taxi trips, January–March 2024",
+    source: "https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page",
+    terms: "NYC Taxi & Limousine Commission · NYC Open Data terms of use",
+    files: &[
+        Asset {
+            url: "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet",
+            bytes: 49_961_641,
+            sha256: "c4d59da7bbc8abaeeeb1727947ee93d9891a71acb42854bd80db1571b2030510",
+        },
+        Asset {
+            url: "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-02.parquet",
+            bytes: 50_349_284,
+            sha256: "c76c43c18c6c6664080dd920baab4928988d5786a6b65980792ca7cd796f9f20",
+        },
+        Asset {
+            url: "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-03.parquet",
+            bytes: 60_078_280,
+            sha256: "2d4cdc8fb96726cdd3803b13b02d2e61e71d45720aff0ebc693a8bdd1f249823",
+        },
+    ],
+};
+
 const CATALOG: &[Dataset] = &[
-    COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY, MNIST, FASHION, RCV1,
+    COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY, MNIST, FASHION, RCV1, TAXI,
 ];
 const CACHE: &str = "target/datasets";
 

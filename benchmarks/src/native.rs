@@ -198,7 +198,9 @@ pub fn run(request: &Request) -> Result<Worker> {
     if request.job.case.online() {
         return online(request);
     }
-    if let (Case::Year, Some(rows)) = (request.job.case, request.job.batch_rows) {
+    if let (Case::Year | Case::Taxi | Case::TaxiFeb, Some(rows)) =
+        (request.job.case, request.job.batch_rows)
+    {
         return stream_ridge(request, rows);
     }
     let (x, y) = request.split(true)?;
@@ -223,7 +225,7 @@ pub fn run(request: &Request) -> Result<Worker> {
             },
             |m, q| m.predict(q),
         ),
-        Case::Ridge | Case::Bike | Case::Year => bench(
+        Case::Ridge | Case::Bike | Case::Year | Case::Taxi | Case::TaxiFeb => bench(
             request,
             (x, y),
             |(x, y)| Ridge::new(1.).fit(x, y),
