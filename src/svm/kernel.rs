@@ -1,0 +1,453 @@
+use super::{
+    ClassWeight, Kernel, SolverStatus, classification, regression,
+    smo::{Solution, Variable, solve},
+    stopping,
+};
+use crate::{
+    Labels, Matrix, Result, Vector, argmax, check,
+    csr::Features,
+    metrics::pairwise::{Basis, squared_distance, sum},
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct KernelOptions {
+    /// None selects RBF with gamma = 1 / (n_features * variance(X)).
+    /// Also accepts linear, RBF, Laplacian and nonnegative polynomial
+    /// kernels, or a caller-supplied positive semidefinite Gram matrix.
+    pub kernel: Option<Kernel>,
+    /// Maximum cached kernel values in bytes, excluding linear workspace.
+    /// A budget smaller than a row streams entries without caching.
+    pub cache_bytes: usize,
+    /// Absolute KKT tolerance and pair-update limit per binary problem.
+    pub tol: f64,
+    pub max_iter: usize,
+}
+
+impl Default for KernelOptions {
+    fn default() -> Self {
+        Self {
+            kernel: None,
+            cache_bytes: 8 << 20,
+            tol: 1e-3,
+            max_iter: 100_000,
+        }
+    }
+}
+
+fn entry(x: Features<'_>, i: usize, j: usize) -> f64 {
+    match x {
+        Features::Dense(x) => x[[i, j]],
+        Features::Sparse(x) => x.value(i, j),
+    }
+}
+
+pub(super) fn value(kernel: Kernel, x: Features<'_>, i: usize, y: Features<'_>, j: usize) -> f64 {
+    let dot = || sum(x, i, y, j, |u, v| u * v);
+    match kernel {
+        Kernel::Linear => dot(),
+        Kernel::Polynomial {
+            gamma,
+            degree,
+            coef0,
+        } => (gamma * dot() + coef0).powi(degree as i32),
+        Kernel::Rbf(g) => (-g * squared_distance(x, i, y, j)).exp(),
+        Kernel::Laplacian(g) => (-g * sum(x, i, y, j, |u, v| (u - v).abs())).exp(),
+        Kernel::Precomputed => entry(x, i, j),
+        _ => unreachable!(),
+    }
+}
+
+impl KernelOptions {
+    fn resolve(self, x: Features<'_>) -> Result<Kernel> {
+        stopping(self.max_iter, self.tol)?;
+        let (n, p) = x.shape();
+        let Some(kernel) = self.kernel else {
+            // Two passes avoid cancellation for nearly constant columns.
+            // Count implicit sparse zeros without visiting them.
+            let mut total = 0.;
+            let mut stored = 0usize;
+            for i in 0..n {
+                x.visit(i, |_, v| {
+                    total += v;
+                    stored += 1;
+                });
+            }
+            let size = n as f64 * p as f64;
+            let mean = total / size;
+            let mut ss = (size - stored as f64) * mean.powi(2);
+            for i in 0..n {
+                x.visit(i, |_, v| ss += (v - mean).powi(2));
+            }
+            let gamma = if ss == 0. { 1. } else { n as f64 / ss };
+            if !gamma.is_finite() || gamma <= 0. {
+                return Err("invalid scaled gamma; rescale features");
+            }
+            return Ok(Kernel::Rbf(gamma));
+        };
+        let valid = match kernel {
+            Kernel::Linear => true,
+            Kernel::Rbf(g) | Kernel::Laplacian(g) => g.is_finite() && g > 0.,
+            Kernel::Polynomial {
+                gamma,
+                coef0,
+                degree,
+            } => {
+                gamma.is_finite()
+                    && gamma >= 0.
+                    && coef0.is_finite()
+                    && coef0 >= 0.
+                    && degree <= i32::MAX as u32
+            }
+            Kernel::Precomputed => {
+                if n != p
+                    || (0..n).any(|i| {
+                        entry(x, i, i) < 0. || (0..i).any(|j| entry(x, i, j) != entry(x, j, i))
+                    })
+                {
+                    return Err("expected a symmetric positive semidefinite training kernel");
+                }
+                true
+            }
+            _ => false,
+        };
+        if !valid {
+            return Err("unsupported kernel or invalid kernel parameters");
+        }
+        Ok(kernel)
+    }
+}
+
+/// A single binary decision function or regression expansion.
+#[derive(Clone, Debug)]
+pub struct SupportModel {
+    /// Original training row indices in ascending order.
+    pub support: Vec<usize>,
+    /// Signed coefficients, aligned with `support`.
+    pub dual_coef: Vector,
+    pub intercept: f64,
+    pub status: SolverStatus,
+    positions: Vec<usize>,
+}
+
+impl SupportModel {
+    fn new(ids: &[usize], solution: Solution) -> Self {
+        let mut support = Vec::new();
+        let mut dual = Vec::new();
+        for (&id, &c) in ids.iter().zip(&solution.coef) {
+            if c != 0. {
+                support.push(id);
+                dual.push(c);
+            }
+        }
+        Self {
+            support,
+            dual_coef: Vector::from_vec(dual),
+            intercept: solution.intercept,
+            status: solution.status,
+            positions: Vec::new(),
+        }
+    }
+}
+
+// Store the union of one-vs-one support rows once. Precomputed kernels
+// need only their training indices; an empty SVR expansion is valid too.
+struct Vectors {
+    kernel: Kernel,
+    width: usize,
+    basis: Option<Basis>,
+    count: usize,
+}
+
+impl Vectors {
+    fn collect(x: Features<'_>, kernel: Kernel, models: &mut [SupportModel]) -> Result<Self> {
+        let mut ids: Vec<_> = models
+            .iter()
+            .flat_map(|m| m.support.iter().copied())
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let precomputed = kernel == Kernel::Precomputed;
+        for m in models {
+            m.positions = m
+                .support
+                .iter()
+                .map(|&i| {
+                    if precomputed {
+                        i
+                    } else {
+                        ids.binary_search(&i).unwrap()
+                    }
+                })
+                .collect();
+        }
+        let basis = if ids.is_empty() || precomputed {
+            None
+        } else {
+            Some(Basis::select(x, Some(&ids))?)
+        };
+        Ok(Self {
+            kernel,
+            width: x.shape().1,
+            basis,
+            count: ids.len(),
+        })
+    }
+
+    fn scores(&self, x: Features<'_>, models: &[SupportModel]) -> Result<Matrix> {
+        x.validate(|_| true)?;
+        if x.shape().1 != self.width {
+            return Err("kernel feature count mismatch");
+        }
+        let mut scores = Matrix::zeros((x.shape().0, models.len()));
+        let mut row = vec![0.; self.count];
+        for (i, mut out) in scores.rows_mut().into_iter().enumerate() {
+            if let Some(basis) = &self.basis {
+                let y = basis.view().unwrap();
+                for (j, v) in row.iter_mut().enumerate() {
+                    *v = value(self.kernel, x, i, y, j);
+                }
+            }
+            for (v, m) in out.iter_mut().zip(models) {
+                *v = m.intercept;
+                for (&j, &c) in m.positions.iter().zip(&m.dual_coef) {
+                    *v += c * if self.kernel == Kernel::Precomputed {
+                        entry(x, i, j)
+                    } else {
+                        row[j]
+                    };
+                }
+            }
+        }
+        check(&scores, models.len())?;
+        Ok(scores)
+    }
+}
+
+/// C-support vector classification with an unregularized bias.
+#[derive(Clone, Debug)]
+pub struct SVC {
+    pub c: f64,
+    pub class_weight: ClassWeight,
+    pub options: KernelOptions,
+}
+
+impl Default for SVC {
+    fn default() -> Self {
+        Self {
+            c: 1.,
+            class_weight: ClassWeight::Uniform,
+            options: KernelOptions::default(),
+        }
+    }
+}
+
+pub struct SVCFit {
+    pub classes: Vec<usize>,
+    /// Lexicographically ordered class pairs. Positive favors the larger label.
+    pub models: Vec<SupportModel>,
+    vectors: Vectors,
+}
+
+impl SVC {
+    pub fn new(c: f64) -> Self {
+        Self {
+            c,
+            ..Default::default()
+        }
+    }
+
+    pub fn with_kernel(mut self, kernel: Kernel) -> Self {
+        self.options.kernel = Some(kernel);
+        self
+    }
+
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Labels) -> Result<SVCFit> {
+        self.train(x.into(), y, None)
+    }
+
+    pub fn fit_with_sample_weight<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        w: &Vector,
+    ) -> Result<SVCFit> {
+        self.train(x.into(), y, Some(w))
+    }
+
+    fn train(&self, x: Features<'_>, y: &Labels, w: Option<&Vector>) -> Result<SVCFit> {
+        let (classes, costs) = classification(x, y, self.c, w, &self.class_weight)?;
+        let kernel = self.options.resolve(x)?;
+        let mut models = Vec::new();
+        for (a, &first) in classes.iter().enumerate() {
+            for &second in &classes[a + 1..] {
+                let ids: Vec<_> = (0..y.len())
+                    .filter(|&i| costs[i] > 0. && (y[i] == first || y[i] == second))
+                    .collect();
+                let vars = ids
+                    .iter()
+                    .enumerate()
+                    .map(|(row, &i)| {
+                        let sign = if y[i] == second { 1. } else { -1. };
+                        Variable::new(row, sign, sign, costs[i])
+                    })
+                    .collect();
+                let solution = solve(x, &ids, kernel, self.options, vars)?;
+                models.push(SupportModel::new(&ids, solution));
+            }
+        }
+        let vectors = Vectors::collect(x, kernel, &mut models)?;
+        Ok(SVCFit {
+            classes,
+            models,
+            vectors,
+        })
+    }
+}
+
+impl SVCFit {
+    pub fn kernel(&self) -> Kernel {
+        self.vectors.kernel
+    }
+
+    pub fn pairwise_decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        self.vectors.scores(x.into(), &self.models)
+    }
+
+    fn votes(&self, pairs: &Matrix, break_ties: bool) -> Result<Matrix> {
+        let k = self.classes.len();
+        let mut votes = Matrix::zeros((pairs.nrows(), k));
+        let mut confidence = Vector::zeros(k);
+        for (row, mut out) in pairs.rows().into_iter().zip(votes.rows_mut()) {
+            confidence.fill(0.);
+            let mut j = 0;
+            for a in 0..k {
+                for b in a + 1..k {
+                    let v = row[j];
+                    out[if v > 0. { b } else { a }] += 1.;
+                    confidence[a] -= v;
+                    confidence[b] += v;
+                    j += 1;
+                }
+            }
+            if break_ties {
+                for (v, &c) in out.iter_mut().zip(&confidence) {
+                    *v += c / (1. + c.abs()) / 3.;
+                }
+            }
+        }
+        check(&votes, k)?;
+        Ok(votes)
+    }
+
+    /// Binary margin (one column), or class votes with a bounded confidence
+    /// correction that cannot overturn a one-vote lead.
+    pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let pairs = self.pairwise_decision_function(x)?;
+        if self.classes.len() == 2 {
+            Ok(pairs)
+        } else {
+            self.votes(&pairs, true)
+        }
+    }
+
+    /// Majority vote. Exact ties favor the first class in sorted order.
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
+        let pairs = self.pairwise_decision_function(x)?;
+        let votes = self.votes(&pairs, false)?;
+        Ok(Labels::from_iter(
+            votes
+                .rows()
+                .into_iter()
+                .map(|row| self.classes[argmax(row)]),
+        ))
+    }
+}
+
+/// Epsilon-insensitive kernel regression with an unregularized bias.
+#[derive(Clone, Copy, Debug)]
+pub struct SVR {
+    pub c: f64,
+    pub epsilon: f64,
+    pub options: KernelOptions,
+}
+
+impl Default for SVR {
+    fn default() -> Self {
+        Self {
+            c: 1.,
+            epsilon: 0.1,
+            options: KernelOptions::default(),
+        }
+    }
+}
+
+pub struct SVRFit {
+    pub model: SupportModel,
+    pub epsilon: f64,
+    vectors: Vectors,
+}
+
+impl SVR {
+    pub fn new(c: f64) -> Self {
+        Self {
+            c,
+            ..Default::default()
+        }
+    }
+
+    pub fn with_kernel(mut self, kernel: Kernel) -> Self {
+        self.options.kernel = Some(kernel);
+        self
+    }
+
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<SVRFit> {
+        self.train(x.into(), y, None)
+    }
+
+    pub fn fit_with_sample_weight<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        w: &Vector,
+    ) -> Result<SVRFit> {
+        self.train(x.into(), y, Some(w))
+    }
+
+    fn train(&self, x: Features<'_>, y: &Vector, w: Option<&Vector>) -> Result<SVRFit> {
+        let costs = regression(x, y, self.c, w, self.epsilon)?;
+        let kernel = self.options.resolve(x)?;
+        let ids: Vec<_> = (0..y.len()).filter(|&i| costs[i] > 0.).collect();
+        let mut vars = Vec::with_capacity(2 * ids.len());
+        for (row, &i) in ids.iter().enumerate() {
+            for sign in [1., -1.] {
+                vars.push(Variable::new(
+                    row,
+                    y[i] - sign * self.epsilon,
+                    sign,
+                    costs[i],
+                ));
+            }
+        }
+        let solution = solve(x, &ids, kernel, self.options, vars)?;
+        let mut model = SupportModel::new(&ids, solution);
+        let vectors = Vectors::collect(x, kernel, std::slice::from_mut(&mut model))?;
+        Ok(SVRFit {
+            model,
+            epsilon: self.epsilon,
+            vectors,
+        })
+    }
+}
+
+impl SVRFit {
+    pub fn kernel(&self) -> Kernel {
+        self.vectors.kernel
+    }
+
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        let scores = self
+            .vectors
+            .scores(x.into(), std::slice::from_ref(&self.model))?;
+        Ok(scores.column(0).to_owned())
+    }
+}

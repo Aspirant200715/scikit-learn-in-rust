@@ -1,0 +1,211 @@
+//! Pair coordinate descent with a conserved signed sum. Each variable
+//! contributes u to its sample's coefficient and -target*u to the objective.
+use super::{Kernel, KernelOptions, SolverStatus, kernel::value};
+use crate::{Result, Vector, csr::Features};
+use std::collections::VecDeque;
+
+pub(super) struct Variable {
+    row: usize,
+    target: f64,
+    lower: f64,
+    upper: f64,
+    u: f64,
+}
+
+impl Variable {
+    pub fn new(row: usize, target: f64, sign: f64, c: f64) -> Self {
+        Self {
+            row,
+            target,
+            lower: if sign < 0. { -c } else { 0. },
+            upper: if sign > 0. { c } else { 0. },
+            u: 0.,
+        }
+    }
+}
+
+// A cache entry is a row of the current binary subproblem, not a row
+// per dual variable (SVR has two per sample). Recycle the LRU allocation.
+struct Rows<'a> {
+    x: Features<'a>,
+    ids: &'a [usize],
+    kernel: Kernel,
+    capacity: usize,
+    cache: VecDeque<(usize, Vec<f64>)>,
+}
+
+impl Rows<'_> {
+    fn entry(&self, i: usize, j: usize) -> f64 {
+        value(self.kernel, self.x, self.ids[i], self.x, self.ids[j])
+    }
+
+    fn add(&mut self, i: usize, step: f64, scores: &mut [f64]) {
+        if self.capacity == 0 {
+            for (j, s) in scores.iter_mut().enumerate() {
+                *s += step * self.entry(i, j);
+            }
+            return;
+        }
+        let row = if let Some(pos) = self.cache.iter().position(|(k, _)| *k == i) {
+            self.cache.remove(pos).unwrap().1
+        } else {
+            let mut row = if self.cache.len() == self.capacity {
+                self.cache.pop_back().unwrap().1
+            } else {
+                vec![0.; scores.len()]
+            };
+            for (j, v) in row.iter_mut().enumerate() {
+                *v = self.entry(i, j);
+            }
+            row
+        };
+        for (s, v) in scores.iter_mut().zip(&row) {
+            *s += step * v;
+        }
+        self.cache.push_front((i, row));
+    }
+}
+
+// KKT requires max(target - score) on increasable coordinates to be
+// <= min(target - score) on decreasable ones. Any bias in between works.
+struct Pair {
+    inc: usize,
+    dec: usize,
+    high: f64,
+    low: f64,
+}
+
+impl Pair {
+    fn select(vars: &[Variable], scores: &[f64]) -> Result<Self> {
+        let mut pair = Self {
+            inc: 0,
+            dec: 0,
+            high: f64::NEG_INFINITY,
+            low: f64::INFINITY,
+        };
+        for (i, v) in vars.iter().enumerate() {
+            let r = v.target - scores[v.row];
+            if !r.is_finite() {
+                return Err("nonfinite kernel gradient; rescale inputs");
+            }
+            if v.u < v.upper && r > pair.high {
+                pair.high = r;
+                pair.inc = i;
+            }
+            if v.u > v.lower && r < pair.low {
+                pair.low = r;
+                pair.dec = i;
+            }
+        }
+        Ok(pair)
+    }
+
+    fn gap(&self) -> f64 {
+        (self.high - self.low).max(0.)
+    }
+
+    fn bias(&self) -> f64 {
+        self.high.midpoint(self.low)
+    }
+}
+
+fn coefficients(vars: &[Variable], n: usize) -> Vector {
+    let mut coef = Vector::zeros(n);
+    for v in vars {
+        coef[v.row] += v.u;
+    }
+    coef
+}
+
+pub(super) struct Solution {
+    pub coef: Vector,
+    pub intercept: f64,
+    pub status: SolverStatus,
+}
+
+pub(super) fn solve(
+    x: Features<'_>,
+    ids: &[usize],
+    kernel: Kernel,
+    options: KernelOptions,
+    mut vars: Vec<Variable>,
+) -> Result<Solution> {
+    let n = ids.len();
+    let mut rows = Rows {
+        x,
+        ids,
+        kernel,
+        capacity: options.cache_bytes / size_of::<f64>() / n,
+        cache: VecDeque::new(),
+    };
+    let mut scores = vec![0.; n];
+    let mut n_iter = 0;
+    let mut fresh = true;
+    loop {
+        let pair = Pair::select(&vars, &scores)?;
+        let violation = pair.gap();
+        if !violation.is_finite() {
+            return Err("kernel violation overflow");
+        }
+        let converged = violation <= options.tol;
+        if converged || n_iter == options.max_iter {
+            let coef = coefficients(&vars, n);
+            if !fresh {
+                // Check stopping and recover the bias from the coefficients
+                // actually returned, not just the incremental gradient.
+                scores.fill(0.);
+                for (i, &c) in coef.iter().enumerate() {
+                    if c != 0. {
+                        rows.add(i, c, &mut scores);
+                    }
+                }
+                fresh = true;
+                continue;
+            }
+            return Ok(Solution {
+                coef,
+                intercept: pair.bias(),
+                status: SolverStatus {
+                    n_iter,
+                    violation,
+                    converged,
+                },
+            });
+        }
+        let (a, b) = (pair.inc, pair.dec);
+        let (i, j) = (vars[a].row, vars[b].row);
+        let room = vars[a].upper - vars[a].u;
+        let available = vars[b].u - vars[b].lower;
+        let cross = rows.entry(i, j);
+        let (ii, jj) = (rows.entry(i, i), rows.entry(j, j));
+        let curvature = (ii - cross) + (jj - cross);
+        if !curvature.is_finite() {
+            return Err("kernel curvature overflow");
+        }
+        if curvature < -16. * f64::EPSILON * ii.max(jj).max(cross.abs()) {
+            return Err("negative curvature; expected a positive semidefinite kernel");
+        }
+        // Coincident feature maps leave a linear subproblem. Move all
+        // the way to the blocking bound rather than dividing by zero.
+        let limit = room.min(available);
+        let step = if curvature > 0. {
+            limit.min(violation / curvature)
+        } else {
+            limit
+        };
+        vars[a].u = if step == room {
+            vars[a].upper
+        } else {
+            (vars[a].u + step).min(vars[a].upper)
+        };
+        vars[b].u = if step == available {
+            vars[b].lower
+        } else {
+            (vars[b].u - step).max(vars[b].lower)
+        };
+        rows.add(i, step, &mut scores);
+        rows.add(j, -step, &mut scores);
+        n_iter += 1;
+        fresh = false;
+    }
+}

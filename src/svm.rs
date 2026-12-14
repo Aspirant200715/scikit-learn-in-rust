@@ -7,6 +7,10 @@ pub use ferrolearn_linear as backend;
 
 mod linear;
 pub use linear::{LinearOptions, LinearSVC, LinearSVCFit, LinearSVR, LinearSVRFit};
+mod kernel;
+mod smo;
+pub use crate::metrics::pairwise::Kernel;
+pub use kernel::{KernelOptions, SVC, SVCFit, SVR, SVRFit, SupportModel};
 
 #[derive(Clone, Copy, Debug)]
 pub struct SolverStatus {

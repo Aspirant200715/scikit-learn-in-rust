@@ -150,4 +150,22 @@ theorem factor_energy (rows : List (Int × Int × Int)) (zSq : Int)
     simp only [List.map_cons, List.sum_cons]
     grind
 
+-- A signed SMO step increases one coordinate and decreases the other.
+-- The conserved sum enforces the equality for an unregularized bias.
+theorem smo_feasible (a b loA hiA loB hiB t : Int)
+    (ha : loA ≤ a) (hb : b ≤ hiB) (ht : 0 ≤ t)
+    (room : t ≤ hiA-a) (available : t ≤ b-loB) :
+    loA ≤ a+t ∧ a+t ≤ hiA ∧ loB ≤ b-t ∧ b-t ≤ hiB ∧
+      (a+t)+(b-t) = a+b := by
+  omega
+
+-- Twice the change in the quadratic dual objective, holding other
+-- coordinates fixed. The linear terms include the other rows' scores.
+theorem smo_change (a b t kaa kab kbb p q : Int) :
+    let f := fun x y => kaa*x^2 + 2*kab*x*y + kbb*y^2 - 2*(p*x + q*y)
+    let gap := (p-kaa*a-kab*b) - (q-kab*a-kbb*b)
+    f (a+t) (b-t) - f a b = (kaa+kbb-2*kab)*t^2 - 2*gap*t := by
+  dsimp
+  grind
+
 end Kernels
