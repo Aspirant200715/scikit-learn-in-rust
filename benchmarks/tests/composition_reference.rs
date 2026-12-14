@@ -18,6 +18,7 @@ use sklearn_rust::{
 #[test]
 #[ignore]
 fn feature_union_matches_sklearn() -> PyResult<()> {
+    Python::initialize();
     let x = array![[1.], [3.], [5.]];
     let test = array![[7.], [9.]];
     let branch = |scale| {
@@ -69,6 +70,7 @@ fn feature_union_matches_sklearn() -> PyResult<()> {
 #[test]
 #[ignore]
 fn transformed_target_regressor_matches_sklearn() -> PyResult<()> {
+    Python::initialize();
     let x = array![[0.], [1.], [2.], [3.]];
     let y = array![10., 14., 17., 23.];
     let test = array![[4.], [8.]];
