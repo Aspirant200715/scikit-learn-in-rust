@@ -1,7 +1,8 @@
 //! Gaussian process regression (Rasmussen and Williams, Algorithm 2.1).
 //! Kernel hyperparameters live in log space and are fitted by maximizing the
-//! log marginal likelihood with L-BFGS from the initial kernel and from
-//! seeded restarts drawn uniformly within the log bounds.
+//! log marginal likelihood with L-BFGS kept inside the log bounds, from the
+//! initial kernel and from seeded restarts drawn uniformly within the bounds.
+//! Starts whose training kernel is not positive definite are skipped.
 use crate::{Axis, Matrix, Result, Vector, check, mt19937::Mt19937};
 use nalgebra::DMatrix;
 use std::ops::{Add, Mul};
@@ -492,15 +493,23 @@ impl GaussianProcessRegressor {
                         .collect(),
                 );
             }
+            // A start whose kernel is not positive definite is skipped; the
+            // fit keeps the best valid optimum and fails only if none is valid.
             let mut best: Option<(f64, Vec<f64>)> = None;
             for start in starts {
-                let theta = self.optimize_from(&kernel, &bounds, &start, x, &y_train, &noise)?;
+                let Ok(theta) = self.optimize_from(&kernel, &bounds, &start, x, &y_train, &noise)
+                else {
+                    continue;
+                };
                 let value = likelihood(&kernel.with_theta(&theta)?, x, &y_train, &noise, None);
-                if best.as_ref().is_none_or(|(v, _)| value > *v) {
+                if value.is_finite() && best.as_ref().is_none_or(|(v, _)| value > *v) {
                     best = Some((value, theta));
                 }
             }
-            kernel.with_theta(&best.unwrap().1)?
+            let (_, theta) = best.ok_or(
+                "no start gave a positive definite training kernel; increase alpha or change the kernel",
+            )?;
+            kernel.with_theta(&theta)?
         } else {
             kernel
         };
@@ -528,9 +537,9 @@ impl GaussianProcessRegressor {
         })
     }
 
-    // Maximize the likelihood over theta = low + (high - low) sigmoid(z), so
-    // every iterate stays inside the log bounds. An interior optimum is the
-    // same stationary point that a bounded solver finds.
+    // Maximize the likelihood over the log hyperparameters with L-BFGS kept
+    // inside the log bounds (projected steps), so a start on a bound can move
+    // inward and an optimum on a bound is reached exactly, as with L-BFGS-B.
     fn optimize_from(
         &self,
         kernel: &Kernel,
@@ -540,47 +549,37 @@ impl GaussianProcessRegressor {
         y: &Matrix,
         noise: &Vector,
     ) -> Result<Vec<f64>> {
-        let to_theta = |z: &[f64]| -> Vec<f64> {
-            z.iter()
-                .zip(bounds)
-                .map(|(&z, &(l, h))| l + (h - l) / (1. + (-z).exp()))
-                .collect()
-        };
-        let z0: Vec<f64> = start
-            .iter()
-            .zip(bounds)
-            .map(|(&t, &(l, h))| {
-                let p = ((t - l) / (h - l)).clamp(1e-12, 1. - 1e-12);
-                (p / (1. - p)).ln()
-            })
-            .collect();
-        let mut grad_theta = vec![0.; z0.len()];
+        let lower: Vec<f64> = bounds.iter().map(|b| b.0).collect();
+        let upper: Vec<f64> = bounds.iter().map(|b| b.1).collect();
+        let mut grad_theta = vec![0.; start.len()];
         let mut failure = None;
-        let solution = crate::lbfgs::minimize(z0, self.max_iter, self.tol, |z, g| {
-            let theta = to_theta(z);
-            let k = match kernel.with_theta(&theta) {
-                Ok(k) => k,
-                Err(e) => {
-                    failure = Some(e);
-                    return f64::INFINITY;
+        let solution = crate::lbfgs::minimize_bounded(
+            start.to_vec(),
+            &lower,
+            &upper,
+            self.max_iter,
+            self.tol,
+            |theta, g| {
+                let k = match kernel.with_theta(theta) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        failure = Some(e);
+                        return f64::INFINITY;
+                    }
+                };
+                let value = likelihood(&k, x, y, noise, Some(&mut grad_theta));
+                for (gi, &dt) in g.iter_mut().zip(&grad_theta) {
+                    *gi = -dt;
                 }
-            };
-            let value = likelihood(&k, x, y, noise, Some(&mut grad_theta));
-            for ((gi, &dt), (&zi, &(l, h))) in
-                g.iter_mut().zip(&grad_theta).zip(z.iter().zip(bounds))
-            {
-                let s = 1. / (1. + (-zi).exp());
-                *gi = -dt * (h - l) * s * (1. - s);
-            }
-            -value
-        });
+                -value
+            },
+        );
         if let Some(e) = failure {
             return Err(e);
         }
-        let solution = solution.map_err(
-            |_| "the initial kernel is not positive definite; increase alpha or change the kernel",
-        )?;
-        Ok(to_theta(&solution.params))
+        Ok(solution
+            .map_err(|_| "the starting kernel is not positive definite")?
+            .params)
     }
 }
 

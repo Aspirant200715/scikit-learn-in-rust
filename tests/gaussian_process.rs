@@ -532,3 +532,50 @@ fn seeded_restarts_reach_the_higher_of_two_likelihood_maxima() -> Result<()> {
     );
     Ok(())
 }
+
+// With white noise alone and alpha = 0 the likelihood peaks at the mean
+// squared target, clipped to the bounds: an exact reference.
+#[test]
+fn starts_on_either_bound_move_inward_and_bound_optima_are_exact() -> Result<()> {
+    let x = array![[0.], [1.]];
+    let fit = |start: f64, y: Vector| -> Result<f64> {
+        let mut model = GaussianProcessRegressor::new(Kernel::white(start).with_bounds(1., 10.));
+        model.alpha = 0.;
+        let fit = model.fit(&x, &y)?;
+        let noise = fit.kernel.theta()[0].exp();
+        let n = y.len() as f64;
+        let lml = -0.5 * y.mapv(|v| v * v).sum() / noise
+            - 0.5 * n * (noise.ln() + (2. * std::f64::consts::PI).ln());
+        assert!((fit.log_marginal_likelihood - lml).abs() < 1e-12);
+        Ok(noise)
+    };
+    // The optimum 4 is inside (1, 10): both bound starts must reach it.
+    assert!((fit(1., array![2., 2.])? - 4.).abs() < 1e-7);
+    assert!((fit(10., array![2., 2.])? - 4.).abs() < 1e-7);
+    // Optima outside the box stop exactly on the nearer bound.
+    assert_eq!(fit(4., array![0.5, 0.5])?, 1.);
+    assert!((fit(4., array![5., 5.])? - 10.).abs() < 1e-12);
+    Ok(())
+}
+
+#[test]
+fn singular_restarts_are_skipped_and_no_valid_start_is_an_error() -> Result<()> {
+    let x = Matrix::from_shape_fn((6, 1), |(i, _)| i as f64);
+    let y = array![0., 1., 0., 1., 0., 1.];
+    let mut model = GaussianProcessRegressor::new(Kernel::rbf(1.));
+    model.alpha = 0.;
+    let single = model.fit(&x, &y)?;
+    // Seed 4 draws a restart whose kernel is not positive definite.
+    model.seed = 4;
+    model.n_restarts = 1;
+    let restarted = model.fit(&x, &y)?;
+    assert!(restarted.log_marginal_likelihood >= single.log_marginal_likelihood - 1e-9);
+    // Duplicate rows with alpha = 0 leave no valid start at all.
+    model.n_restarts = 3;
+    assert!(
+        model
+            .fit(&array![[0.], [0.], [1.]], &array![1., 1., 0.])
+            .is_err()
+    );
+    Ok(())
+}
