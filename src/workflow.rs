@@ -52,47 +52,75 @@ pub struct Dataset {
     pub target: Vector,
 }
 
+/// Parsed prediction rows with the same schema as training, but no target column.
+pub struct FeatureDataset {
+    pub schema: Schema,
+    pub features: MixedData<String>,
+}
+
 impl Dataset {
     /// Parse unquoted TSV: numerical columns, categorical columns, then target.
     /// Empty numerical fields are missing; empty categories and targets are errors.
     pub fn from_tsv(schema: Schema, input: &str) -> Result<Self> {
-        schema.validate()?;
-        let mut lines = input.lines();
-        let header = lines.next().ok_or("missing header")?;
-        let expected: Vec<_> = schema
-            .numerical
-            .iter()
-            .chain(&schema.categorical)
-            .chain(std::iter::once(&schema.target))
-            .map(String::as_str)
-            .collect();
-        if header.split('\t').ne(expected.iter().copied()) {
-            return Err("header does not match schema");
+        let (features, targets) = parse_tsv(&schema, input, true)?;
+        Ok(Self {
+            features,
+            schema,
+            target: Vector::from_vec(targets),
+        })
+    }
+}
+
+impl FeatureDataset {
+    /// Parse unquoted TSV with numerical then categorical columns and no target.
+    pub fn from_tsv(schema: Schema, input: &str) -> Result<Self> {
+        let (features, _) = parse_tsv(&schema, input, false)?;
+        Ok(Self { schema, features })
+    }
+}
+
+fn parse_tsv(schema: &Schema, input: &str, labeled: bool) -> Result<(MixedData<String>, Vec<f64>)> {
+    schema.validate()?;
+    let mut lines = input.lines();
+    let header = lines.next().ok_or("missing header")?;
+    let mut expected: Vec<_> = schema
+        .numerical
+        .iter()
+        .chain(&schema.categorical)
+        .map(String::as_str)
+        .collect();
+    let feature_count = expected.len();
+    if labeled {
+        expected.push(&schema.target);
+    }
+    if header.split('\t').ne(expected.iter().copied()) {
+        return Err("header does not match schema");
+    }
+    let (mut nums, mut cats, mut targets, mut n) = (Vec::new(), Vec::new(), Vec::new(), 0);
+    for line in lines {
+        let fields: Vec<_> = line.split('\t').collect();
+        if fields.len() != expected.len() {
+            return Err("row width mismatch");
         }
-        let (mut nums, mut cats, mut targets) = (Vec::new(), Vec::new(), Vec::new());
-        for line in lines {
-            let fields: Vec<_> = line.split('\t').collect();
-            if fields.len() != expected.len() {
-                return Err("row width mismatch");
+        for field in &fields[..schema.numerical.len()] {
+            let value = if field.is_empty() {
+                f64::NAN
+            } else {
+                field.parse::<f64>().map_err(|_| "invalid number")?
+            };
+            if !field.is_empty() && !value.is_finite() {
+                return Err("invalid number");
             }
-            for field in &fields[..schema.numerical.len()] {
-                let value = if field.is_empty() {
-                    f64::NAN
-                } else {
-                    field.parse::<f64>().map_err(|_| "invalid number")?
-                };
-                if !field.is_empty() && !value.is_finite() {
-                    return Err("invalid number");
-                }
-                nums.push(value);
+            nums.push(value);
+        }
+        for field in &fields[schema.numerical.len()..feature_count] {
+            if field.is_empty() {
+                return Err("missing category");
             }
-            for field in &fields[schema.numerical.len()..expected.len() - 1] {
-                if field.is_empty() {
-                    return Err("missing category");
-                }
-                cats.push((*field).to_owned());
-            }
-            let y = fields[expected.len() - 1]
+            cats.push((*field).to_owned());
+        }
+        if labeled {
+            let y = fields[feature_count]
                 .parse::<f64>()
                 .map_err(|_| "invalid target")?;
             if !y.is_finite() {
@@ -100,27 +128,26 @@ impl Dataset {
             }
             targets.push(y);
         }
-        let n = targets.len();
-        if n == 0 {
-            return Err("empty dataset");
-        }
-        Ok(Self {
-            features: MixedData {
-                numerical: Matrix::from_shape_vec((n, schema.numerical.len()), nums)
-                    .map_err(|_| "invalid shape")?,
-                categorical: Array2::from_shape_vec((n, schema.categorical.len()), cats)
-                    .map_err(|_| "invalid shape")?,
-            },
-            schema,
-            target: Vector::from_vec(targets),
-        })
+        n += 1;
     }
+    if n == 0 {
+        return Err("empty dataset");
+    }
+    Ok((
+        MixedData {
+            numerical: Matrix::from_shape_vec((n, schema.numerical.len()), nums)
+                .map_err(|_| "invalid shape")?,
+            categorical: Array2::from_shape_vec((n, schema.categorical.len()), cats)
+                .map_err(|_| "invalid shape")?,
+        },
+        targets,
+    ))
 }
 
 /// Mean imputation, standard scaling and full one-hot encoding.
 pub struct MixedRegression;
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 struct Preprocessor {
@@ -142,6 +169,13 @@ impl FitTransform<MixedData<String>> for MixedRegression {
         }
         if x.categorical.iter().any(String::is_empty) {
             return Err("missing category");
+        }
+        if x.numerical
+            .columns()
+            .into_iter()
+            .any(|c| c.iter().all(|v| v.is_nan()))
+        {
+            return Err("all-missing numerical column");
         }
         let imp = SimpleImputer::new(Strategy::Mean).fit(&x.numerical)?;
         if imp.statistics().iter().any(|v| !v.is_finite()) {
@@ -188,7 +222,13 @@ impl Preprocessor {
 impl Transform<MixedData<String>> for WorkflowTransform {
     type Output = Matrix;
     fn transform(&self, x: &MixedData<String>) -> Result<Matrix> {
-        let state = &self.0;
+        self.0.transform(x)
+    }
+}
+
+impl Preprocessor {
+    fn transform(&self, x: &MixedData<String>) -> Result<Matrix> {
+        let state = self;
         let width = state.validate()?;
         let rows = x.numerical.nrows();
         if rows == 0
@@ -274,16 +314,19 @@ impl Workflow {
         Ok(())
     }
     pub fn predict(&self, data: &Dataset) -> Result<Vector> {
+        self.predict_inner(&data.schema, &data.features)
+    }
+    /// Predict from feature-only rows; the schema still identifies the training target.
+    pub fn predict_features(&self, data: &FeatureDataset) -> Result<Vector> {
+        self.predict_inner(&data.schema, &data.features)
+    }
+    fn predict_inner(&self, schema: &Schema, features: &MixedData<String>) -> Result<Vector> {
         self.validate()?;
-        if data.schema != self.schema {
+        if *schema != self.schema {
             return Err("schema mismatch");
         }
-        let x = WorkflowTransform(self.preprocessing.clone()).transform(&data.features)?;
-        let predictions = LinearModel {
-            coef: Vector::from_vec(self.coef.clone()),
-            intercept: self.intercept,
-        }
-        .predict(&x)?;
+        let x = self.preprocessing.transform(features)?;
+        let predictions = x.dot(&ndarray::ArrayView1::from(&self.coef)) + self.intercept;
         if predictions.iter().any(|v| !v.is_finite()) {
             return Err("nonfinite prediction");
         }
@@ -300,14 +343,11 @@ impl Workflow {
         }
         let mean = data.target.mean().ok_or("invalid targets")?;
         let total: f64 = data.target.iter().map(|v| (v - mean).powi(2)).sum();
-        let residual: f64 = data
-            .target
-            .iter()
-            .zip(predictions.iter())
-            .map(|(y, p)| (y - p).powi(2))
-            .sum();
-        let score = 1. - residual / total;
-        if total == 0. || !score.is_finite() {
+        if total == 0. || !total.is_finite() {
+            return Err("undefined score");
+        }
+        let score = crate::metrics::r2_score(&data.target, &predictions)?;
+        if !score.is_finite() {
             return Err("undefined score");
         }
         Ok(score)

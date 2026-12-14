@@ -1,4 +1,4 @@
-use sklearn_rust::workflow::{Dataset, Schema, Workflow};
+use sklearn_rust::workflow::{Dataset, FeatureDataset, Schema, Workflow};
 
 fn schema() -> Schema {
     Schema {
@@ -31,7 +31,47 @@ fn train_score_and_validate_inputs() {
     }
     let empty_numeric =
         Dataset::from_tsv(schema(), "age\tsector\ttarget\n\tprivate\t1\n\tpublic\t2\n").unwrap();
-    assert!(Workflow::fit(&empty_numeric, 1.).is_err());
+    assert!(matches!(
+        Workflow::fit(&empty_numeric, 1.),
+        Err("all-missing numerical column")
+    ));
+    let short = Dataset::from_tsv(schema(), "age\tsector\ttarget\n20\tprivate\t1\n").unwrap();
+    assert!(matches!(model.score(&short), Err("invalid targets")));
+    let constant = Dataset::from_tsv(
+        schema(),
+        "age\tsector\ttarget\n20\tprivate\t1\n30\tpublic\t1\n",
+    )
+    .unwrap();
+    assert!(matches!(model.score(&constant), Err("undefined score")));
+}
+
+#[test]
+fn unlabeled_prediction_uses_training_schema() {
+    let train = Dataset::from_tsv(schema(), include_str!("fixtures/workflow_train.tsv")).unwrap();
+    let labeled = Dataset::from_tsv(schema(), include_str!("fixtures/workflow_test.tsv")).unwrap();
+    let features =
+        FeatureDataset::from_tsv(schema(), include_str!("fixtures/workflow_predict.tsv")).unwrap();
+    let model = Workflow::fit(&train, 0.1).unwrap();
+    assert_eq!(
+        model.predict(&labeled).unwrap(),
+        model.predict_features(&features).unwrap()
+    );
+    for invalid in [
+        "sector\tage\nprivate\t25\n",
+        "age\tsector\ttarget\n25\tprivate\t2\n",
+        "age\tsector\n25\t\n",
+        "age\tsector\ninf\tprivate\n",
+        "age\tsector\n",
+    ] {
+        assert!(FeatureDataset::from_tsv(schema(), invalid).is_err());
+    }
+    let mut changed = schema();
+    changed.target = "different".into();
+    let incompatible = FeatureDataset::from_tsv(changed, "age\tsector\n25\tprivate\n").unwrap();
+    assert!(matches!(
+        model.predict_features(&incompatible),
+        Err("schema mismatch")
+    ));
 }
 
 #[cfg(feature = "serde")]
@@ -45,6 +85,12 @@ fn persistence_roundtrip_and_corruption() {
     assert_eq!(
         model.predict(&test).unwrap(),
         restored.predict(&test).unwrap()
+    );
+    let features =
+        FeatureDataset::from_tsv(schema(), include_str!("fixtures/workflow_predict.tsv")).unwrap();
+    assert_eq!(
+        model.predict_features(&features).unwrap(),
+        restored.predict_features(&features).unwrap()
     );
     for (field, replacement) in [
         ("version", serde_json::json!(2)),
