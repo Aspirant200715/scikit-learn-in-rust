@@ -1,4 +1,5 @@
-//! Gaussian process regression (Rasmussen and Williams, Algorithm 2.1).
+//! Gaussian process regression and fixed-kernel Laplace classification.
+//! For regression (Rasmussen and Williams, Algorithm 2.1):
 //! Kernel hyperparameters live in log space and are fitted by maximizing the
 //! log marginal likelihood with L-BFGS kept inside the log bounds, from the
 //! initial kernel and from seeded restarts drawn uniformly within the bounds.
@@ -9,8 +10,11 @@ use std::ops::{Add, Mul};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_kernel as backend;
-#[cfg(feature = "full")]
-pub use ferrolearn_kernel::{FittedGaussianProcessClassifier, GaussianProcessClassifier};
+
+mod classifier;
+pub use classifier::{
+    FittedGaussianProcessClassifier, GaussianProcessClassifier, LaplaceDiagnostics,
+};
 
 /// Default hyperparameter bounds, as in scikit-learn.
 pub const BOUNDS: (f64, f64) = (1e-5, 1e5);
