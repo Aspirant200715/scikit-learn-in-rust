@@ -15,6 +15,7 @@ import {windFits,frontFits,normalSites,supportFits,audioFits,factorFits} from ".
 import {noteFits,pickupFits,topicFits} from "./nonnegative-data.js";
 import {brushMarks,brushFits,thermalFits} from "./sparse-data.js";
 import {parcelFits,rainScale} from "./marginal-data.js";
+import {contourFits,gateCounts,reviews,cityMean} from "./feature-data.js";
 
 // Two-feature examples for the model lab. Surface coordinates are in [0,1]².
 const sq = (x,z,[a,b]) => (x-a)**2 + (z-b)**2;
@@ -558,6 +559,63 @@ function rainfall(percent) {
     probe,height:probe,pitch:.67,
     pins:[[.31,.67,"STORM"],[.78,.29,"FRONT"]],
     readout:`Fitted λ ${lambda.toFixed(3)} · front height ${(100*probe(.78,.29)).toFixed(1)}% of peak`
+  };
+}
+
+function contours(k) {
+  const [edges,mae]=contourFits[k-2];
+  const probe=(x,z)=>{
+    const h=1000*(.29*Math.exp(-26*(z-.82+.63*x)**2)+.68*Math.exp(-29*sq(x,z,[.29,.65]))
+                  +.46*Math.exp(-38*sq(x,z,[.74,.33])));
+    let i=0;
+    while(i<edges.length-2 && h>=edges[i+1]) i++;
+    return (edges[i]+edges[i+1])/2000;
+  };
+  return {
+    height:probe,probe,pitch:.69,
+    pins:[[.29,.65,"SUMMIT"],[.53,.48,"PASS"]],
+    readout:`${k} elevation bands · mean absolute error ${mae.toFixed(1)} m`
+  };
+}
+
+// On a uniform grid the Cox–de Boor recurrence only needs the fractional
+// position in the current interval. Shift to center the same rush hours.
+function clockBasis(t,n,d) {
+  const u=t*n+(1-d)/2, start=Math.floor(u), f=u-start;
+  let weights=[1];
+  for(let r=1;r<=d;r++) {
+    const next=new Array(r+1).fill(0);
+    weights.forEach((w,i)=>{
+      next[i]+=w*(1+i-f)/r;
+      next[i+1]+=w*(r-1-i+f)/r;
+    });
+    weights=next;
+  }
+  return weights.map((w,i)=>[(start+i+n)%n,w]);
+}
+
+function rushHours(d) {
+  const probe=(x,z)=>{
+    const hours=clockBasis(x,12,d), days=clockBasis(z,7,d);
+    let riders=0;
+    for(const [j,b] of days) for(const [i,a] of hours) riders+=a*b*gateCounts[j][i];
+    return riders/1000;
+  };
+  return {
+    height:probe,probe,pitch:.73,
+    pins:[[4/12,2/7,"WED 08:00"],[6/12,5/7,"SAT 12:00"]],
+    readout:`Wednesday 08:00 · ${Math.round(1000*probe(4/12,2/7))} riders · Saturday noon · ${Math.round(1000*probe(6/12,5/7))}`
+  };
+}
+
+function cafeScores(prior) {
+  const grid=reviews.map(([count,total])=>((total+prior*cityMean)/(count+prior)-1)/4);
+  const probe=interpolate(grid);
+  const stars=(x,z)=>(1+4*probe(x,z)).toFixed(2);
+  return {
+    height:probe,probe,pitch:.69,
+    pins:[[3/16,10/16,"1 REVIEW"],[12/16,5/16,"60 REVIEWS"]],
+    readout:`1 review · ${stars(3/16,10/16)} stars · 60 reviews · ${stars(12/16,5/16)} stars`
   };
 }
 
@@ -1137,5 +1195,23 @@ export const models = [
     title:"What does a downpour hide?",
     text:"Height starts as rainfall above a 1 mm baseline. One intense storm makes a weaker front hard to see. Rust fits a Box–Cox exponent to 4,225 positive readings. Blend toward the transformed map, keeping the peak at the same height in both views.",
     label:"Box–Cox %",range:[0,100,5,45]
+  },
+  {
+    id:"bins",name:"K-bins discretizer",build:contours,
+    title:"How many elevation bands preserve a mountain pass?",
+    text:"Rust groups 4,225 elevations with one-dimensional k-means. Each terrace shows the midpoint of a band. Change the number of bands and watch the pass between the summits. The error measures how far the map moves each reading, on average.",
+    label:"Bands",range:[2,10,1,6]
+  },
+  {
+    id:"splines",name:"Periodic splines",build:rushHours,
+    title:"When does the station fill up?",
+    text:"The axes cover 24 hours and seven days starting Monday. Height estimates rider counts. Periodic splines blend nearby time slots across midnight and the end of the week. Start at degree zero to see the original two-hour blocks, then smooth the rush-hour peaks.",
+    label:"Degree",range:[0,5,1,3]
+  },
+  {
+    id:"target-encoding",name:"Target encoding",build:cafeScores,
+    title:"How much is a five-star rating worth?",
+    text:"Each point on this city grid represents a café. Two cafés earn five stars, one from a single review and one from sixty. Height shows the score for a future visit. Add the equivalent of several city-average reviews and see which rating changes more.",
+    label:"Prior reviews",range:[0,20,1,3]
   }
 ];

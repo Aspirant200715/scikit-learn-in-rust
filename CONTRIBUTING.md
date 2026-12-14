@@ -75,6 +75,9 @@ atoms and expands the nonzero loadings, checking each slider setting.
 `examples/marginal_surfaces.rs` fits delivery quantiles and a rainfall
 power map. The viewer recomputes the ranks and transformed heights from
 the landmarks and exponent, then checks them against Rust predictions.
+`examples/feature_surfaces.rs` fits terrain bands, hourly and weekly spline
+bases, and café target means. Browser probes check bucket boundaries, cycle
+wrapping and prior smoothing at every slider setting.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
 the WebGL-free fallback and PNG downloads, then compiles and runs the rendered

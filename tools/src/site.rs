@@ -122,6 +122,7 @@ pub fn stage() -> Result<()> {
         ("nonnegative", "nonnegative_surfaces"),
         ("sparse", "sparse_surfaces"),
         ("marginal", "marginal_surfaces"),
+        ("feature", "feature_surfaces"),
     ] {
         let data = fs::File::create(out.join(format!("{name}-data.js")))?;
         super::run(

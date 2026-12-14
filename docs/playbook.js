@@ -1565,6 +1565,67 @@ rain = [[1],[2],[3],[4],[8],[40]]
 fit = PowerTransformer("box-cox", standardize=False).fit(rain)
 print("Exponent:", fit.lambdas_[0])
 print("Transformed:", fit.transform(rain))`
+  },
+  {
+    title: "Can you recover the original elevation from its band?",
+    text: "Six heights fall into three groups. K-means places a boundary halfway between each pair of neighboring centers. The inverse transform returns the midpoint of each interval, so readings in the same band are indistinguishable.",
+    try: "Replace k-means with uniform spacing. Which heights change bands? Compare the midpoints returned by each method.",
+    imports: "preprocessing::{BinStrategy, KBinsDiscretizer}",
+    rust: `let heights = array![[0.],[10.],[45.],[50.],[80.],[100.]];
+let cfg = KBinsDiscretizer {
+    strategy: BinStrategy::KMeans, ..KBinsDiscretizer::new(3)
+};
+let fit = cfg.fit(&heights)?;
+let codes = fit.transform(&heights)?;
+println!("Edges: {:?}", fit.bin_edges());
+println!("Recovered: {}", fit.inverse_transform(&codes)?);`,
+    python: `from sklearn_rust import KBinsDiscretizer
+
+heights = [[0],[10],[45],[50],[80],[100]]
+fit = KBinsDiscretizer(3, strategy="kmeans", encode="ordinal").fit(heights)
+codes = fit.transform(heights)
+print("Edges:", fit.bin_edges_)
+print("Recovered:", fit.inverse_transform(codes))`
+  },
+  {
+    title: "How far apart are 23:00 and 01:00?",
+    text: "A clock wraps around. A periodic spline represents 23:00 and −01:00 with the same weights, and midnight matches 24:00. Each input activates only a few neighboring features. A linear model can combine these features to learn a smooth daily cycle.",
+    try: "Change the extrapolation to constant. Compare the first and last rows again. What happened to the midnight boundary?",
+    imports: "preprocessing::{SplineExtrapolation, SplineTransformer}",
+    rust: `let cfg = SplineTransformer {
+    extrapolation: SplineExtrapolation::Periodic,
+    ..SplineTransformer::new(7, 3)
+};
+let fit = cfg.fit(&array![[0.],[24.]])?;
+let times = array![[-1.],[0.],[1.],[24.],[23.]];
+println!("Clock weights: {}", fit.transform(&times)?);`,
+    python: `from sklearn_rust import SplineTransformer
+
+fit = SplineTransformer(7, 3, extrapolation="periodic").fit([[0],[24]])
+times = [[-1],[0],[1],[24],[23]]
+print("Clock weights:", fit.transform(times))`
+  },
+  {
+    title: "Can a café’s first review predict itself?",
+    text: "If you train a predictor using the café’s average score, a single review can reveal its own target. Cross-fitting holds out a group of reviews at a time. A café absent from the other folds gets their overall mean. The fitted map uses all reviews for future visits.",
+    try: "Compare the first row in both outputs. Increase smooth from 0 to 4. Which number changes, and why?",
+    imports: "preprocessing::{TargetEncoder, TargetType}",
+    rust: `let cafe = array![["A"],["B"],["B"],["B"],["C"],["C"]];
+let stars = array![5.,4.,2.,4.,3.,3.];
+let cfg = TargetEncoder {
+    target_type: TargetType::Continuous, smooth: Some(0.),
+    cv: 3, shuffle: false, ..Default::default()
+};
+let (fit, train) = cfg.fit_transform(&cafe, &stars)?;
+println!("Training: {train}");
+println!("Future visits: {}", fit.transform(&cafe)?);`,
+    python: `from sklearn_rust import TargetEncoder
+
+cafe = [["A"],["B"],["B"],["B"],["C"],["C"]]
+stars = [5,4,2,4,3,3]
+fit = TargetEncoder(target_type="continuous", smooth=0, cv=3, shuffle=False)
+print("Training:", fit.fit_transform(cafe, stars))
+print("Future visits:", fit.transform(cafe))`
   }
 ];
 
