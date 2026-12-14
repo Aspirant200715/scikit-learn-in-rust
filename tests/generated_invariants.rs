@@ -1,4 +1,4 @@
-use ndarray::s;
+use ndarray::{ShapeBuilder, s};
 use sklearn_rust::{
     Matrix, Result, array, csr::CsrMatrix, linear_model::RidgeStats, naive_bayes::MultinomialNB,
     preprocessing::StandardScaler, *,
@@ -97,7 +97,12 @@ fn generated_stream_partitions_and_layouts_preserve_training_moments() -> Result
         );
     }
 
-    let strided = x.t().to_owned().reversed_axes();
+    let strided = Matrix::from_shape_fn((x.nrows(), x.ncols()).f(), |(i, j)| x[[i, j]]);
+    assert!(
+        !strided.is_standard_layout(),
+        "seed={SEED:#x}: expected a nonstandard strided matrix"
+    );
+    assert_eq!(strided.strides(), &[1, 79], "seed={SEED:#x}: strides");
     let strided_scaler = StandardScaler::fit(&strided)?;
     assert_close(
         &strided_scaler
@@ -177,6 +182,26 @@ fn generated_dense_csr_and_incremental_class_counts_agree() -> Result<()> {
         &batch.predict_proba(&dense)?,
         1e-13,
         "dense/CSR and serial/incremental classification",
+    );
+
+    let query = csr_with_explicit_zeros(&generated_matrix(1_025).slice(s![.., ..4]).to_owned())?;
+    // DiscreteModel::predict_log_proba parallelizes independent query rows
+    // with Rayon; use explicit one- and two-worker pools to exercise both.
+    let serial_pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let parallel_pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(2)
+        .build()
+        .unwrap();
+    let serial = serial_pool.install(|| batch.predict_proba(&query))?;
+    let parallel = parallel_pool.install(|| batch.predict_proba(&query))?;
+    assert_close(
+        &serial,
+        &parallel,
+        1e-14,
+        "one-worker/two-worker query-row predictions",
     );
 
     let before_counts = incremental.class_count().clone();

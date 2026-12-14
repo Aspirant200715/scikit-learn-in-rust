@@ -90,7 +90,29 @@ mod tests {
             test.replace("90, New", "10, ?").as_bytes(),
         )?;
         assert_eq!(a.x, b.x);
+        assert_eq!(a.y, b.y);
         assert_eq!(b.test[[0, 6]], 1.);
+
+        let fit_a = sklearn_rust::linear_model::Ridge::new(1.)
+            .fit(&a.x, &a.y)
+            .map_err(Error::msg)?;
+        let fit_b = sklearn_rust::linear_model::Ridge::new(1.)
+            .fit(&b.x, &b.y)
+            .map_err(Error::msg)?;
+        assert_eq!(fit_a.coef, fit_b.coef);
+        assert_eq!(fit_a.intercept, fit_b.intercept);
+        let predictions_a = fit_a.predict(&a.test).map_err(Error::msg)?;
+        let predictions_b = fit_b.predict(&a.test).map_err(Error::msg)?;
+        let perturbed_a = fit_a.predict(&b.test).map_err(Error::msg)?;
+        let perturbed_b = fit_b.predict(&b.test).map_err(Error::msg)?;
+        assert!(
+            (&predictions_a - &predictions_b).mapv(f64::abs).sum() < 1e-12,
+            "changing only the parsed test partition changed predictions on the original test"
+        );
+        assert!(
+            (&perturbed_a - &perturbed_b).mapv(f64::abs).sum() < 1e-12,
+            "changing only the parsed test partition changed predictions on the perturbed test"
+        );
         Ok(())
     }
 }
