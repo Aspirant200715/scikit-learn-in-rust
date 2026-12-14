@@ -47,6 +47,7 @@ pub mod preprocessing;
 pub mod random_projection;
 pub mod semi_supervised;
 pub mod tree;
+pub mod workflow;
 
 #[cfg(feature = "full")]
 mod catalog;
