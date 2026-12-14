@@ -35,6 +35,15 @@ theorem centered_blocks (xs ys : List (Int × Int)) (mx my : Int) :
     ((xs ++ ys).map product).sum = (xs.map product).sum + (ys.map product).sum := by
   simp [List.sum_append]
 
+-- Splitting a row stream at any boundary preserves the centered sufficient
+-- statistic: each side can be accumulated independently and then merged.
+theorem centered_split (rows : List (Int × Int)) (k : Nat) (mx my : Int) :
+    let product := fun (p : Int × Int) => (p.1-mx)*(p.2-my)
+    ((rows.take k).map product).sum + ((rows.drop k).map product).sum =
+      (rows.map product).sum := by
+  simpa [List.take_append_drop] using
+    (centered_blocks (rows.take k) (rows.drop k) mx my).symm
+
 -- Interpolate a feature value x between two distinct quantile landmarks
 -- a and b, with reference ranks lo and hi. Interpolation on the inverse
 -- map recovers x after clearing both spans.
