@@ -47,6 +47,8 @@ struct TheoremRef {
 #[derive(Clone, Debug, Deserialize)]
 struct BenchmarkRef {
     case: String,
+    #[serde(default)]
+    report: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -80,6 +82,29 @@ struct Experiment {
     threads: u64,
     repeats: u64,
     parameters: String,
+    #[serde(default)]
+    train_prefix: Option<u64>,
+    #[serde(default)]
+    batch_rows: Option<u64>,
+    #[serde(default)]
+    average: Option<bool>,
+    scores: Vec<Score>,
+    comparison: Comparison,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Score {
+    name: String,
+    rust: f64,
+    python: f64,
+    #[serde(default)]
+    dummy: Option<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Comparison {
+    name: String,
+    value: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -117,7 +142,16 @@ struct DashboardBenchmark {
     seed: u64,
     threads: u64,
     repeats: u64,
+    train_prefix: Option<u64>,
+    batch_rows: Option<u64>,
+    average: Option<bool>,
     options: String,
+    primary_metric: String,
+    rust_score: f64,
+    upstream_score: f64,
+    dummy_score: Option<f64>,
+    output_gap_name: String,
+    output_gap: f64,
     date: String,
     system: String,
     reference: String,
@@ -157,6 +191,43 @@ fn mentions_identifier(contents: &str, name: &str) -> bool {
         !before.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
             && !after.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
     })
+}
+
+fn benchmark_command(experiment: &Experiment) -> String {
+    let mut command = format!(
+        "cargo xtask benchmark {} --seed {} --threads {} --repeats {}",
+        experiment.case, experiment.seed, experiment.threads, experiment.repeats
+    );
+    if let Some(rows) = experiment.train_prefix {
+        command.push_str(&format!(" --train-rows {rows}"));
+    }
+    if let Some(rows) = experiment.batch_rows {
+        command.push_str(&format!(" --batch-rows {rows}"));
+    }
+    if experiment.average == Some(true) {
+        command.push_str(" --average");
+    }
+    command
+}
+
+fn benchmark_report_path(reference: &BenchmarkRef) -> Result<&str> {
+    let Some(path) = reference.report.as_deref() else {
+        return Ok(REPORT);
+    };
+    let filename = path
+        .strip_prefix("docs/reliability/runs/")
+        .unwrap_or_default();
+    ensure!(
+        !filename.is_empty()
+            && !filename.contains('/')
+            && path.ends_with(".json")
+            && Path::new(path)
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_))),
+        "archived benchmark reports must be under docs/reliability/runs/: {path}"
+    );
+    checked_path(path)?;
+    Ok(path)
 }
 
 fn iso_date(seconds: i64) -> String {
@@ -230,16 +301,6 @@ fn build() -> Result<Dashboard> {
         !report.system.trim().is_empty() && !report.reference.trim().is_empty(),
         "benchmark report must include both runtime versions"
     );
-    let cases: std::collections::BTreeSet<_> = report
-        .experiments
-        .iter()
-        .map(|experiment| experiment.case.as_str())
-        .collect();
-    ensure!(
-        cases.len() == report.experiments.len(),
-        "benchmark report contains duplicate case identifiers"
-    );
-
     let inventory_names: std::collections::BTreeSet<_> = inventory
         .iter()
         .map(|e| (e.module.as_str(), e.name.as_str()))
@@ -337,6 +398,25 @@ fn build() -> Result<Dashboard> {
         );
         if let Some(curated) = &curated {
             for reference in &curated.benchmarks {
+                let report_path = benchmark_report_path(reference)?;
+                let report = if report_path == REPORT {
+                    report.clone()
+                } else {
+                    read_json(report_path)?
+                };
+                ensure!(
+                    !report.system.trim().is_empty() && !report.reference.trim().is_empty(),
+                    "benchmark report must include both runtime versions: {report_path}"
+                );
+                let cases: std::collections::BTreeSet<_> = report
+                    .experiments
+                    .iter()
+                    .map(|experiment| experiment.case.as_str())
+                    .collect();
+                ensure!(
+                    cases.len() == report.experiments.len(),
+                    "benchmark report contains duplicate case identifiers: {report_path}"
+                );
                 let experiment = report
                     .experiments
                     .iter()
@@ -348,7 +428,15 @@ fn build() -> Result<Dashboard> {
                         && experiment.test > 0
                         && experiment.features > 0
                         && experiment.repeats > 0
-                        && !experiment.parameters.trim().is_empty(),
+                        && !experiment.parameters.trim().is_empty()
+                        && !experiment.scores.is_empty()
+                        && experiment.scores.iter().all(|score| {
+                            !score.name.trim().is_empty()
+                                && score.rust.is_finite()
+                                && score.python.is_finite()
+                                && score.dummy.is_none_or(f64::is_finite)
+                        })
+                        && !experiment.comparison.name.trim().is_empty(),
                     "benchmark {} names {}, not {}",
                     reference.case,
                     experiment.model,
@@ -364,12 +452,21 @@ fn build() -> Result<Dashboard> {
                     seed: experiment.seed,
                     threads: experiment.threads,
                     repeats: experiment.repeats,
+                    train_prefix: experiment.train_prefix,
+                    batch_rows: experiment.batch_rows,
+                    average: experiment.average,
                     options: experiment.parameters.clone(),
+                    primary_metric: experiment.scores[0].name.clone(),
+                    rust_score: experiment.scores[0].rust,
+                    upstream_score: experiment.scores[0].python,
+                    dummy_score: experiment.scores[0].dummy,
+                    output_gap_name: experiment.comparison.name.clone(),
+                    output_gap: experiment.comparison.value,
                     date: iso_date(report.unix_seconds),
                     system: report.system.clone(),
                     reference: report.reference.clone(),
-                    report: REPORT.into(),
-                    command: "cargo xtask benchmark all".into(),
+                    report: report_path.into(),
+                    command: benchmark_command(experiment),
                 });
             }
         }
@@ -495,5 +592,64 @@ mod tests {
     fn source_references_match_whole_estimator_identifiers() {
         assert!(mentions_identifier("Ridge::new()", "Ridge"));
         assert!(!mentions_identifier("RidgeCV::new()", "Ridge"));
+    }
+
+    #[test]
+    fn benchmark_reports_are_defaulted_or_confined_to_run_archives() {
+        assert_eq!(
+            benchmark_report_path(&BenchmarkRef {
+                case: "ridge".into(),
+                report: None,
+            })
+            .unwrap(),
+            REPORT
+        );
+        assert!(
+            benchmark_report_path(&BenchmarkRef {
+                case: "ridge".into(),
+                report: Some("docs/reliability/runs/../../report.json".into()),
+            })
+            .is_err()
+        );
+        assert!(
+            benchmark_report_path(&BenchmarkRef {
+                case: "ridge".into(),
+                report: Some("docs/reliability/runs/sub/report.json".into()),
+            })
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn reproduction_command_uses_job_fields_without_low_level_mode() {
+        let experiment = Experiment {
+            case: "criteo".into(),
+            model: "SGDClassifier".into(),
+            name: "Criteo".into(),
+            train: 45_340_617,
+            test: 500_000,
+            features: 1_048_589,
+            seed: 42,
+            threads: 1,
+            repeats: 3,
+            parameters: "averaged".into(),
+            train_prefix: Some(45_340_617),
+            batch_rows: Some(8192),
+            average: Some(false),
+            scores: vec![],
+            comparison: Comparison {
+                name: "gap".into(),
+                value: 0.0,
+            },
+        };
+        assert_eq!(
+            benchmark_command(&experiment),
+            "cargo xtask benchmark criteo --seed 42 --threads 1 --repeats 3 --train-rows 45340617 --batch-rows 8192"
+        );
+        let averaged = Experiment {
+            average: Some(true),
+            ..experiment
+        };
+        assert!(benchmark_command(&averaged).ends_with("--batch-rows 8192 --average"));
     }
 }

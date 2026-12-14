@@ -4,7 +4,8 @@
 
 [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) ·
 [All scores and ratios](docs/benchmarks/README.md) ·
-[CSV](docs/benchmarks/report.csv) · [Raw trials and environment](docs/benchmarks/report.json)
+[CSV](docs/benchmarks/report.csv) · [Raw trials and environment](docs/benchmarks/report.json) ·
+[Learner evidence dashboard](docs/reliability/index.html) · [Scaling lessons](#scaling-lessons)
 
 From a checkout with stable Rust and [uv](https://docs.astral.sh/uv/), run:
 
@@ -515,6 +516,22 @@ can reflect system load or allocator reuse.
 | Churn probabilities | 0.440 → 0.095 ms | Write both probabilities directly. The [tail tests](tests/classify.rs) cover confident predictions where subtracting from one loses precision. |
 | K-means fit | 2.567 → 1.178 ms | [Reuse assignments](src/cluster/centroid.rs) and check whether any label changed. Both implementations found the same partition. |
 | Ridge fit | 3.376 → 2.574 ms | [Center one block at a time](src/linear_model.rs) using the shard means. Check the result against [an independent SVD solve](tests/stream.rs). |
+
+### Scaling lessons
+
+The [sensor scaling run](docs/benchmarks/report.json) fits `StandardScaler` on
+200,000 rows and checks 50,000 held-out rows. Its diagnostics are the worst
+absolute transformed-column mean and the largest population-standard-deviation
+deviation from one. They describe this finite test split; exact zero is not an
+expected outcome.
+
+The [centered-merge identity](proofs/Streaming.lean) is useful when deriving
+streaming sufficient statistics: shard means can be reconciled with a
+cross-product correction, avoiding a second pass over all rows. It is an exact
+algebraic identity, not a statement about floating-point execution or the
+benchmark result. The proof does not establish that an implementation meets
+its assumptions, nor does it cover rounding, overflow, missing values or
+solver tolerances. Use numerical tests and measurements for those questions.
 
 For a math exercise, compare the [per-query sum](proofs/Neighbors.lean),
 [binary residual](proofs/Coordinate.lean) and [centered cross-products](proofs/Streaming.lean)

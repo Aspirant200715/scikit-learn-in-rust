@@ -118,12 +118,21 @@
           "seed": 42,
           "threads": 1,
           "repeats": 7,
+          "train_prefix": null,
+          "batch_rows": null,
+          "average": null,
           "options": "4 fixed initial centers, one Lloyd run, tol = 1e-4",
+          "primary_metric": "Adjusted Rand",
+          "rust_score": 0.7699677895554409,
+          "upstream_score": 0.7699677895554409,
+          "dummy_score": null,
+          "output_gap_name": "Partition ARI",
+          "output_gap": 1.0,
           "date": "2026-12-14",
           "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
           "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
           "report": "docs/benchmarks/report.json",
-          "command": "cargo xtask benchmark all"
+          "command": "cargo xtask benchmark kmeans --seed 42 --threads 1 --repeats 7"
         }
       ]
     },
@@ -701,12 +710,21 @@
           "seed": 42,
           "threads": 1,
           "repeats": 7,
+          "train_prefix": null,
+          "batch_rows": null,
+          "average": null,
           "options": "16 bootstrap trees, depth ≤ 10, all features",
+          "primary_metric": "RMSE",
+          "rust_score": 26.48443052285049,
+          "upstream_score": 26.63180100432345,
+          "dummy_score": null,
+          "output_gap_name": "Prediction gap RMSE",
+          "output_gap": 6.869910672932336,
           "date": "2026-12-14",
           "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
           "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
           "report": "docs/benchmarks/report.json",
-          "command": "cargo xtask benchmark all"
+          "command": "cargo xtask benchmark forest --seed 42 --threads 1 --repeats 7"
         }
       ]
     },
@@ -1295,12 +1313,21 @@
           "seed": 42,
           "threads": 1,
           "repeats": 7,
+          "train_prefix": null,
+          "batch_rows": null,
+          "average": null,
           "options": "L-BFGS, C = 1, tol = 1e-7, predict_proba",
+          "primary_metric": "Log loss",
+          "rust_score": 0.4160123865743795,
+          "upstream_score": 0.41601238791018025,
+          "dummy_score": null,
+          "output_gap_name": "Max absolute gap",
+          "output_gap": 4.477996815577257e-7,
           "date": "2026-12-14",
           "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
           "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
           "report": "docs/benchmarks/report.json",
-          "command": "cargo xtask benchmark all"
+          "command": "cargo xtask benchmark logistic --seed 42 --threads 1 --repeats 7"
         }
       ]
     },
@@ -1449,12 +1476,21 @@
           "seed": 42,
           "threads": 1,
           "repeats": 7,
+          "train_prefix": null,
+          "batch_rows": null,
+          "average": null,
           "options": "α = 1, intercept",
+          "primary_metric": "RMSE",
+          "rust_score": 1.5024280743398124,
+          "upstream_score": 1.5024280743398146,
+          "dummy_score": null,
+          "output_gap_name": "Max absolute gap",
+          "output_gap": 2.9842794901924213e-13,
           "date": "2026-12-14",
           "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
           "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
           "report": "docs/benchmarks/report.json",
-          "command": "cargo xtask benchmark all"
+          "command": "cargo xtask benchmark ridge --seed 42 --threads 1 --repeats 7"
         }
       ]
     },
@@ -1834,12 +1870,21 @@
           "seed": 42,
           "threads": 1,
           "repeats": 7,
+          "train_prefix": null,
+          "batch_rows": null,
+          "average": null,
           "options": "UCI digits, k = 5, uniform Euclidean vote",
+          "primary_metric": "Accuracy",
+          "rust_score": 0.975,
+          "upstream_score": 0.975,
+          "dummy_score": null,
+          "output_gap_name": "Label agreement",
+          "output_gap": 1.0,
           "date": "2026-12-14",
           "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
           "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
           "report": "docs/benchmarks/report.json",
-          "command": "cargo xtask benchmark all"
+          "command": "cargo xtask benchmark digits --seed 42 --threads 1 --repeats 7"
         }
       ]
     },
@@ -1889,12 +1934,21 @@
           "seed": 42,
           "threads": 1,
           "repeats": 7,
+          "train_prefix": null,
+          "batch_rows": null,
+          "average": null,
           "options": "Exact Gaussian, h = 0.45, score_samples",
+          "primary_metric": "Mean log density",
+          "rust_score": -5.718908844141215,
+          "upstream_score": -5.7189088441416285,
+          "dummy_score": null,
+          "output_gap_name": "Max absolute gap",
+          "output_gap": 1.4637180356658064e-12,
           "date": "2026-12-14",
           "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
           "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
           "report": "docs/benchmarks/report.json",
-          "command": "cargo xtask benchmark all"
+          "command": "cargo xtask benchmark kde --seed 42 --threads 1 --repeats 7"
         }
       ]
     },
@@ -2241,12 +2295,21 @@
           "seed": 42,
           "threads": 1,
           "repeats": 7,
+          "train_prefix": null,
+          "batch_rows": null,
+          "average": null,
           "options": "Center and scale, transform held-out rows",
+          "primary_metric": "Max |mean|",
+          "rust_score": 0.007950990351481176,
+          "upstream_score": 0.007950990351594533,
+          "dummy_score": null,
+          "output_gap_name": "Max absolute gap",
+          "output_gap": 4.2810199829546036e-13,
           "date": "2026-12-14",
           "system": "MacOS 26.4.1 aarch64 · Apple M5 Pro · 18 available CPUs · 64.0 GiB RAM · rustc 1.100.1 (20ddd0171 2026-11-25) (Homebrew) · release",
           "reference": "CPython 3.12.16 · scikit-learn 1.10.0 · NumPy 2.3.5 · SciPy 1.18.1",
           "report": "docs/benchmarks/report.json",
-          "command": "cargo xtask benchmark all"
+          "command": "cargo xtask benchmark scale --seed 42 --threads 1 --repeats 7"
         }
       ]
     },
