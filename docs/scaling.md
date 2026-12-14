@@ -41,6 +41,34 @@ The [Lean identity](../proofs/Neighbors.lean) covers the lane calculation;
 [Rust cases](../tests/neighbors.rs) exercise short panels, ties, layouts and
 extreme norms. Layouts outside the fast path can still use scalar search.
 
+### Is it worth optimizing the vote?
+
+With MNIST in the verified cache, run `cargo xtask profile-neighbors`.
+The [Rust profiler](../benchmarks/src/real/profile_neighbors.rs) reads digits
+from the pinned scikit-learn package. It takes the first 32 held-out queries
+from each split and runs one warm-up followed by seven single-thread trials
+in rotating order. These are medians in **milliseconds per 32 queries**:
+
+| Training set | Scalar distances | 8 lanes | 8 lanes, tile 256 | 8 lanes, tile 32 | Select five | Vote |
+|---|---:|---:|---:|---:|---:|---:|
+| Digits, 1,437 × 64 | 0.964 | 0.437 | 0.464 | 0.464 | 0.043 | 0.000310 |
+| MNIST, 60,000 × 784 | 649.02 | 136.24 | 137.64 | 140.68 | 0.563 | 0.000240 |
+
+Each tile reuses 256 or 32 training rows across four panels. Neither size
+improved the median here. Distance computation dominated even after packing
+the queries. All squared distances agreed exactly with scalar evaluation;
+the selected IDs, distances and labels matched the public Rust estimators.
+
+The profiler isolates the arithmetic: it packs queries before timing, stores
+two fixed-size batches of squared distances for comparison and replay
+(29.3 MiB total on MNIST), and averages 1,024 vote passes per trial. The
+estimator combines distance and selection without these buffers. Use the
+full paired runs above for end-to-end prediction and memory. An independent
+[M1 Pro experiment by WamiqAdnan](https://github.com/dmoliveira/scikit-learn-in-rust/pull/36)
+also tested widths beyond the current 1,024-feature limit.
+
+## How much do validation and allocations cost?
+
 On 116,203 Covertype test rows, checking dense inputs once avoids six
 rescans. Writing directly into seven output columns avoids seven temporary
 vectors. The [allocation profile](profile-dense.md) separates these effects
