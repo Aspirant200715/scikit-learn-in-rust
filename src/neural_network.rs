@@ -3,6 +3,18 @@
 //! See `docs/mlp.md` for options, continuation semantics and an example.
 use crate::{Array1, Labels, Matrix, Result, Vector, check, classes, mt19937::Mt19937, supervised};
 
+pub mod rbm;
+/// The original FerroLearn neural-network backend.
+#[cfg(feature = "full")]
+pub use ferrolearn_neural as backend;
+pub use rbm::{RbmFit, RbmOptions};
+
+/// Bernoulli restricted Boltzmann machine; see [`rbm`] for inputs and limits.
+#[derive(Clone, Debug, Default)]
+pub struct BernoulliRBM {
+    pub options: RbmOptions,
+}
+
 /// Activation used in every hidden layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Activation {
