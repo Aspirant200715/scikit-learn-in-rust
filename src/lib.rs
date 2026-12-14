@@ -41,6 +41,7 @@ pub mod model_selection;
 mod mt19937;
 pub mod naive_bayes;
 pub mod neighbors;
+pub mod neural_network;
 mod parallel;
 pub mod pipeline;
 pub mod preprocessing;

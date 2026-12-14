@@ -5,8 +5,6 @@ pub use ferrolearn_datasets as datasets;
 #[doc(inline)]
 pub use ferrolearn_kernel as gaussian_process;
 #[doc(inline)]
-pub use ferrolearn_neural as neural_network;
-#[doc(inline)]
 pub use ferrolearn_sparse as sparse;
 
 pub mod calibration {
@@ -23,11 +21,5 @@ pub mod multiclass {
 pub mod multioutput {
     pub use ferrolearn_model_sel::{
         ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
-    };
-}
-pub mod svm {
-    pub use ferrolearn_linear::{
-        Kernel, LinearKernel, LinearSVC, LinearSVR, NuSVC, NuSVR, OneClassSVM, PolynomialKernel,
-        RbfKernel, SVC, SVR, SigmoidKernel,
     };
 }
