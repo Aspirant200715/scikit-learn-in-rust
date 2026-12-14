@@ -1,7 +1,7 @@
 //! Least squares, additive ridge statistics and sparse coordinate descent.
 use crate::{Axis, Labels, Matrix, Result, Vector, check, csr::Features};
 use nalgebra::{DMatrix, DVector};
-use ndarray::{ArrayView1, ArrayView2};
+use ndarray::{ArrayView1, ArrayView2, Zip, linalg::general_mat_mul, s};
 use rayon::prelude::*;
 
 mod active;
@@ -156,16 +156,40 @@ impl RidgeStats {
     }
 
     fn shard(x: ArrayView2<f64>, y: ArrayView1<f64>) -> Result<Self> {
-        if x.iter().chain(&y).any(|v| !v.is_finite()) {
+        if !crate::finite_matrix(x) || y.iter().any(|v| !v.is_finite()) {
             return Err("X and y must be finite");
         }
         let mx = x.mean_axis(Axis(0)).unwrap();
         let my = y.mean().unwrap();
-        let xc = &x - &mx;
+        // Center before multiplying, even for inputs with large offsets.
+        // Reuse at most 128 KiB (or one wide row) for the centered design.
+        let p = x.ncols();
+        let rows = (16384 / p).clamp(1, x.nrows());
+        let mut block = Matrix::zeros((rows, p));
+        let mut gram = Matrix::zeros((p, p));
+        let mut rhs = Vector::zeros(p);
+        for (features, targets) in x
+            .axis_chunks_iter(Axis(0), rows)
+            .zip(y.axis_chunks_iter(Axis(0), rows))
+        {
+            let mut z = block.slice_mut(s![..features.nrows(), ..]);
+            Zip::from(&mut z)
+                .and(features)
+                .and_broadcast(&mx)
+                .for_each(|out, &v, &mean| *out = v - mean);
+            let b = rhs.as_slice_mut().unwrap();
+            for (row, &target) in z.as_slice().unwrap().chunks_exact(p).zip(targets) {
+                let residual = target - my;
+                for (sum, &value) in b.iter_mut().zip(row) {
+                    *sum += value * residual;
+                }
+            }
+            general_mat_mul(1., &z.t(), &z, 1., &mut gram);
+        }
         Ok(Self {
             count: x.nrows(),
-            gram: xc.t().dot(&xc),
-            rhs: xc.t().dot(&(&y - my)),
+            gram,
+            rhs,
             mx,
             my,
         })

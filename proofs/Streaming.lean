@@ -28,6 +28,13 @@ theorem centered_merge (a b x y u v : Int) :
       a*b*(y-x)*(v-u) := by
   grind
 
+-- With the same shard means throughout, we can form XᵀX and Xᵀy from
+-- independent blocks of centered rows without another mean correction.
+theorem centered_blocks (xs ys : List (Int × Int)) (mx my : Int) :
+    let product := fun (p : Int × Int) => (p.1-mx)*(p.2-my)
+    ((xs ++ ys).map product).sum = (xs.map product).sum + (ys.map product).sum := by
+  simp [List.sum_append]
+
 -- Interpolate a feature value x between two distinct quantile landmarks
 -- a and b, with reference ranks lo and hi. Interpolation on the inverse
 -- map recovers x after clearing both spans.

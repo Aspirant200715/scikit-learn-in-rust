@@ -28,6 +28,33 @@ fn parallel_shards_match_an_uneven_stream() -> Result<()> {
 }
 
 #[test]
+fn blocked_ridge_matches_svd_with_large_offsets_and_a_short_final_block() -> Result<()> {
+    let mut x = Matrix::from_shape_fn((3013, 17), |(i, j)| {
+        if j == 3 {
+            12.
+        } else {
+            1e6 + ((i * (j + 1)) as f64).sin()
+        }
+    });
+    let mut y = Vector::from_shape_fn(x.nrows(), |i| 2. * x[[i, 5]] - x[[i, 11]] + 4.);
+    let cfg = Ridge::new(0.25);
+    let reference = cfg.solve(&x, y.view().insert_axis(Axis(1)), None, true)?;
+    let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+    for design in [&x, &strided] {
+        let model = cfg.fit(design, &y)?;
+        assert!((&model.coef - &reference.coef.row(0)).mapv(f64::abs).sum() < 1e-8);
+        let error = model.predict(design)? - reference.predict(design)?.column(0);
+        assert!(error.iter().all(|v| v.abs() < 1e-7));
+    }
+    let fit = cfg.fit(&x, &y)?;
+    y[0] = f64::NEG_INFINITY;
+    assert!(cfg.fit(&x, &y).is_err());
+    x[[3012, 16]] = f64::INFINITY;
+    assert!(fit.predict(&x).is_err());
+    Ok(())
+}
+
+#[test]
 fn shards_match_batch_with_offset_and_constant_column() -> Result<()> {
     let x = array![[1001., 5.], [1002., 5.], [1003., 5.], [1004., 5.]];
     let y = array![5., 8., 11., 14.];

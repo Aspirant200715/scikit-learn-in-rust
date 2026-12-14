@@ -49,11 +49,23 @@ mod catalog;
 #[cfg(feature = "full")]
 pub use catalog::*;
 
+// Check packed values in blocks so the inner loop can compare several
+// values at a time. Only the block boundary needs a short-circuit branch.
+fn finite_matrix(x: ndarray::ArrayView2<'_, f64>) -> bool {
+    if let Some(values) = x.as_slice_memory_order() {
+        values
+            .chunks(256)
+            .all(|block| block.iter().fold(true, |ok, v| ok & v.is_finite()))
+    } else {
+        x.iter().all(|v| v.is_finite())
+    }
+}
+
 fn check(x: &Matrix, width: usize) -> Result<()> {
     if x.is_empty() || x.ncols() != width {
         return Err("expected non-empty X with matching feature count");
     }
-    if x.iter().any(|v| !v.is_finite()) {
+    if !finite_matrix(x.view()) {
         return Err("X must be finite");
     }
     Ok(())
