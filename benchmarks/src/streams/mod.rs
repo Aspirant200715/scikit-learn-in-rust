@@ -30,6 +30,13 @@ const MAX_MINUTES: u32 = 1440;
 enum Command {
     /// Run short, repeatable offline trials and optionally compare with a saved baseline.
     Bench(bench::Settings),
+    /// Inspect two saved bench reports without rerunning the workloads.
+    Compare {
+        baseline: PathBuf,
+        candidate: PathBuf,
+        #[arg(long)]
+        require_equivalent: bool,
+    },
     /// Sample NOAA, Fintraffic and Oslo City Bike once per minute (NOAA every third minute).
     Capture {
         /// Collection window in minutes (1–1440). One poll per source for a one-minute window.
@@ -77,6 +84,11 @@ enum Command {
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     match Command::parse_from(args) {
         Command::Bench(settings) => bench::run(settings),
+        Command::Compare {
+            baseline,
+            candidate,
+            require_equivalent,
+        } => bench::compare(&baseline, &candidate, require_equivalent),
         Command::Capture { minutes, output } => capture(minutes, &output),
         Command::Replay {
             directory,

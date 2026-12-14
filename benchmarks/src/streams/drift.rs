@@ -25,6 +25,21 @@ struct Window {
     persistence_rmse: f64,
 }
 
+impl Report {
+    pub fn same_scenario(&self, other: &Self) -> bool {
+        self.seed == other.seed
+            && self.warmup == other.warmup
+            && self.shift_after == other.shift_after
+            && self.window == other.window
+            && self.threshold == other.threshold
+            && self
+                .windows
+                .iter()
+                .map(|w| w.first_row)
+                .eq(other.windows.iter().map(|w| w.first_row))
+    }
+}
+
 pub(super) fn run() -> Result<Report> {
     with_rate(RATE)
 }

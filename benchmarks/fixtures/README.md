@@ -22,6 +22,38 @@ keeps individual trials and the environment. Use a new output file for each
 run, the same checkout settings, machine and repeat count (default seven).
 Timing is descriptive; CI checks deterministic forecasts without speed gates.
 
+To review the saved optimization experiment without timing anything:
+
+```sh
+cargo xtask streams compare docs/streams/before.json docs/streams/after.json --require-equivalent
+```
+
+### One iteration: avoid unused shuffle state
+
+Ordered updates and singleton batches need no permutation. The earlier code
+still initialized a 624-word random generator on each call. Compare
+[c2095ea](https://github.com/dmoliveira/scikit-learn-in-rust/commit/c2095ea)
+to [bd8fe19](https://github.com/dmoliveira/scikit-learn-in-rust/commit/bd8fe19).
+Both runs used `--repeats 11`, `RAYON_NUM_THREADS=1`, release builds on one
+Apple M5 Pro and the default learning rate 0.05. The first trial was discarded
+in each run. [Before](../../docs/streams/before.json) · [After](../../docs/streams/after.json).
+
+| Workload | Median rows/s before → after | Update p99 before → after | Prediction p99 before → after |
+|---|---:|---:|---:|
+| Sensor loop | 768,819 → 1,392,114 | 1,567 → 335 ns | 42 → 125 ns |
+| Seeded load | 724,713 → 1,402,462 | 1,503 → 251 ns | 42 → 125 ns |
+
+Both sets of forecast scores and all 24 drift windows matched exactly.
+The prediction p99 increased in these runs. These are separate processes on
+a shared machine; a clock tick and OS scheduling matter at this scale.
+The nine-hour paced experiment uses the earlier implementation.
+
+**Try a parameter change.** At `--eta 0.1`, recovery took 256 labels instead
+of 384. Traffic MAE fell 0.041 vehicles/h, but traffic RMSE rose 0.370 and
+bike MAE rose 0.031. A faster recovery is not a universal improvement.
+
+### What each trial measures
+
 - **Sensor loop:** read and check the log once, then measure whole passes
   from fresh models. Count accepted readings. Time includes rejected polls,
   feature construction, delayed labels, scoring, frozen forecasts and

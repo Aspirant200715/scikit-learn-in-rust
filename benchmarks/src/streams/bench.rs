@@ -222,21 +222,68 @@ impl Workload {
 }
 
 impl Report {
+    fn load(path: &Path) -> Result<Self> {
+        let saved: Self = serde_json::from_slice(&read_bounded(path, 128 * 1024)?)?;
+        let repeats = saved.sensors.trials.len() as u32;
+        ensure!(
+            saved.version == VERSION
+                && (3..=31).contains(&repeats)
+                && (1..=4320).contains(&saved.polls_per_pass)
+                && saved.passes_per_trial == ROWS.div_ceil(saved.polls_per_pass)
+                && saved.events_sha256.len() == 64
+                && saved.events_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                && saved.eta > 0.
+                && saved.eta <= 0.5,
+            "invalid bench settings"
+        );
+        let mut accepted = 0;
+        for feed in FEEDS {
+            let q = saved.quality.get(&feed).context("missing feed")?;
+            ensure!(
+                q.scored <= q.updates as usize
+                    && q.updates <= q.accepted
+                    && q.accepted as usize <= saved.polls_per_pass
+                    && if q.scored == 0 {
+                        q.errors.is_empty()
+                    } else {
+                        ["online", "frozen", "persistence"].iter().all(|name| {
+                            q.errors
+                                .get(*name)
+                                .is_some_and(|e| e.mae >= 0. && e.rmse >= 0.)
+                        })
+                    },
+                "invalid score coverage for {feed:?}"
+            );
+            accepted += q.accepted as usize;
+        }
+        ensure!(
+            (1..=saved.polls_per_pass).contains(&accepted),
+            "invalid accepted count"
+        );
+        saved
+            .sensors
+            .validate(accepted * saved.passes_per_trial, repeats)?;
+        saved.generated.validate(ROWS, repeats)?;
+        Ok(saved)
+    }
+
     fn compatible(&self, new: &Self, repeats: u32) -> Result<()> {
         ensure!(
             self.version == new.version
                 && self.events_sha256 == new.events_sha256
                 && self.polls_per_pass == new.polls_per_pass
-                && self.passes_per_trial == new.passes_per_trial,
+                && self.passes_per_trial == new.passes_per_trial
+                && self.drift.same_scenario(&new.drift),
             "incompatible workload or observations"
         );
         ensure!(
             self.system == new.system,
             "different host, compiler or build profile"
         );
-        self.sensors.validate(new.sensors.rows_per_trial, repeats)?;
-        self.generated
-            .validate(new.generated.rows_per_trial, repeats)?;
+        ensure!(
+            self.sensors.trials.len() == repeats as usize,
+            "different repetitions in baseline"
+        );
         for (feed, q) in &new.quality {
             let old = self.quality.get(feed).context("baseline missing a feed")?;
             ensure!(
@@ -245,6 +292,13 @@ impl Report {
                 "different score coverage for {feed:?}"
             );
         }
+        Ok(())
+    }
+
+    fn check_change(&self, old: &Self, require_equivalent: bool) -> Result<()> {
+        let same = old.quality == self.quality && old.drift == self.drift;
+        println!("Identical scores and drift windows: {same}");
+        ensure!(same || !require_equivalent, "numerical results changed");
         Ok(())
     }
 
@@ -310,6 +364,14 @@ impl Report {
     }
 }
 
+pub(super) fn compare(baseline: &Path, candidate: &Path, require_equivalent: bool) -> Result<()> {
+    let old = Report::load(baseline)?;
+    let new = Report::load(candidate)?;
+    old.compatible(&new, new.sensors.trials.len() as u32)?;
+    new.print(Some(&old));
+    new.check_change(&old, require_equivalent)
+}
+
 pub(super) fn run(settings: Settings) -> Result<()> {
     let Settings {
         capture,
@@ -348,7 +410,7 @@ pub(super) fn run(settings: Settings) -> Result<()> {
         },
     };
     let baseline = if let Some(path) = compare {
-        let old: Report = serde_json::from_slice(&read_bounded(&path, 128 * 1024)?)?;
+        let old = Report::load(&path)?;
         old.compatible(&report, repeats)?;
         Some(old)
     } else {
@@ -374,9 +436,7 @@ pub(super) fn run(settings: Settings) -> Result<()> {
         write_new(&path, &report)?;
     }
     if let Some(old) = baseline {
-        let same = old.quality == report.quality && old.drift == report.drift;
-        println!("Identical scores and drift windows: {same}");
-        ensure!(same || !require_equivalent, "numerical results changed");
+        report.check_change(&old, require_equivalent)?;
     }
     Ok(())
 }
@@ -384,6 +444,22 @@ pub(super) fn run(settings: Settings) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_iterations_use_the_same_records_and_numerical_results() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/streams");
+        let old = Report::load(&root.join("before.json"))?;
+        let mut new = Report::load(&root.join("after.json"))?;
+        assert_eq!(old.events_sha256, FIXTURE_SHA256);
+        let n = new.sensors.trials.len() as u32;
+        old.compatible(&new, n)?;
+        new.check_change(&old, true)?;
+        new.drift = drift::with_rate(0.1)?;
+        assert!(new.check_change(&old, true).is_err());
+        new.events_sha256 = "0".repeat(64);
+        assert!(old.compatible(&new, n).is_err());
+        Ok(())
+    }
 
     #[test]
     fn fixture_keeps_the_reference_scores_and_identical_labels_when_tuning() -> Result<()> {
