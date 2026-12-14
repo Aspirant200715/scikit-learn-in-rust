@@ -8,6 +8,8 @@ const RATE: f64 = 0.2;
 
 #[derive(Debug, Default)]
 struct Errors {
+    #[cfg(test)]
+    first_scored: Option<(f64, f64)>,
     count: usize,
     online: f64,
     frozen: f64,
@@ -16,6 +18,8 @@ struct Errors {
 
 impl Errors {
     fn score(&mut self, target: f64, online: f64, frozen: f64, last: f64) {
+        #[cfg(test)]
+        self.first_scored.get_or_insert((online, target));
         self.count += 1;
         self.online += (target - online).powi(2);
         self.frozen += (target - frozen).powi(2);
@@ -70,6 +74,9 @@ mod tests {
         let blocks = experiment();
         assert_eq!(blocks[0].count, BLOCK - 1);
         assert_eq!(blocks[2].count, BLOCK);
+        // Row 32 still uses the old weight when the target flips sign.
+        assert_eq!(blocks[2].first_scored, Some((1.0, -1.0)));
+        assert!(blocks[2].online >= 4.0);
         assert_eq!(blocks[0].rmse()[0], 0.0);
         assert!(blocks[2].rmse()[0] < blocks[2].rmse()[1]);
         assert!(blocks[3].rmse()[0] < blocks[2].rmse()[0]);
