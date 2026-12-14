@@ -82,6 +82,5 @@ Check every ID against `Forest::apply`, which also includes input validation.
 In A the two-worker quartile ranges overlapped (10.458–11.499, 10.149–11.277
 and 10.060–11.085 ms); in B both tiles were slower than query-major order.
 
-These are bounded kernel measurements. The paired large-data runs should
-check Covertype prediction time and parity separately from training, and
-confirm YearPredictionMSD fit time and accuracy on the real split.
+See the [paired large-data runs](scaling.md) for Covertype prediction
+time, YearPredictionMSD fit time and held-out checks on both real splits.
