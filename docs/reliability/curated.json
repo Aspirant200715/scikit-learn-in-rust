@@ -737,7 +737,9 @@
       "module": "linear_model",
       "name": "SGDRegressor",
       "tests": [
-        "benchmarks/tests/solver_reference.rs"
+        "benchmarks/tests/solver_reference.rs",
+        "benchmarks/tests/stream_reference.rs",
+        "tests/stochastic.rs"
       ],
       "theorems": [
         {
@@ -759,6 +761,36 @@
           "name": "online_sgd_response",
           "path": "proofs/Streaming.lean",
           "scope": "An unpenalized squared-loss step with intercept and rate 1/20 changes another prediction by a scaled augmented dot product."
+        },
+        {
+          "name": "forecast_partition",
+          "path": "proofs/Streaming.lean",
+          "scope": "A forecast belongs to exactly one group: answered early, pending at the cutoff, or issued later."
+        },
+        {
+          "name": "prefix_selection",
+          "path": "proofs/Streaming.lean",
+          "scope": "On equally many early targets, choosing the smaller absolute error sum minimizes early MAE. This makes no guarantee about later errors."
+        },
+        {
+          "name": "forecast_group_cost",
+          "path": "proofs/Streaming.lean",
+          "scope": "Errors on unchanged and changed readings together account for the full absolute error."
+        },
+        {
+          "name": "lookback_pruning",
+          "path": "proofs/Streaming.lean",
+          "scope": "Removing traffic readings older than 390 seconds preserves the ordered list of candidates for each later five-minute lookback."
+        },
+        {
+          "name": "scheduled_accounting",
+          "path": "proofs/Streaming.lean",
+          "scope": "When completed plus dropped rows account for the offer, each completed row counts once as on time or late."
+        },
+        {
+          "name": "load_window_folding",
+          "path": "proofs/Streaming.lean",
+          "scope": "Passing state between ordered windows yields the same final state as processing the rows uninterrupted."
         }
       ]
     },
