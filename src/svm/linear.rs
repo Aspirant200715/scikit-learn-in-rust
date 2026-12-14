@@ -31,6 +31,8 @@ impl Default for LinearOptions {
 pub struct LinearSVC {
     /// Use squared hinge loss (default) instead of hinge loss.
     pub squared: bool,
+    /// In multiclass one-vs-rest fits, only the positive class receives
+    /// its multiplier. Binary fits use both class multipliers.
     pub class_weight: ClassWeight,
     pub options: LinearOptions,
 }
@@ -241,7 +243,25 @@ impl LinearSVC {
         for j in 0..k {
             let positive = classes[if k == 1 { 1 } else { j }];
             let signs = y.mapv(|label| if label == positive { 1. } else { -1. });
-            let fit = self.options.solve(x, &signs, &costs, self.squared, None)?;
+            // LIBLINEAR uses the base penalty for the pooled negative
+            // class, retaining the individual sample weights on both sides.
+            let ovr_costs =
+                (k > 1 && !matches!(self.class_weight, ClassWeight::Uniform)).then(|| {
+                    Vector::from_shape_fn(y.len(), |i| {
+                        if y[i] == positive {
+                            costs[i]
+                        } else {
+                            self.options.c * w.map_or(1., |weights| weights[i])
+                        }
+                    })
+                });
+            let fit = self.options.solve(
+                x,
+                &signs,
+                ovr_costs.as_ref().unwrap_or(&costs),
+                self.squared,
+                None,
+            )?;
             coef.row_mut(j).assign(&fit.coef);
             dual_coef.row_mut(j).assign(&fit.dual_coef);
             intercept[j] = fit.intercept;
