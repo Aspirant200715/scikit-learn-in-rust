@@ -83,6 +83,32 @@ fn wide_query_panels_match_individual_searches_including_ties_and_extreme_norms(
 }
 
 #[test]
+fn wide_votes_match_single_queries_for_small_and_large_class_sets() -> Result<()> {
+    let x = Matrix::from_shape_fn((113, 23), |(i, j)| ((i * (j + 11)) as f64).cos());
+    let mut q = Matrix::from_shape_fn((19, 23), |(i, j)| ((i * j) as f64).sin());
+    q.row_mut(8).assign(&x.row(40));
+    for count in [3, 47] {
+        let y = Labels::from_shape_fn(x.nrows(), |i| 100 + (i % count) * 7);
+        for weights in [Weights::Uniform, Weights::Distance] {
+            let fit = KNeighborsClassifier::new()
+                .with_weights(weights)
+                .fit(&x, &y)?;
+            let probs = fit.predict_proba(&q)?;
+            let labels = fit.predict(&q)?;
+            for (i, row) in q.rows().into_iter().enumerate() {
+                let one = row.to_owned().insert_axis(Axis(0));
+                assert_eq!(probs.row(i), fit.predict_proba(&one)?.row(0));
+                assert!((probs.row(i).sum() - 1.).abs() < 1e-12);
+                let best = probs.row(i).iter().copied().fold(0., f64::max);
+                let winner = probs.row(i).iter().position(|&v| v == best).unwrap();
+                assert_eq!(labels[i], fit.classes()[winner]);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn extreme_but_representable_distances_are_not_exact_matches() -> Result<()> {
     for scale in [1e-200, 1e200] {
         let fit = KNeighborsRegressor::new()

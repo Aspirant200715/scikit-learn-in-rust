@@ -1,7 +1,6 @@
 use super::{Graph, Index};
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
+use crate::{Labels, Matrix, Result, Vector, argmax, check, classes, supervised};
 use ndarray::ArrayViewMut1;
-use rayon::prelude::*;
 
 #[cfg(feature = "full")]
 pub use ferrolearn_neighbors::Weights;
@@ -191,7 +190,8 @@ impl FittedKNeighborsClassifier {
         weights: Weights,
         outlier_label: Option<usize>,
     ) -> Result<Self> {
-        let classes = classes(&index.train, &y)?;
+        let mut classes = classes(&index.train, &y)?;
+        classes.shrink_to_fit();
         let encoded = y.mapv_into(|label| classes.binary_search(&label).unwrap());
         Ok(Self {
             index,
@@ -217,7 +217,15 @@ impl FittedKNeighborsClassifier {
                 if edges.is_empty() {
                     return self.outlier_label.ok_or(EMPTY);
                 }
-                let mut votes = Vector::zeros(self.classes.len());
+                // Avoid a heap allocation per query for small class sets.
+                let mut local = [0.; 32];
+                let mut large;
+                let mut votes = if let Some(row) = local.get_mut(..self.classes.len()) {
+                    ArrayViewMut1::from(row)
+                } else {
+                    large = Vector::zeros(self.classes.len());
+                    large.view_mut()
+                };
                 self.add_votes(edges, votes.view_mut());
                 Ok(self.classes[argmax(votes.view())])
             })
@@ -228,11 +236,12 @@ impl FittedKNeighborsClassifier {
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.index.train.ncols())?;
         let mut out = Matrix::zeros((x.nrows(), self.classes.len()));
-        out.axis_iter_mut(Axis(0))
-            .into_par_iter()
-            .enumerate()
-            .try_for_each_init(Vec::new, |edges, (i, mut row)| {
-                self.index.search(x.row(i), edges)?;
+        self.index.fill(
+            Some(x),
+            self.index.limits(),
+            out.as_slice_mut().unwrap(),
+            |edges, row| {
+                let mut row = ArrayViewMut1::from(row);
                 if edges.is_empty() {
                     let label = self.outlier_label.ok_or(EMPTY)?;
                     if let Ok(j) = self.classes.binary_search(&label) {
@@ -243,7 +252,8 @@ impl FittedKNeighborsClassifier {
                     row /= row.sum();
                 }
                 Ok(())
-            })?;
+            },
+        )?;
         Ok(out)
     }
 }

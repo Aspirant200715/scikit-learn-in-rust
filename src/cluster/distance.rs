@@ -123,7 +123,7 @@ impl<'a> Distances<'a> {
         Ok((Vector::from_vec(values), index))
     }
 
-    fn map_neighbors<T: Send>(
+    fn map_neighbors<T: Send + Default>(
         &self,
         k: usize,
         limit: f64,

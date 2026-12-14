@@ -1,5 +1,5 @@
 use super::Graph;
-use crate::{Axis, Matrix, Result, check, euclidean};
+use crate::{Matrix, Result, check, euclidean};
 use ndarray::ArrayView1;
 use rayon::prelude::*;
 
@@ -244,7 +244,7 @@ impl Index {
     pub fn n_samples_fit(&self) -> usize {
         self.train.nrows()
     }
-    fn limits(&self) -> (usize, f64) {
+    pub(super) fn limits(&self) -> (usize, f64) {
         if self.by_radius {
             (self.train.nrows(), self.defaults.radius)
         } else {
@@ -300,7 +300,7 @@ impl Index {
     pub(crate) fn search(&self, row: ArrayView1<f64>, edges: &mut Vec<Edge>) -> Result<()> {
         self.collect(row, None, self.limits(), edges)
     }
-    pub(crate) fn map<T: Send>(
+    pub(crate) fn map<T: Send + Default>(
         &self,
         x: Option<&Matrix>,
         limits: (usize, f64),
@@ -309,7 +309,28 @@ impl Index {
         if let Some(x) = x {
             check(x, self.train.ncols())?;
         }
+        let mut out = Vec::new();
+        out.resize_with(x.unwrap_or(&self.train).nrows(), T::default);
+        self.fill(x, limits, &mut out, |edges, row| {
+            row[0] = f(edges)?;
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    // A checked query matrix maps to one output row per query: a label,
+    // a list of edges or a full row of class probabilities. Write directly
+    // into disjoint slices so even wide probability outputs need no copy.
+    pub(super) fn fill<T: Send>(
+        &self,
+        x: Option<&Matrix>,
+        limits: (usize, f64),
+        out: &mut [T],
+        write: impl Fn(&[Edge], &mut [T]) -> Result<()> + Sync,
+    ) -> Result<()> {
         let queries = x.unwrap_or(&self.train);
+        let width = out.len() / queries.nrows();
+        debug_assert_eq!(width * queries.nrows(), out.len());
         let (k, cutoff) = limits;
         // Limit each worker to 32 KiB of query values and small top-k buffers.
         // Radius, tree and strided training queries retain the scalar search.
@@ -320,55 +341,52 @@ impl Index {
             && cutoff == f64::INFINITY
             && let Some(train) = self.train.as_slice()
         {
-            let blocks = queries.nrows() / LANES;
-            let mut out = (0..blocks)
-                .into_par_iter()
-                .map_init(
-                    || Panel::new(queries.ncols()),
-                    |panel, block| {
-                        let result = panel.scan(train, queries, block * LANES, x.is_none(), k);
-                        std::array::from_fn::<_, LANES, _>(|lane| {
-                            result?;
-                            let edges = &mut panel.edges[lane];
-                            finish_neighbors(edges, k);
-                            f(edges)
-                        })
-                    },
-                )
-                .flatten_iter()
-                .collect::<Result<Vec<_>>>()?;
+            let mut blocks = out.par_chunks_exact_mut(LANES * width);
+            let tail = blocks.take_remainder();
+            blocks.enumerate().try_for_each_init(
+                || Panel::new(queries.ncols()),
+                |panel, (block, dst)| {
+                    panel.scan(train, queries, block * LANES, x.is_none(), k)?;
+                    for (edges, row) in panel.edges.iter_mut().zip(dst.chunks_exact_mut(width)) {
+                        finish_neighbors(edges, k);
+                        write(edges, row)?;
+                    }
+                    Ok(())
+                },
+            )?;
             let mut edges = Vec::new();
-            for i in blocks * LANES..queries.nrows() {
+            let start = queries.nrows() / LANES * LANES;
+            for (i, row) in (start..).zip(tail.chunks_exact_mut(width)) {
                 self.collect(queries.row(i), x.is_none().then_some(i), limits, &mut edges)?;
-                out.push(f(&edges)?);
+                write(&edges, row)?;
             }
-            return Ok(out);
+            return Ok(());
         }
-        queries
-            .axis_iter(Axis(0))
-            .into_par_iter()
+        out.par_chunks_exact_mut(width)
             .enumerate()
-            .map_init(Vec::new, |edges, (i, row)| {
-                self.collect(row, x.is_none().then_some(i), limits, edges)?;
-                f(edges)
+            .try_for_each_init(Vec::new, |edges, (i, row)| {
+                self.collect(queries.row(i), x.is_none().then_some(i), limits, edges)?;
+                write(edges, row)
             })
-            .collect()
     }
-    pub(super) fn map_neighbors<T: Send>(
+    pub(super) fn map_neighbors<T: Send + Default>(
         &self,
         x: &Matrix,
         f: impl Fn(&[Edge]) -> T + Sync,
     ) -> Result<Vec<T>> {
         self.map(Some(x), self.limits(), |edges| Ok(f(edges)))
     }
-    pub(super) fn try_map_neighbors<T: Send>(
+    pub(super) fn try_map_neighbors<T: Send + Default>(
         &self,
         x: &Matrix,
         f: impl Fn(&[Edge]) -> Result<T> + Sync,
     ) -> Result<Vec<T>> {
         self.map(Some(x), self.limits(), f)
     }
-    pub(super) fn leave_one_out<T: Send>(&self, f: impl Fn(&[Edge]) -> T + Sync) -> Result<Vec<T>> {
+    pub(super) fn leave_one_out<T: Send + Default>(
+        &self,
+        f: impl Fn(&[Edge]) -> T + Sync,
+    ) -> Result<Vec<T>> {
         self.map(None, self.limits(), |edges| Ok(f(edges)))
     }
     /// Pass `None` to query all training rows with their own IDs excluded.
