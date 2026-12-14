@@ -6,7 +6,7 @@ use pyo3::{
     prelude::*,
     types::{PyDict, PyTuple},
 };
-use sklearn_bench::{Case, Job, Worker, interpreter, measure, packages};
+use sklearn_bench::{Case, Job, Worker, interpreter, measure};
 use std::{env, io};
 
 fn run(py: Python<'_>, job: &Job) -> Result<Worker> {
@@ -59,7 +59,7 @@ fn run(py: Python<'_>, job: &Job) -> Result<Worker> {
     let class = py
         .import(format!("sklearn.{module}"))?
         .getattr(job.case.spec().1)?;
-    let (x, y) = job.split(true, packages())?;
+    let (x, y) = job.split(true)?;
     let mut inputs = vec![x.into_pyarray(py).into_any()];
     match job.case {
         Case::Digits | Case::Logistic => {
@@ -75,7 +75,7 @@ fn run(py: Python<'_>, job: &Job) -> Result<Worker> {
             .call_method1("fit", &inputs)?)
     })?;
     drop(inputs);
-    let test = job.split(false, packages())?.0.into_pyarray(py);
+    let test = job.split(false)?.0.into_pyarray(py);
     let method = match job.case {
         Case::Scale => "transform",
         Case::Kde => "score_samples",

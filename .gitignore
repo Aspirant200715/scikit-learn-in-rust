@@ -1,5 +1,6 @@
 /target/
 /.venv/
+/benchmarks/.venv/
 *.so
 *.dylib
 *.pyd

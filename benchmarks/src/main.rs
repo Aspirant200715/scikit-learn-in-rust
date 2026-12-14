@@ -1,7 +1,7 @@
 //! Benchmark coordinator. Always launch a new worker for each (experiment, engine).
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, ValueEnum};
-use sklearn_bench::{Case, Job, Worker, interpreter, packages};
+use sklearn_bench::{Case, ENVIRONMENT, Job, Worker, digits_path, interpreter, packages};
 use std::{
     env, io,
     num::NonZeroUsize,
@@ -49,17 +49,36 @@ fn run(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
-fn prepare() -> Result<PathBuf> {
+fn prepare(needs_digits: bool) -> Result<PathBuf> {
     let python = env::current_dir()?.join(interpreter());
-    if !python.is_file() {
+    if !python.is_file() || !Path::new(ENVIRONMENT).join("pyvenv.cfg").is_file() {
         run(Command::new("uv")
-            .args(["venv", "--quiet", "--no-project", "--python", "3.12"])
-            .arg("target/benchmark-env"))?;
+            .args([
+                "venv",
+                "--quiet",
+                "--no-project",
+                "--allow-existing",
+                "--python",
+                "3.12",
+            ])
+            .arg(ENVIRONMENT))?;
     }
-    run(Command::new("uv")
+    let mut install = Command::new("uv");
+    install
         .args(["pip", "install", "--quiet", "--python"])
         .arg(&python)
-        .args(["-r", "benchmarks/requirements.txt"]))?;
+        .args(["-r", "benchmarks/requirements.txt"]);
+    run(&mut install)?;
+    if needs_digits && !digits_path().is_file() {
+        // A package's version metadata alone cannot tell uv whether a
+        // bundled dataset was lost. Repair only the affected wheel.
+        run(install.args(["--reinstall-package", "scikit-learn", "--no-cache"]))?;
+        ensure!(
+            digits_path().is_file(),
+            "missing scikit-learn digits dataset after reinstall: {}",
+            digits_path().display()
+        );
+    }
     // Only the reference executable links libpython. Use its private environment
     // for build discovery as well as imports at runtime.
     run(
@@ -146,7 +165,7 @@ fn main() -> Result<()> {
         .output
         .unwrap_or_else(|| Path::new("target/benchmarks").join(label));
     report::prepare_output(&out)?;
-    let reference = prepare()?;
+    let reference = prepare(matches!(args.case, None | Some(Case::Digits)))?;
     let mut results = Vec::new();
     let mut versions = None;
     for &case in Case::value_variants() {

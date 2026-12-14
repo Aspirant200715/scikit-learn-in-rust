@@ -4,7 +4,7 @@ use memory_stats::memory_stats;
 use serde::{Deserialize, Serialize};
 use std::{
     hint::black_box,
-    path::Path,
+    path::PathBuf,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -13,20 +13,28 @@ use std::{
 mod data;
 pub use data::{Case, Job};
 
-pub fn interpreter() -> &'static Path {
-    Path::new(if cfg!(windows) {
-        "target/benchmark-env/Scripts/python.exe"
+// Cargo's target cache can prune package resources while retaining parts
+// of a virtual environment. Keep the reference installation separate.
+pub const ENVIRONMENT: &str = "benchmarks/.venv";
+
+pub fn interpreter() -> PathBuf {
+    PathBuf::from(ENVIRONMENT).join(if cfg!(windows) {
+        "Scripts/python.exe"
     } else {
-        "target/benchmark-env/bin/python"
+        "bin/python"
     })
 }
 
-pub fn packages() -> &'static Path {
-    Path::new(if cfg!(windows) {
-        "target/benchmark-env/Lib/site-packages"
+pub fn packages() -> PathBuf {
+    PathBuf::from(ENVIRONMENT).join(if cfg!(windows) {
+        "Lib/site-packages"
     } else {
-        "target/benchmark-env/lib/python3.12/site-packages"
+        "lib/python3.12/site-packages"
     })
+}
+
+pub fn digits_path() -> PathBuf {
+    packages().join("sklearn/datasets/data/digits.csv.gz")
 }
 
 #[derive(Debug, Serialize, Deserialize)]

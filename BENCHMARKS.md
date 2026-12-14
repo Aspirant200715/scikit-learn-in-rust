@@ -30,8 +30,11 @@ cargo xtask benchmark --help
 
 The [Rust coordinator](benchmarks/src/main.rs) uses `uv` to provision CPython
 3.12 and the [pinned reference packages](benchmarks/requirements.txt) in
-`target/benchmark-env/`. The first run may download the interpreter and
-wheels. PyO3 needs a Python build with a linkable shared library. Only the
+`benchmarks/.venv/`, separate from Cargo's build cache. The first run may
+download the interpreter and wheels. Before launching the digits comparison,
+the coordinator checks for the bundled dataset and reinstalls the pinned
+scikit-learn wheel if it is missing. PyO3 needs a Python build with a
+linkable shared library. Only the
 [reference worker](benchmarks/src/reference.rs) embeds CPython; it calls
 upstream scikit-learn directly. The [native worker](benchmarks/src/native.rs)
 calls this crate with its default features. Both executables are built in

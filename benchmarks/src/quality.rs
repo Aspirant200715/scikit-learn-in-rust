@@ -1,7 +1,7 @@
 //! One scoring path for both engines. Only predictions leave the timed workers.
 use anyhow::{Error, Result, ensure};
 use serde::Serialize;
-use sklearn_bench::{Case, Job, packages};
+use sklearn_bench::{Case, Job};
 use sklearn_rust::{Labels, Vector, metrics::native as metrics};
 
 #[derive(Serialize)]
@@ -168,7 +168,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
 }
 
 pub fn compare(job: &Job, rust: &[f64], python: &[f64]) -> Result<(Vec<Score>, Comparison)> {
-    let (_, truth) = job.split(false, packages())?;
+    let (_, truth) = job.split(false)?;
     let a = score(job, &truth, rust)?;
     let b = score(job, &truth, python)?;
     let scores = a

@@ -1,10 +1,10 @@
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use flate2::read::GzDecoder;
 use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
 use serde::{Deserialize, Serialize};
 use sklearn_rust::{Axis, Matrix, Vector, array};
-use std::{fs::File, path::Path};
+use std::fs::File;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -108,10 +108,11 @@ impl Case {
 impl Job {
     /// Test rows have their own random stream, so increasing training size
     /// doesn't silently change the test set. The real data uses one permutation.
-    pub fn split(&self, training: bool, packages: &Path) -> Result<(Matrix, Vector)> {
+    pub fn split(&self, training: bool) -> Result<(Matrix, Vector)> {
         let rows = if training { self.train } else { self.test };
         if self.case == Case::Digits {
-            let file = File::open(packages.join("sklearn/datasets/data/digits.csv.gz"))?;
+            let path = crate::digits_path();
+            let file = File::open(&path).with_context(|| format!("opening {}", path.display()))?;
             let mut csv = csv::ReaderBuilder::new()
                 .has_headers(false)
                 .from_reader(GzDecoder::new(file));

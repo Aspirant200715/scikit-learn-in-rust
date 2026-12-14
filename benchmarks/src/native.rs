@@ -1,5 +1,5 @@
 use anyhow::{Error, Result};
-use sklearn_bench::{Case, Job, Worker, measure, packages};
+use sklearn_bench::{Case, Job, Worker, measure};
 use sklearn_rust::{
     Matrix,
     cluster::{CentroidInit, KMeans},
@@ -18,7 +18,7 @@ fn bench<T, M, O>(
 ) -> Result<Worker> {
     let (fit, model) = measure(job.train, job.repeats, || fit(&train).map_err(Error::msg))?;
     drop(train);
-    let test = job.split(false, packages())?.0;
+    let test = job.split(false)?.0;
     let (inference, out) = measure(job.test, job.repeats, || {
         predict(&model, &test).map_err(Error::msg)
     })?;
@@ -31,7 +31,7 @@ fn bench<T, M, O>(
 }
 
 pub fn run(job: &Job) -> Result<Worker> {
-    let (x, y) = job.split(true, packages())?;
+    let (x, y) = job.split(true)?;
     match job.case {
         Case::Ridge => bench(
             job,
