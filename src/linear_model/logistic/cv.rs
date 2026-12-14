@@ -293,7 +293,7 @@ impl LogisticRegressionCV {
         }
         let steps = if self.refit { self.max_iter } else { 0 };
         let solution = obj.solve(&obj.weights, alpha, ratio.clamp(0., 1.), init, steps)?;
-        let model = obj.model(solution);
+        let model = obj.model(solution, steps);
         converged &= !self.refit || model.converged;
         Ok(LogisticSelection {
             model,

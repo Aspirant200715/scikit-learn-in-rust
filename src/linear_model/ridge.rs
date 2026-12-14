@@ -1,9 +1,12 @@
 //! Penalized least squares and signed one-vs-rest targets.
 use super::{
-    LinearModel, MultiLinearModel, Ridge, RidgeStats,
+    LinearModel, LsqrDiagnostics, MultiLinearModel, Ridge, RidgeStats,
     least_squares::{RegressionData, tolerance},
 };
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, csr::Features};
+use crate::{
+    Axis, Labels, Matrix, Result, Vector, argmax,
+    csr::{CsrMatrix, Features},
+};
 use ndarray::ArrayView2;
 
 mod cv;
@@ -54,6 +57,25 @@ impl Ridge {
         let data = RegressionData::new(x.into(), y, weights)?;
         let rows: Vec<_> = (0..y.nrows()).collect();
         data.ridge(&rows, fit_intercept, tolerance(data.x), self.alpha)
+    }
+
+    /// Sparse Ridge with an explicit relative tolerance and step budget per
+    /// target. Returns the last iterate and one report per column of `y`.
+    pub fn solve_lsqr(
+        &self,
+        x: &CsrMatrix,
+        y: ArrayView2<'_, f64>,
+        weights: Option<&Vector>,
+        fit_intercept: bool,
+        tol: f64,
+        max_iter: usize,
+    ) -> Result<(MultiLinearModel, Vec<LsqrDiagnostics>)> {
+        if max_iter == 0 {
+            return Err("expected a positive LSQR iteration limit");
+        }
+        let data = RegressionData::new(x.into(), y, weights)?;
+        let rows: Vec<_> = (0..y.nrows()).collect();
+        data.ridge_with_reports(&rows, fit_intercept, tol, self.alpha, Some(max_iter))
     }
 }
 

@@ -1,3 +1,4 @@
+use super::SolverStop;
 use crate::lbfgs;
 use crate::{
     Axis, Labels, Matrix, Result, Vector, argmax,
@@ -40,6 +41,7 @@ pub struct LogisticModel {
     classes: Vec<usize>,
     coef: Matrix,
     intercept: Vector,
+    stop_reason: SolverStop,
     pub n_iter: usize,
     pub converged: bool,
     pub gradient_norm: f64,
@@ -228,13 +230,23 @@ impl Objective<'_> {
         )
     }
 
-    fn model(self, solution: lbfgs::Solution) -> LogisticModel {
+    fn model(self, solution: lbfgs::Solution, max_iter: usize) -> LogisticModel {
         let (p, outputs) = (self.x.shape().1, self.outputs);
         let coef = Matrix::from_shape_fn((outputs, p), |(k, j)| solution.params[j * outputs + k]);
         let intercept = if self.options.fit_intercept {
             Vector::from_iter(solution.params[p * outputs..].iter().copied())
         } else {
             Vector::zeros(outputs)
+        };
+        let converged = solution.gradient_norm <= self.options.tol;
+        let stop_reason = if max_iter == 0 {
+            SolverStop::Evaluated
+        } else if converged {
+            SolverStop::Converged
+        } else if solution.iterations == max_iter {
+            SolverStop::IterationLimit
+        } else {
+            SolverStop::Stalled
         };
         LogisticModel {
             classes: self.classes,
@@ -243,7 +255,8 @@ impl Objective<'_> {
             n_iter: solution.iterations,
             loss: solution.loss,
             gradient_norm: solution.gradient_norm,
-            converged: solution.gradient_norm <= self.options.tol,
+            converged,
+            stop_reason,
         }
     }
 }
@@ -300,7 +313,7 @@ impl LogisticRegression {
             vec![0.; objective.dim()],
             self.max_iter,
         )?;
-        Ok(objective.model(solution))
+        Ok(objective.model(solution, self.max_iter))
     }
 
     fn prepare<'a>(
@@ -374,6 +387,10 @@ impl LogisticModel {
     }
     pub fn n_iter(&self) -> usize {
         self.n_iter
+    }
+    /// Distinguish an exhausted budget from a stalled L-BFGS line search.
+    pub fn stop_reason(&self) -> SolverStop {
+        self.stop_reason
     }
 
     fn validate(&self, x: Features<'_>) -> Result<()> {

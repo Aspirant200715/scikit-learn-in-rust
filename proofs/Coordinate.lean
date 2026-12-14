@@ -383,6 +383,17 @@ theorem sparse_average_update (sum pending raw delta scale : Int) :
     (sum - pending * delta) + (pending + scale) * (raw + delta) =
     (sum + pending * raw) + scale * (raw + delta) := by grind
 
+-- Squared-error SGD without an intercept, clipping or decay truncation.
+-- On the same row, m = sample weight * squared row norm. Clear the
+-- denominator d of the step size eta/d. The prediction error relative
+-- to the penalized fixed point scales by 1 - eta*(lambda+m)/d.
+theorem sgd_prediction_step (score next optimum y m lambda eta d : Int)
+    (stationary : (lambda+m)*optimum = m*y)
+    (update : d*next = (d-eta*lambda)*score + eta*m*(y-score)) :
+    d*(next-optimum) = (d-eta*(lambda+m))*(score-optimum) := by
+  have := congrArg (fun a => eta*a) stationary
+  grind
+
 -- A CSR prediction skips implicit zeros. Removing zero-valued terms
 -- preserves each binary classifier's dot product in exact arithmetic.
 theorem sparse_topic_score (terms : List (Int × Int)) :

@@ -27,7 +27,7 @@ pub use logistic::{
 mod lars;
 pub use lars::{Lars, LarsKnot, LarsOptions, LarsPath, LassoLars};
 mod least_squares;
-pub use least_squares::{LinearRegression, MultiLinearModel};
+pub use least_squares::{LinearRegression, LsqrDiagnostics, MultiLinearModel};
 mod ridge;
 pub use ridge::{RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision, RidgeSelection};
 mod robust;
@@ -47,6 +47,24 @@ pub use stochastic::{
 pub use ferrolearn_linear as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_linear::sgd;
+
+/// Why an iterative solver returned a model. Invalid inputs return `Err`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SolverStop {
+    /// The solver's stopping test passed, possibly on the last allowed step.
+    Converged,
+    /// The iteration budget ended before the stopping test passed.
+    IterationLimit,
+    /// The solver could not take another step at the current precision.
+    Stalled,
+    /// SGD completed the requested epochs with tolerance checks disabled.
+    FixedEpochs,
+    /// A single online batch was processed.
+    PartialFit,
+    /// Cross-validation evaluated the averaged model without refitting.
+    Evaluated,
+}
 
 #[derive(Clone, Debug)]
 pub struct LinearModel {

@@ -1,6 +1,6 @@
 //! Stochastic gradients on dense or compressed sparse rows. `fit` runs
 //! multiple epochs; `partial_fit` runs one and retains the learning clock.
-use super::LinearModel;
+use super::{LinearModel, SolverStop};
 use crate::{
     Array1, Axis, Labels, Matrix, Result, Vector, argmax, csr::Features,
     logit::binary_probabilities, mt19937::Mt19937,
@@ -190,6 +190,9 @@ impl SgdRegressorFit {
     pub fn n_iter(&self) -> usize {
         self.state.iterations
     }
+    pub fn stop_reason(&self) -> SolverStop {
+        self.state.stop_reason
+    }
     pub fn samples_seen(&self) -> usize {
         self.state.seen
     }
@@ -358,6 +361,18 @@ impl SgdClassifierFit {
     pub fn n_iter(&self) -> usize {
         self.states.iter().map(|s| s.iterations).max().unwrap()
     }
+    /// All one-vs-rest fits must meet the stopping test for convergence.
+    pub fn stop_reason(&self) -> SolverStop {
+        if self
+            .states
+            .iter()
+            .any(|s| s.stop_reason == SolverStop::IterationLimit)
+        {
+            SolverStop::IterationLimit
+        } else {
+            self.states[0].stop_reason
+        }
+    }
     pub fn samples_seen(&self) -> usize {
         self.states.iter().map(|s| s.seen).max().unwrap()
     }
@@ -512,6 +527,9 @@ impl SgdOutlierFit {
     }
     pub fn n_iter(&self) -> usize {
         self.state.iterations
+    }
+    pub fn stop_reason(&self) -> SolverStop {
+        self.state.stop_reason
     }
     pub fn samples_seen(&self) -> usize {
         self.state.seen

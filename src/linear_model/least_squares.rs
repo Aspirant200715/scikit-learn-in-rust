@@ -1,7 +1,7 @@
 //! Weighted least squares for full data or a selection of rows. Use one
 //! thin SVD for all dense targets; for CSR, apply the centered design and
 //! its transpose without storing the centered matrix.
-use super::LinearModel;
+use super::{LinearModel, SolverStop};
 use crate::{Axis, Matrix, Result, Vector, csr::Features};
 use nalgebra::DMatrix;
 use ndarray::ArrayView2;
@@ -44,6 +44,18 @@ pub(super) fn predict(x: Features<'_>, coef: &Matrix, intercept: &Vector) -> Res
 /// Minimum-norm least squares, with an unpenalized intercept by default.
 /// Dense input uses an SVD, CSR input uses matrix-free LSQR.
 pub struct LinearRegression;
+
+/// LSQR recurrence estimates for one response. The system includes damping
+/// rows and uses weights divided by their maximum before centering/scaling.
+#[derive(Clone, Copy, Debug)]
+pub struct LsqrDiagnostics {
+    pub n_iter: usize,
+    pub stop_reason: SolverStop,
+    /// Estimated Euclidean norm of `r = b - A x`.
+    pub residual_norm: f64,
+    /// Estimated Euclidean norm of `Aᵀ r`.
+    pub normal_residual_norm: f64,
+}
 
 pub(super) fn tolerance(x: Features<'_>) -> f64 {
     match x {
@@ -202,6 +214,18 @@ impl<'a> RegressionData<'a> {
         tol: f64,
         alpha: f64,
     ) -> Result<MultiLinearModel> {
+        self.ridge_with_reports(rows, intercept, tol, alpha, None)
+            .map(|(model, _)| model)
+    }
+
+    pub fn ridge_with_reports(
+        &self,
+        rows: &[usize],
+        intercept: bool,
+        tol: f64,
+        alpha: f64,
+        max_iter: Option<usize>,
+    ) -> Result<(MultiLinearModel, Vec<LsqrDiagnostics>)> {
         if !tol.is_finite() || tol <= 0. || !alpha.is_finite() || alpha < 0. {
             return Err("expected positive finite tolerance and nonnegative finite alpha");
         }
@@ -223,6 +247,7 @@ impl<'a> RegressionData<'a> {
                 root[i] * (self.y[[rows[i], j]] - my[j])
             }
         };
+        let mut reports = Vec::new();
         let coef = match self.x {
             Features::Dense(x) => {
                 let a = DMatrix::from_fn(n, p, |i, j| {
@@ -286,11 +311,16 @@ impl<'a> RegressionData<'a> {
                     }
                 };
                 let mut coef = Matrix::zeros((k, p));
+                let len = if damp == 0. { n } else { n + p };
+                let limit = max_iter.unwrap_or(4 * p.min(len) + 8);
                 for (j, mut row) in coef.rows_mut().into_iter().enumerate() {
-                    let len = if damp == 0. { n } else { n + p };
                     let target =
                         Vector::from_shape_fn(len, |i| if i < n { centered(i, j) } else { 0. });
-                    row.assign(&lsqr(p, target, tol, apply, transpose)?);
+                    let (solution, report) = lsqr(p, target, tol, limit, apply, transpose)?;
+                    row.assign(&solution);
+                    if max_iter.is_some() {
+                        reports.push(report);
+                    }
                 }
                 coef
             }
@@ -299,15 +329,26 @@ impl<'a> RegressionData<'a> {
         if coef.iter().chain(&intercept).any(|v| !v.is_finite()) {
             return Err("nonfinite least-squares fit");
         }
-        Ok(MultiLinearModel { coef, intercept })
+        Ok((MultiLinearModel { coef, intercept }, reports))
     }
 }
 
-fn normalize(v: &mut Vector) -> Result<f64> {
-    let norm = v.dot(v).sqrt();
+fn lsqr_norm(v: &Vector) -> Result<f64> {
+    let square = v.dot(v);
+    // A finite nonzero norm may have an underflowing or overflowing square.
+    let norm = if square.is_normal() {
+        square.sqrt()
+    } else {
+        v.iter().copied().fold(0., f64::hypot)
+    };
     if !norm.is_finite() {
         return Err("LSQR norm overflow; rescale data");
     }
+    Ok(norm)
+}
+
+fn normalize(v: &mut Vector) -> Result<f64> {
+    let norm = lsqr_norm(v)?;
     if norm > 0. {
         *v /= norm;
     }
@@ -320,24 +361,33 @@ fn lsqr(
     p: usize,
     mut u: Vector,
     tol: f64,
+    max_iter: usize,
     apply: impl Fn(&Vector, &mut Vector, f64),
     transpose: impl Fn(&Vector, &mut Vector, f64),
-) -> Result<Vector> {
+) -> Result<(Vector, LsqrDiagnostics)> {
     let mut x = Vector::zeros(p);
     let b = normalize(&mut u)?;
+    let mut report = LsqrDiagnostics {
+        n_iter: 0,
+        stop_reason: SolverStop::Converged,
+        residual_norm: b,
+        normal_residual_norm: 0.,
+    };
     if b == 0. {
-        return Ok(x);
+        return Ok((x, report));
     }
     let mut v = Vector::zeros(p);
     transpose(&u, &mut v, 0.);
     let mut alpha = normalize(&mut v)?;
+    if alpha == 0. {
+        return Ok((x, report));
+    }
+    report.stop_reason = SolverStop::IterationLimit;
+    report.normal_residual_norm = alpha * b;
     let mut d = v.clone();
     let (mut diagonal, mut residual) = (alpha, b);
     let mut norm = 0.0_f64;
-    for _ in 0..(4 * p.min(u.len()) + 8) {
-        if alpha == 0. {
-            break;
-        }
+    for iteration in 1..=max_iter {
         apply(&v, &mut u, -alpha);
         let beta = normalize(&mut u)?;
         norm = norm.hypot(alpha).hypot(beta);
@@ -345,6 +395,7 @@ fn lsqr(
         alpha = normalize(&mut v)?;
         let rho = diagonal.hypot(beta);
         if rho == 0. {
+            report.stop_reason = SolverStop::Stalled;
             break;
         }
         let (c, s) = (diagonal / rho, beta / rho);
@@ -354,13 +405,17 @@ fn lsqr(
         x.scaled_add(phi / rho, &d);
         d *= -s * alpha / rho;
         d += &v;
+        report.n_iter = iteration;
+        report.residual_norm = residual;
+        report.normal_residual_norm = alpha * (s * phi).abs();
         // Compatible systems stop on residual norm. For inconsistent
         // systems stop when the residual is orthogonal to the design.
-        if residual <= tol * (b + norm * x.dot(&x).sqrt())
-            || alpha * (s * phi).abs() <= tol * norm * residual
+        if residual <= tol * (b + norm * lsqr_norm(&x)?)
+            || report.normal_residual_norm <= tol * norm * residual
         {
+            report.stop_reason = SolverStop::Converged;
             break;
         }
     }
-    Ok(x)
+    Ok((x, report))
 }

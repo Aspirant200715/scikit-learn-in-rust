@@ -1,6 +1,6 @@
 //! One online optimizer per response. Scaling the weight vector and
 //! averaging it both take constant work apart from the current row.
-use super::{LinearModel, SgdLoss, SgdOptions, SgdPenalty, SgdRate};
+use super::{LinearModel, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop};
 use crate::{Result, Vector, csr::Features, logit::likelihood, mt19937::Mt19937};
 
 impl SgdLoss {
@@ -95,6 +95,7 @@ pub(super) struct State {
     mean: Option<LinearModel>,
     averaged: usize,
     pub iterations: usize,
+    pub stop_reason: SolverStop,
     pub seen: usize,
 }
 
@@ -234,6 +235,13 @@ impl Solver {
             0.
         };
         let (mut best, mut stale, mut iterations) = (f64::INFINITY, 0, 0);
+        let mut stop_reason = if partial {
+            SolverStop::PartialFit
+        } else if cfg.tol.is_none() {
+            SolverStop::FixedEpochs
+        } else {
+            SolverStop::IterationLimit
+        };
         let mut t = seen;
         for epoch in 1..=epochs {
             if let Some(ids) = &mut order {
@@ -303,6 +311,7 @@ impl Solver {
                         adaptive /= 5.;
                         stale = 0;
                     } else {
+                        stop_reason = SolverStop::Converged;
                         break;
                     }
                 }
@@ -328,6 +337,7 @@ impl Solver {
             averaged: count,
             seen: seen + iterations * n,
             iterations,
+            stop_reason,
         })
     }
 }
