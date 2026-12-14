@@ -39,7 +39,27 @@ uv pip install . pytest scikit-learn==1.10.0 'numpy>=2.3,<2.4'
 uv run --no-project pytest -q tests
 ```
 
+## Bounded input regressions
+
+The [input cases](tests/input_fuzz.rs) enumerate small CSR layouts and
+classification outcomes, check failed updates, and truncate checkpoints
+at every byte. The [IDX tests](benchmarks/src/real/idx.rs) exercise
+compressed streams in memory. Run them offline after caching dependencies:
+
+```sh
+cargo test --locked --offline -j 2 --features serde --test input_fuzz
+cargo test --locked --offline -j 2 -p sklearn-bench --bin sklearn-bench compressed_idx
+```
+
+Minimize new failures to an explicit input or fixed seed. Keep the regression
+in the ordinary test suite so CI never needs a public dataset.
+
 ## Compare Rust and scikit-learn
+
+`cargo xtask reference` runs the opt-in Rust comparison tests serially using
+the pinned benchmark environment. Use `cargo xtask reference solver_reference`
+to run just the [linear solver checks](docs/solver-stress.md). The runner uses
+`uv` to install the reference packages and PyO3 to call the upstream models.
 
 With `uv` installed, `cargo xtask benchmark all --quick --repeats 2` runs the
 seven paired experiments on small inputs. The [integration test](tools/tests/benchmarks.rs)
