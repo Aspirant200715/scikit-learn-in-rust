@@ -28,6 +28,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
 sklearn_rust = { package = "scikit-learn-in-rust", path = ".." }
 sysinfo = { version = "0.32", default-features = false, features = ["system"] }
+tar = { version = "0.4", default-features = false }
 tempfile = "3"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 zip = { version = "8.6", default-features = false, features = ["deflate-flate2"] }

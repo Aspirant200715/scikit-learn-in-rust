@@ -259,8 +259,20 @@ pub const MOVIELENS: Dataset = Dataset {
     }],
 };
 
+pub const CRITEO: Dataset = Dataset {
+    id: "criteo",
+    shape: "45,840,617 labeled displays × 13 numeric and 26 categorical predictors",
+    source: "https://ailab.criteo.com/kaggle-contest-dataset-now-available-academic-use/",
+    terms: "Criteo Display Advertising Challenge (Olivier Chapelle) · CC BY-NC-SA 4.0",
+    files: &[Asset {
+        url: "https://ndownloader.figshare.com/files/10082655",
+        bytes: 4_576_820_670,
+        sha256: "ffb2ecbbc4ca478d2e87cc5168cca29f35a51ac5132c3a8fdea78c378c4e4c33",
+    }],
+};
+
 const CATALOG: &[Dataset] = &[
-    COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY, MNIST, FASHION, RCV1, TAXI, MOVIELENS,
+    COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY, MNIST, FASHION, RCV1, TAXI, MOVIELENS, CRITEO,
 ];
 const CACHE: &str = "target/datasets";
 
