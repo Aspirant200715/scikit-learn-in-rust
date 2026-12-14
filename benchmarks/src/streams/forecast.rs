@@ -72,6 +72,8 @@ pub(super) struct Step {
 }
 
 pub(super) struct Score {
+    pub issued_ms: i64,
+    pub predictions: [f64; 3],
     pub lead_ms: u64,
     pub errors: [f64; 3],
 }
@@ -145,9 +147,12 @@ impl Track {
                 // Test the stored predictions first. Even the frozen model must have
                 // existed when this forecast was issued to enter the comparison.
                 if let Some(frozen) = pred.frozen {
+                    let predictions = [pred.online, frozen, old.base.value];
                     step.scored = Some(Score {
+                        issued_ms: pred.issued_ms,
+                        predictions,
                         lead_ms: lead_ms as u64,
-                        errors: [pred.online, frozen, old.base.value].map(|v| v - r.value),
+                        errors: predictions.map(|v| v - r.value),
                     });
                 }
                 let y = array![r.value - old.base.value];

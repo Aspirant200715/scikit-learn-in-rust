@@ -68,6 +68,27 @@ pub(super) struct Summary {
     predict_ns: Option<Quantiles>,
     update_ns: Option<Quantiles>,
     process_peak_bytes_at_polls: u64,
+    // Keep the small summary useful without loading every chart point.
+    #[serde(skip)]
+    pub timeline: Vec<Point>,
+}
+
+#[derive(Serialize)]
+pub(super) struct Point {
+    event_s: i64,
+    issued_ms: i64,
+    received_ms: i64,
+    observed: f64,
+    online: f64,
+    frozen: f64,
+    persistence: f64,
+}
+
+pub(super) fn timeline(reports: &[Summary]) -> BTreeMap<Feed, &[Point]> {
+    reports
+        .iter()
+        .map(|r| (r.feed, r.timeline.as_slice()))
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -100,6 +121,7 @@ fn evaluate_feed(feed: Feed, minutes: u32, polls: &[Poll]) -> Result<Summary> {
     let (mut gaps, mut late) = (0, 0);
     let (mut lead, mut age, mut fetch) = (vec![], vec![], vec![]);
     let (mut predict, mut update) = (vec![], vec![]);
+    let mut timeline = vec![];
     let (mut absolute, mut squares) = ([0.; 3], [0.; 3]);
     let mut peak = 0;
     for poll in polls.iter().filter(|p| p.feed == feed) {
@@ -122,6 +144,17 @@ fn evaluate_feed(feed: Feed, minutes: u32, polls: &[Poll]) -> Result<Summary> {
             update.extend(pred.update_ns);
         }
         if let Some(score) = step.scored {
+            let reading = poll.reading.unwrap();
+            let [online, frozen, persistence] = score.predictions;
+            timeline.push(Point {
+                event_s: reading.event_s,
+                issued_ms: score.issued_ms,
+                received_ms: poll.received_ms,
+                observed: reading.value,
+                online,
+                frozen,
+                persistence,
+            });
             lead.push(score.lead_ms);
             for (i, e) in score.errors.into_iter().enumerate() {
                 absolute[i] += e.abs();
@@ -164,6 +197,7 @@ fn evaluate_feed(feed: Feed, minutes: u32, polls: &[Poll]) -> Result<Summary> {
         predict_ns: quantiles(predict),
         update_ns: quantiles(update),
         process_peak_bytes_at_polls: peak,
+        timeline,
     })
 }
 
@@ -172,29 +206,41 @@ pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
     ensure!(
         meta.version == 1
             && (1..=MAX_MINUTES).contains(&meta.minutes)
-            && meta.start_ms > 0
+            && !meta.system.trim().is_empty()
+            && (1_500_000_000_000..4_102_444_800_000).contains(&meta.start_ms)
             && meta.end_ms >= meta.start_ms
+            && meta.end_ms - meta.start_ms >= i64::from(meta.minutes - 1) * 59_900
             && meta.polls > 0
             && meta.polls <= meta.minutes as usize * FEEDS.len(),
         "invalid stream manifest"
     );
     let bytes = events(dir)?;
     ensure!(digest(&bytes) == meta.sha256, "event log SHA-256 mismatch");
+    let polls = parse(&bytes, meta.start_ms, meta.end_ms, meta.minutes, meta.polls)?;
+    ensure!(polls.len() == meta.polls, "incomplete capture");
+    summarize(meta.minutes, &polls)
+}
+
+fn parse(bytes: &[u8], start: i64, end: i64, minutes: u32, limit: usize) -> Result<Vec<Poll>> {
     let mut polls = Vec::new();
     let mut last = None;
-    let mut time = meta.start_ms;
-    for line in std::str::from_utf8(&bytes)?.lines() {
+    let mut time = start;
+    for line in std::str::from_utf8(bytes)?.lines() {
         ensure!(
-            polls.len() < meta.polls && line.len() <= 1024,
+            polls.len() < limit && line.len() <= 1024,
             "oversized capture"
         );
         let poll: Poll = serde_json::from_str(line)?;
-        let key = (poll.minute, poll.feed as usize);
+        let key = (poll.minute, poll.feed);
         ensure!(
             last.is_none_or(|k| k < key)
-                && poll.minute < meta.minutes
+                && poll.minute < minutes
                 && poll.feed.due(poll.minute)
                 && poll.received_ms >= time
+                && poll.received_ms <= end
+                && poll
+                    .forecast
+                    .is_none_or(|f| f.issued_ms >= poll.received_ms)
                 && poll.rss_bytes > 0,
             "invalid poll order or metadata"
         );
@@ -202,12 +248,161 @@ pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
         time = poll.forecast.map_or(poll.received_ms, |f| f.issued_ms);
         polls.push(poll);
     }
-    ensure!(
-        time <= meta.end_ms && polls.len() == meta.polls,
-        "incomplete capture"
-    );
+    ensure!(time <= end, "forecast outside collection interval");
+    Ok(polls)
+}
+
+fn summarize(minutes: u32, polls: &[Poll]) -> Result<Vec<Summary>> {
     FEEDS
         .into_iter()
-        .map(|f| evaluate_feed(f, meta.minutes, &polls))
+        .map(|f| evaluate_feed(f, minutes, polls))
         .collect()
+}
+
+pub(super) fn preview(bytes: &mut Vec<u8>) -> Result<Vec<Summary>> {
+    let mut polls = parse(
+        bytes,
+        1,
+        super::now_ms()?,
+        MAX_MINUTES,
+        MAX_MINUTES as usize * FEEDS.len(),
+    )?;
+    // Bikes is the last poll in each minute, including failed requests.
+    while polls.last().is_some_and(|p| p.feed != Feed::Bikes) {
+        polls.pop();
+        bytes.pop();
+        super::verify::complete_lines(bytes);
+    }
+    let minutes = polls
+        .last()
+        .context("no complete capture minute yet")?
+        .minute
+        + 1;
+    summarize(minutes, &polls)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::streams::{Failure, Reading};
+    use std::fs;
+
+    const START: i64 = 1_800_000_000_000;
+
+    fn save(path: &Path, polls: &[Poll]) -> Result<()> {
+        let mut log = vec![];
+        for poll in polls {
+            serde_json::to_writer(&mut log, poll)?;
+            log.push(b'\n');
+        }
+        let meta = Manifest {
+            version: 1,
+            system: "test".into(),
+            start_ms: START,
+            end_ms: START + 20 * 60000,
+            minutes: 20,
+            polls: polls.len(),
+            sha256: digest(&log),
+        };
+        fs::write(path.join("events.jsonl"), log)?;
+        fs::write(path.join("manifest.json"), serde_json::to_vec(&meta)?)?;
+        Ok(())
+    }
+
+    fn fixture() -> Result<Vec<Poll>> {
+        let mut track = Track::default();
+        let mut polls = vec![];
+        for minute in 0..19 {
+            let feed = Feed::Bikes;
+            let at = START + i64::from(minute) * 60000;
+            let received_ms = at + 2000;
+            let reading = match minute {
+                15 => Err(Failure::Network),
+                16 => Err(Failure::Invalid),
+                _ => Ok(Reading {
+                    event_s: at / 1000,
+                    value: if minute == 13 { 987. } else { 1000. },
+                }),
+            };
+            let mut forecast = track
+                .observe(feed, reading, received_ms, || Ok(at + 2500))?
+                .forecast;
+            if let Some(f) = &mut forecast {
+                f.update_ns = f.update_ns.map(|_| 456);
+                f.predict_ns = f.predict_ns.map(|_| 123);
+            }
+            polls.push(Poll {
+                minute,
+                feed,
+                reading,
+                received_ms,
+                forecast,
+                fetch_us: 900,
+                rss_bytes: 8192,
+            });
+        }
+        Ok(polls)
+    }
+
+    #[test]
+    fn replay_preserves_the_original_clocks_and_shared_labels() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        save(dir.path(), &fixture()?)?;
+        let result = evaluate(dir.path())?;
+        let bikes = &result[2];
+        assert_eq!(
+            (bikes.skipped, bikes.accepted, bikes.updates, bikes.scored),
+            (1, 17, 16, 4)
+        );
+        assert_eq!(bikes.outcomes[&Status::Invalid], 1);
+        assert_eq!(bikes.outcomes[&Status::Network], 1);
+        assert_eq!(bikes.predict_ns.as_ref().unwrap().p99, 123);
+        assert_eq!(bikes.update_ns.as_ref().unwrap().p50, 456);
+        assert_eq!(bikes.lead_ms.as_ref().unwrap().p50, 57500);
+        assert_eq!(bikes.errors["persistence"].mae, 6.5);
+        let first = &bikes.timeline[0];
+        assert_eq!(
+            (first.observed, first.frozen, first.online),
+            (987., 1000., 1000.)
+        );
+        assert!(result[0].errors.is_empty() && result[0].lead_ms.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn reject_changed_bytes_and_inconsistent_rehashed_trajectories() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        let mut polls = fixture()?;
+        save(path, &polls)?;
+        fs::write(path.join("events.jsonl"), b"")?;
+        assert!(
+            evaluate(path)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("SHA-256")
+        );
+        let original = polls[13].forecast;
+        polls[13].forecast.as_mut().unwrap().online += 1.;
+        save(path, &polls)?;
+        assert!(
+            evaluate(path)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("forecast mismatch")
+        );
+        polls[13].forecast = original;
+        polls.swap(12, 13);
+        save(path, &polls)?;
+        assert!(
+            evaluate(path)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("poll order")
+        );
+        Ok(())
+    }
 }

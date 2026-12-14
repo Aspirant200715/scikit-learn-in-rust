@@ -296,4 +296,27 @@ theorem residual_bias (rows : List (Int × Int)) (b : Int)
     simp only [List.map_cons, List.sum_cons]
     grind
 
+-- A forecast formed by folding only the available training prefix is
+-- independent of any later labels, even if the suffix changes length.
+theorem forecast_prefix {Row State Output : Type}
+    (step : State → Row → State) (predict : State → Output) (init : State)
+    (seen future : List Row) :
+    predict (((seen ++ future).take seen.length).foldl step init) =
+    predict (seen.foldl step init) := by
+  simp
+
+-- Predicting the change d instead of repeating the last reading. The
+-- difference is negative precisely when the new forecast has lower SSE.
+theorem forecast_excess (last d target : Int) :
+    (last + d - target)^2 - (last - target)^2 = d * (d - 2 * (target - last)) := by
+  grind
+
+-- One unpenalized least-squares SGD step at rate 1/20, intercept included.
+-- For row (x,y), let e = label - prediction. A later query (u,v) changes
+-- by e times the augmented dot product divided by 20, clearing denominators.
+theorem online_sgd_response (a b c x y e u v : Int) :
+    (20*a + e*x)*u + (20*b + e*y)*v + (20*c + e) - 20*(a*u + b*v + c) =
+    e*(1 + x*u + y*v) := by
+  grind
+
 end Streaming

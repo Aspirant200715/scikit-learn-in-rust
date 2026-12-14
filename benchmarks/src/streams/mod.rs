@@ -15,6 +15,7 @@ mod feeds;
 mod forecast;
 mod replay;
 mod soak;
+mod verify;
 use feeds::{FEEDS, Failure, Feed, Reading};
 use forecast::{Forecast, Track};
 
@@ -22,7 +23,7 @@ const MAX_MINUTES: u32 = 1440;
 
 #[derive(Parser)]
 #[command(
-    name = "cargo xtask streams",
+    bin_name = "cargo xtask streams",
     about = "Next-reading experiments. Only capture uses the network."
 )]
 enum Command {
@@ -36,7 +37,30 @@ enum Command {
         output: PathBuf,
     },
     /// Check a saved stream and reproduce each prediction without network access.
-    Replay { directory: PathBuf },
+    Replay {
+        directory: PathBuf,
+        /// Also export comparable forecasts and their targets to a new JSON file.
+        #[arg(long)]
+        timeline: Option<PathBuf>,
+    },
+    /// Validate the saved forecasts, drift results and load accounting offline.
+    Verify {
+        #[arg(default_value = "docs/streams")]
+        directory: PathBuf,
+    },
+    /// Check a read-only snapshot of complete minutes and paced windows during a run.
+    Preview {
+        #[arg(long)]
+        capture: PathBuf,
+        #[arg(long)]
+        paced: PathBuf,
+        /// Offered rows/s for the paced run.
+        #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(50..=100000))]
+        rate: u64,
+        /// New snapshot directory, separate from both running experiments.
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Measure adaptation after a known coefficient change on a seeded stream.
     Drift {
         /// Save the diagnostic to a new JSON file instead of printing it.
@@ -50,11 +74,24 @@ enum Command {
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     match Command::parse_from(args) {
         Command::Capture { minutes, output } => capture(minutes, &output),
-        Command::Replay { directory } => {
+        Command::Replay {
+            directory,
+            timeline,
+        } => {
             let summary = replay::evaluate(&directory)?;
+            if let Some(path) = timeline {
+                write_new(&path, &replay::timeline(&summary))?;
+            }
             println!("{}", serde_json::to_string_pretty(&summary)?);
             Ok(())
         }
+        Command::Verify { directory } => verify::archive(&directory),
+        Command::Preview {
+            capture,
+            paced,
+            rate,
+            output,
+        } => verify::preview(&capture, &paced, rate, &output),
         Command::Drift { output } => {
             let report = drift::run()?;
             if let Some(path) = output {

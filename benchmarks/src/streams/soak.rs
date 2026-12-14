@@ -8,7 +8,7 @@ use sklearn_bench::online::{Learner, RATE, SEED, SHIFT, Signal, WARMUP};
 use std::{
     fs::{self, File},
     io::{BufWriter, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
 };
@@ -338,6 +338,190 @@ pub(super) fn run(settings: Settings) -> Result<()> {
     };
     write_new(&output.join("report.json"), &report)?;
     println!("{}", serde_json::to_string_pretty(&report.total)?);
+    Ok(())
+}
+
+impl Window {
+    fn check(&self, rate: u64, span: u64) -> Result<()> {
+        let expected_rate = self.completed as f64 * 1e9 / self.elapsed_ns as f64;
+        ensure!(
+            self.elapsed_ns > 0
+                && (self.rows_per_second - expected_rate).abs() <= 1e-6
+                && self.rss_samples > 0
+                && self.peak_bytes >= self.end_bytes
+                && self.end_bytes > 0
+                && self.late <= self.completed
+                && self.online_rmse.is_some() == (self.completed > 0)
+                && self.online_rmse.is_none_or(|n| n >= 0.),
+            "inconsistent throughput, RSS or error at {}s",
+            self.until_s
+        );
+        if rate == 0 {
+            ensure!(
+                self.dropped == 0 && self.late == 0,
+                "unpaced load has no deadlines"
+            );
+        } else {
+            ensure!(
+                self.completed.checked_add(self.dropped) == Some(rate * span)
+                    && self.dropped.is_multiple_of(rate / TICKS),
+                "lost rows at {}s",
+                self.until_s
+            );
+            ensure!(
+                self.response_ns
+                    .as_ref()
+                    .is_some_and(|q| q.max >= PERIOD.as_nanos() as u64)
+                    == (self.late > 0),
+                "deadline count disagrees with response times"
+            );
+        }
+        for (latency, present) in [
+            (&self.predict_ns, self.completed > 0),
+            (&self.update_ns, self.completed > 0),
+            (&self.response_ns, self.completed > 0 && rate > 0),
+        ] {
+            ensure!(
+                latency.is_some() == present,
+                "unexpected latency sample count"
+            );
+            if let Some(q) = latency {
+                ensure!(
+                    q.p50 <= q.p95 && q.p95 <= q.p99 && q.p99 <= q.max,
+                    "unordered latencies"
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn preview(bytes: &[u8], rate: u64) -> Result<serde_json::Value> {
+    ensure!(
+        rate > 0 && rate.is_multiple_of(TICKS),
+        "expected a positive paced rate in multiples of 50"
+    );
+    let mut windows = vec![];
+    let mut until = 0;
+    let mut elapsed = 0_u128;
+    for line in std::str::from_utf8(bytes)?.lines() {
+        let w: Window = serde_json::from_str(line)?;
+        ensure!(
+            windows.len() < 1440 && w.until_s > until && w.until_s <= 86400,
+            "bad window order"
+        );
+        w.check(rate, w.until_s - until)?;
+        until = w.until_s;
+        elapsed += u128::from(w.elapsed_ns);
+        windows.push(w);
+    }
+    ensure!(!windows.is_empty(), "no completed load window yet");
+    ensure!(
+        elapsed >= u128::from(until) * 1_000_000_000,
+        "elapsed time shorter than schedule"
+    );
+    let sum = |f: fn(&Window) -> u64| windows.iter().map(f).sum::<u64>();
+    let worst = |f: fn(&Window) -> &Option<Latency>| {
+        windows
+            .iter()
+            .filter_map(|w| f(w).as_ref().map(|t| t.p99))
+            .max()
+    };
+    let completed = sum(|w| w.completed);
+    Ok(serde_json::json!({
+        "windows": windows.len(), "scheduled_s": until, "elapsed_s": elapsed as f64 / 1e9,
+        "offered_per_second": rate, "completed": completed,
+        "rows_per_second": completed as f64 * 1e9 / elapsed as f64,
+        "late": sum(|w| w.late), "dropped": sum(|w| w.dropped),
+        "peak_bytes": windows.iter().map(|w| w.peak_bytes).max(),
+        "end_bytes": windows.last().unwrap().end_bytes,
+        "worst_window_p99_ns": {
+            "predict": worst(|w| &w.predict_ns),
+            "update": worst(|w| &w.update_ns),
+            "response": worst(|w| &w.response_ns)
+        }
+    }))
+}
+
+// Per-window percentiles cannot be averaged to recover pooled percentiles.
+// Check the observed maxima, sums, elapsed time, rates and weighted RMSE.
+pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
+    let report: Report =
+        serde_json::from_slice(&super::read_bounded(&dir.join("report.json"), 8192)?)?;
+    let bytes = super::read_bounded(&dir.join("windows.jsonl"), 2 * 1024 * 1024)?;
+    ensure!(
+        report.windows_sha256 == replay::digest(&bytes),
+        "load window SHA-256 mismatch"
+    );
+    let rate = report.target_rows_per_second;
+    let total = &report.total;
+    let seconds = total.until_s;
+    ensure!(
+        rate <= 100_000
+            && rate.is_multiple_of(TICKS)
+            && (rate > 0) == paced
+            && (1..=86400).contains(&seconds)
+            && (if paced {
+                seconds >= 7200
+            } else {
+                seconds <= 60
+            })
+            && (1..=86400).contains(&report.window_seconds)
+            && seconds.div_ceil(report.window_seconds) <= 1440
+            && report.period_ms == PERIOD.as_millis() as u64
+            && report.warmup == WARMUP
+            && report.flip_every == SHIFT
+            && report.seed == SEED
+            && report.learning_rate == RATE
+            && report.baseline_bytes > 0
+            && !report.system.is_empty()
+            && report.start_ms > 0
+            && report.end_ms > report.start_ms
+            && report.end_ms.abs_diff(report.start_ms) >= seconds * 999
+            && total.elapsed_ns >= seconds * 1_000_000_000
+            && total.completed > 0,
+        "invalid streaming load metadata"
+    );
+    total.check(rate, seconds)?;
+    let mut from = 0;
+    let mut sums = [0_u128; 5];
+    let mut maxima = [0; 4];
+    let mut sse = 0.;
+    let counts = |w: &Window| [w.elapsed_ns, w.completed, w.dropped, w.late, w.rss_samples];
+    let peaks = |w: &Window| {
+        [
+            w.peak_bytes,
+            w.predict_ns.as_ref().map_or(0, |q| q.max),
+            w.update_ns.as_ref().map_or(0, |q| q.max),
+            w.response_ns.as_ref().map_or(0, |q| q.max),
+        ]
+    };
+    let mut end = 0;
+    for line in std::str::from_utf8(&bytes)?.lines() {
+        let w: Window = serde_json::from_str(line)?;
+        ensure!(
+            from < seconds && w.until_s == (from + report.window_seconds).min(seconds),
+            "missing or duplicate window"
+        );
+        w.check(rate, w.until_s - from)?;
+        for (sum, count) in sums.iter_mut().zip(counts(&w)) {
+            *sum += u128::from(count);
+        }
+        for (high, peak) in maxima.iter_mut().zip(peaks(&w)) {
+            *high = (*high).max(peak);
+        }
+        sse += w.online_rmse.unwrap_or(0.).powi(2) * w.completed as f64;
+        end = w.end_bytes;
+        from = w.until_s;
+    }
+    ensure!(
+        from == seconds
+            && sums == counts(total).map(u128::from)
+            && maxima == peaks(total)
+            && end == total.end_bytes
+            && ((sse / total.completed as f64).sqrt() - total.online_rmse.unwrap()).abs() < 1e-9,
+        "load totals disagree with recorded windows"
+    );
     Ok(())
 }
 
