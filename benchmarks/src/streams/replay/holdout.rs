@@ -37,6 +37,17 @@ struct Scores {
     persistence: Errors,
     unchanged: Group,
     changed: Group,
+    warning: [Warning; 3],
+}
+
+#[derive(Serialize)]
+struct Warning {
+    minimum_s: i64,
+    targets: usize,
+    using_receipt: usize,
+    online_mae: Option<f64>,
+    frozen_mae: Option<f64>,
+    persistence_mae: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -56,13 +67,10 @@ struct Cost {
 // For interpretation only: a target's group is unknowable at issue time.
 // Sum absolute misses before dividing, so an empty group contributes zero
 // without claiming its conditional MAE is zero.
-fn group(rows: &[Point], changed: bool) -> Group {
+fn group(rows: &[Point], include: impl Fn(&Point) -> bool) -> Group {
     let mut targets = 0;
     let mut absolute = [0.; 3];
-    for p in rows
-        .iter()
-        .filter(|p| (p.observed != p.persistence) == changed)
-    {
+    for p in rows.iter().filter(|p| include(p)) {
         targets += 1;
         for (total, prediction) in absolute.iter_mut().zip([p.online, p.frozen, p.persistence]) {
             *total += (prediction - p.observed).abs();
@@ -78,6 +86,30 @@ fn group(rows: &[Point], changed: bool) -> Group {
         frozen,
         persistence,
     }
+}
+
+// A delayed answer can make a forecast look earlier than it was. Keep
+// forecasts by measurement time; use arrival only for the counterexample.
+fn warning(feed: Feed, rows: &[Point]) -> [Warning; 3] {
+    let seconds = match feed {
+        Feed::Weather => [300, 600, 900],
+        Feed::Traffic | Feed::Bikes => [30, 45, 60],
+    };
+    seconds.map(|minimum_s| {
+        let ms = minimum_s * 1000;
+        let kept = group(rows, |p| p.event_s * 1000 - p.issued_ms >= ms);
+        Warning {
+            minimum_s,
+            targets: kept.targets,
+            using_receipt: rows
+                .iter()
+                .filter(|p| p.received_ms - p.issued_ms >= ms)
+                .count(),
+            online_mae: kept.online.mae,
+            frozen_mae: kept.frozen.mae,
+            persistence_mae: kept.persistence.mae,
+        }
+    })
 }
 
 fn assess(
@@ -124,8 +156,9 @@ fn assess(
         online: rows.map(|r| errors(r, |p| p.online - p.observed)),
         frozen: rows.map(|r| errors(r, |p| p.frozen - p.observed)),
         persistence: errors(rows[0], |p| p.persistence - p.observed),
-        unchanged: group(rows[chosen], false),
-        changed: group(rows[chosen], true),
+        unchanged: group(rows[chosen], |p| p.observed == p.persistence),
+        changed: group(rows[chosen], |p| p.observed != p.persistence),
+        warning: warning(feed, rows[chosen]),
     });
     Ok(ResultByFeed {
         unit: feed.unit(),
@@ -234,6 +267,20 @@ pub(in crate::streams) fn run(
                     cell(&g.persistence)
                 );
             }
+            println!("  Minimum lead · counts by target time vs receipt · MAE by target time only");
+            println!("             target  receipt       online       frozen         last");
+            for w in &scores.warning {
+                let mae = |v: Option<f64>| v.map_or("—".to_owned(), |v| format!("{v:.4}"));
+                println!(
+                    "      {:>4}s  {:>6}  {:>7}  {:>11}  {:>11}  {:>11}",
+                    w.minimum_s,
+                    w.targets,
+                    w.using_receipt,
+                    mae(w.online_mae),
+                    mae(w.frozen_mae),
+                    mae(w.persistence_mae)
+                );
+            }
         } else {
             println!("  No shared targets yet. Selected η={}", q.selected_eta);
         }
@@ -247,6 +294,32 @@ pub(in crate::streams) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warning_uses_measurement_time_including_the_boundary() {
+        let rows = [29_999, 30_000, 45_000, 59_999].map(|lead| Point {
+            issued_ms: 100_000 - lead,
+            event_s: 100,
+            received_ms: 135_000,
+            observed: 2.,
+            online: if lead < 30_000 { 500. } else { 1. },
+            frozen: 5.,
+            persistence: 2.,
+        });
+        let [a, b, c] = warning(Feed::Traffic, &rows);
+        assert_eq!((a.targets, b.targets, c.targets), (3, 2, 0));
+        assert_eq!(
+            (a.using_receipt, b.using_receipt, c.using_receipt),
+            (4, 4, 4)
+        );
+        assert_eq!(a.online_mae, Some(1.));
+        assert_eq!(b.frozen_mae, Some(3.));
+        assert_eq!(b.persistence_mae, Some(0.));
+        assert_eq!(
+            (c.online_mae, c.frozen_mae, c.persistence_mae),
+            (None, None, None)
+        );
+    }
 
     #[test]
     fn late_labels_can_train_but_not_select_or_inflate_evaluation_counts() -> Result<()> {

@@ -148,31 +148,41 @@ struct Example {
 struct Split {
     prefix: Vec<[f64; 2]>,
     crossing: usize,
-    later: Vec<[f64; 5]>,
+    later: Vec<Later>,
+}
+
+struct Later {
+    issued_ms: i64,
+    measured_ms: i64,
+    received_ms: i64,
+    error: [f64; 5],
 }
 
 impl Split {
-    fn record(&mut self, issued: &Example, target_minute: u32, target: f64) {
-        if target_minute < 54 {
+    fn record(&mut self, issued: &Example, poll: &Poll, target: &Observation) {
+        if poll.minute < 54 {
             self.prefix
-                .push([issued.online, issued.faster].map(|v| (v - target).abs()));
+                .push([issued.online, issued.faster].map(|v| (v - target.value).abs()));
         } else if issued.minute < 54 {
             self.crossing += 1;
         } else {
-            self.later.push(
-                [
+            self.later.push(Later {
+                issued_ms: issued.issued,
+                measured_ms: target.event_s * 1000,
+                received_ms: poll.received_ms,
+                error: [
                     issued.online,
                     issued.faster,
                     issued.frozen.unwrap(),
                     issued.faster_frozen.unwrap(),
                     issued.level,
                 ]
-                .map(|v| v - target),
-            );
+                .map(|v| v - target.value),
+            });
         }
     }
 
-    fn check(&self, feed: &serde_json::Value) {
+    fn check(&self, name: &str, feed: &serde_json::Value) {
         assert_eq!(feed["prefix_targets"], self.prefix.len());
         assert_eq!(feed["crossing_targets"], self.crossing);
         assert_eq!(feed["later_targets"], self.later.len());
@@ -204,7 +214,7 @@ impl Split {
         .into_iter()
         .enumerate()
         {
-            let e = self.later.iter().map(|r| r[i]);
+            let e = self.later.iter().map(|r| r.error[i]);
             close(
                 scores["mae"].as_f64().unwrap(),
                 e.clone().map(f64::abs).sum::<f64>() / n,
@@ -219,9 +229,12 @@ impl Split {
             let mut reconstructed = 0.;
             for (label, unchanged) in [("unchanged", true), ("changed", false)] {
                 // The last-reading residual is zero exactly on unchanged values.
-                let group = self.later.iter().filter(|e| (e[4] == 0.) == unchanged);
+                let group = self
+                    .later
+                    .iter()
+                    .filter(|e| (e.error[4] == 0.) == unchanged);
                 let count = group.clone().count();
-                let total = group.map(|e| e[i].abs()).sum::<f64>();
+                let total = group.map(|e| e.error[i].abs()).sum::<f64>();
                 assert_eq!(q[label]["targets"], count);
                 let cost = &q[label][name];
                 let contribution = cost["contribution"].as_f64().unwrap();
@@ -239,6 +252,42 @@ impl Split {
                 &q[name][index]
             };
             close(reconstructed, overall["mae"].as_f64().unwrap());
+        }
+        let bands = q["warning"].as_array().unwrap();
+        assert_eq!(bands.len(), 3);
+        let limits = if name == "weather" {
+            [300, 600, 900]
+        } else {
+            [30, 45, 60]
+        };
+        for (band, limit) in bands.iter().zip(limits) {
+            let deadline = |r: &Later| r.issued_ms + 1000 * limit;
+            let rows: Vec<_> = self
+                .later
+                .iter()
+                .filter(|r| deadline(r) <= r.measured_ms)
+                .collect();
+            let receipts = self
+                .later
+                .iter()
+                .filter(|r| deadline(r) <= r.received_ms)
+                .count();
+            assert_eq!(band["minimum_s"], limit);
+            assert_eq!(band["targets"], rows.len());
+            assert_eq!(band["using_receipt"], receipts);
+            assert!(rows.len() <= receipts);
+            for (key, i) in [
+                ("online_mae", index),
+                ("frozen_mae", index + 2),
+                ("persistence_mae", 4),
+            ] {
+                if rows.is_empty() {
+                    assert!(band[key].is_null());
+                } else {
+                    let sum = rows.iter().map(|r| r.error[i].abs()).sum::<f64>();
+                    close(band[key].as_f64().unwrap(), sum / rows.len() as f64);
+                }
+            }
         }
     }
 }
@@ -331,7 +380,7 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
                 assert_eq!(recorded.update_ns.is_some(), source.is_some());
                 if let Some(p) = source {
                     if let Some(fixed) = p.frozen {
-                        split.record(p, poll.minute, r.value);
+                        split.record(p, poll, r);
                         for (i, v) in [p.online, fixed, p.level].into_iter().enumerate() {
                             absolute[i] += (v - r.value).abs();
                             squares[i] += (v - r.value).powi(2);
@@ -374,7 +423,7 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
             }
             let report = reports.iter().find(|r| r["feed"] == feed).unwrap();
             if let Some(saved) = &holdout {
-                split.check(&saved["feeds"][feed]);
+                split.check(feed, &saved["feeds"][feed]);
             }
             assert!(accepted > 0);
             assert_eq!(report["accepted"], accepted);

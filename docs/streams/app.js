@@ -175,7 +175,7 @@ function replay(reports, timeline, holdout, traffic) {
     el('play').disabled = slider.disabled = track.length < 2;
     el('method').disabled = !track.length;
     const {scheduled, skipped, accepted, outcomes, updates, scored, errors, unit} = report;
-    el('split-panel').hidden = el('change-panel').hidden = true;
+    el('split-panel').hidden = el('change-panel').hidden = el('warning-panel').hidden = true;
     el('traffic-panel').hidden = !traffic || report.feed !== 'traffic';
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
@@ -202,7 +202,7 @@ function replay(reports, timeline, holdout, traffic) {
       `was ${delta} ${unit} ${diff < 0 ? 'lower' : 'higher'} than repeating the last reading`;
     text('comparison', `Across ${scored} targets, online mean absolute error ${result}. Compare the frozen model to see what changed after warm-up.`);
     if (!holdout?.feeds[report.feed].later) return;
-    el('split-panel').hidden = el('change-panel').hidden = false;
+    el('split-panel').hidden = el('change-panel').hidden = el('warning-panel').hidden = false;
     groups();
     const split = holdout.feeds[report.feed];
     const {prefix_targets, crossing_targets, later_targets, rates, selected_eta, later} = split;
@@ -215,6 +215,14 @@ function replay(reports, timeline, holdout, traffic) {
         number(later.online[i].mae, 4), number(later.online[i].rmse, 4)], eta === selected_eta);
     }
     row('holdout', ['Last reading', '—', number(later.persistence.mae, 4), number(later.persistence.rmse, 4)]);
+    text('warning-scope', `Try three minimum lead times on the same ${later_targets} later targets. Online and frozen use the rate chosen on early data (${selected_eta.toFixed(2)}).`);
+    text('warning-unit', `Two counts · then MAE on kept targets in ${unit}`);
+    el('warning').replaceChildren();
+    for (const w of later.warning) {
+      const lead = w.minimum_s >= 300 ? `${w.minimum_s / 60} min` : `${w.minimum_s} s`;
+      const scores = [w.online_mae, w.frozen_mae, w.persistence_mae];
+      row('warning', [lead, w.targets, w.using_receipt, ...scores.map(v => v == null ? '—' : number(v, 3))]);
+    }
   }
   el('play').onclick = () => {
     if (timer) return pause();

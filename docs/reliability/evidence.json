@@ -4955,6 +4955,11 @@
         },
         {
           "path": "proofs/Streaming.lean",
+          "name": "warning_counts",
+          "scope": "Requiring more warning cannot increase the number of qualifying forecasts. Using a later arrival time instead of measurement can overstate that count."
+        },
+        {
+          "path": "proofs/Streaming.lean",
           "name": "lookback_pruning",
           "scope": "Removing traffic readings older than 390 seconds preserves the ordered list of candidates for each later five-minute lookback."
         },

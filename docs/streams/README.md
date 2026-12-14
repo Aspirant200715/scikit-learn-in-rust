@@ -55,6 +55,27 @@ For example, three unchanged readings with misses 0, 1 and 2 contribute
 and its miss was 4. The total MAE is `0.75 + 1 = 1.75`. The two group
 averages, 1 and 4, have different denominators.
 
+### How much warning was left?
+
+At 10:00:00 we predict a reading measured at 10:00:40 and received at
+10:01:05. A task that needs a full minute of warning has **too little
+time**, even though the answer takes 65 seconds to arrive. The 25 seconds
+after measurement are publication and collection delay.
+
+The [lead comparison](https://github.com/dmoliveira/scikit-learn-in-rust/issues/60)
+uses the later targets from `cargo xtask streams holdout`. Require at least
+30, 45 or 60 seconds for traffic and bikes, or 5, 10 or 15 minutes for
+weather. Compare in milliseconds, including exact equality. Count targets
+by source time and again by receipt. Only the first count supplies the
+denominator for the selected online, matching frozen and last-reading MAEs.
+No qualifying targets means no MAE. The subsets overlap; do not add them.
+
+This is a descriptive check after seeing early lead times. Actual lead
+is only known retrospectively. It never changes which forecasts are made,
+which labels train the model or which rate is selected. A longer lead can
+also select different conditions. For traffic, the reported flow covers
+five minutes, part of which may have elapsed before the forecast.
+
 ### A five-minute traffic feature
 
 Fintraffic reports a rolling five-minute flow. Adjacent readings overlap.
@@ -132,7 +153,9 @@ checks that folding the prefix is independent of future labels
 with intercept at rate 1/20 (`online_sgd_response`). `forecast_partition`
 separates early, crossing and later predictions. `prefix_selection` checks
 the MAE decision on equal-length prefixes. `forecast_group_cost` shows why
-the two groups account for the full absolute error. `lookback_pruning`
+the two groups account for the full absolute error. `warning_counts` shows
+that requiring more warning cannot increase coverage and substituting
+arrival for measurement time cannot decrease it. `lookback_pruning`
 checks that discarding timestamps older than 390 seconds preserves every
 later candidate in order. `scheduled_accounting` partitions
 offered rows into on-time, late and dropped. `load_window_folding` shows

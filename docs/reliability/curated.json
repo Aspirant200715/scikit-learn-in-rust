@@ -778,6 +778,11 @@
           "scope": "Errors on unchanged and changed readings together account for the full absolute error."
         },
         {
+          "name": "warning_counts",
+          "path": "proofs/Streaming.lean",
+          "scope": "Requiring more warning cannot increase the number of qualifying forecasts. Using a later arrival time instead of measurement can overstate that count."
+        },
+        {
           "name": "lookback_pruning",
           "path": "proofs/Streaming.lean",
           "scope": "Removing traffic readings older than 390 seconds preserves the ordered list of candidates for each later five-minute lookback."

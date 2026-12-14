@@ -385,4 +385,21 @@ theorem load_window_folding {Row State : Type} (step : State → Row → State)
   | nil => simp
   | cons head tail ih => simp [ih]
 
+-- Each row records durations from issuance to measurement and to receipt.
+-- Requiring more warning can only remove rows. Treating the receipt as the
+-- measurement can only inflate how many forecasts appear to qualify.
+theorem warning_counts (rows : List (Nat × Nat)) (short long : Nat)
+    (ordered : ∀ r ∈ rows, r.1 ≤ r.2) (h : short ≤ long) :
+    (rows.filter (fun r => decide (long ≤ r.1))).length ≤
+      (rows.filter (fun r => decide (short ≤ r.1))).length ∧
+    (rows.filter (fun r => decide (short ≤ r.1))).length ≤
+      (rows.filter (fun r => decide (short ≤ r.2))).length := by
+  induction rows with
+  | nil => simp
+  | cons row rows ih =>
+    simp only [List.forall_mem_cons] at ordered
+    have rest := ih ordered.2
+    simp only [List.filter_cons, decide_eq_true_eq]
+    split <;> split <;> split <;> grind
+
 end Streaming
