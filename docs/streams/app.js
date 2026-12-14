@@ -338,6 +338,21 @@ function compareLoad({matched}) {
   }
 }
 
+function compareWaits({pairs}) {
+  const select = el('wait-pair');
+  const ms = trial => trial.window.response_ns.p99 / 1e6;
+  function render() {
+    const control = select.value === 'control';
+    el('waits').replaceChildren();
+    for (const [i, pair] of pairs.filter(p => p.control === control).entries()) {
+      const a = ms(pair.baseline), b = ms(pair.candidate);
+      row('waits', [i + 1, pair.baseline_first ? 'A' : 'B', number(a, 3), number(b, 3), number(b - a, 3)]);
+    }
+  }
+  select.onchange = render;
+  render();
+}
+
 async function main() {
   if (el('recording')) {
     const data = JSON.parse(el('recording').textContent);
@@ -354,13 +369,14 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, waits] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
-    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json'
+    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json', 'waits.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
+  compareWaits(waits);
   const renderers = [replay(reports, timeline, holdout, traffic), drift(shift), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}

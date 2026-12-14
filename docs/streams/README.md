@@ -290,6 +290,51 @@ two processes ran concurrently alongside collection, builds and other
 work. Window boundaries differ and drops can put the generators at different
 rows. A difference in response time cannot be attributed to the solver alone.
 
+### Is waiting the bottleneck?
+
+The [short scheduling experiment](https://github.com/dmoliveira/scikit-learn-in-rust/issues/58)
+changes only the wait before a group is due. The scheduled time is fixed
+even if the process wakes up late.
+
+- **A:** ask the OS to sleep for the remaining time.
+- **B:** first request a wake-up 2 ms early. If time remains when the
+  process wakes, sleep again for that remainder. Neither method spins.
+
+```sh
+cargo xtask streams waits --read docs/streams/waits.json
+# Optional: repeat all 32 trials, about eight minutes
+cargo xtask streams waits --output target/my-waits.json
+```
+
+The [release build](https://github.com/dmoliveira/scikit-learn-in-rust/commit/3ca3ec5)
+used one process, eight A/B pairs and eight A/A controls in [one recording](waits.json).
+Each round interleaves a comparison and a control, balancing which pair
+runs first and which member runs first. Each trial restarts the generator
+and model, warms up for 512 rows and offers 15,000 rows over 15 seconds.
+If a group is dropped, the processed input prefixes can differ in length.
+The scalar check reproduces the error on each actual prefix.
+
+The split wait reduced scheduled response p99 in **8 of 8 pairs** on this
+Mac. The median within-pair change, **B minus A**, was −2.425 ms
+[−2.559, −2.425]. With one sleep on both sides, it was 0.000 ms
+[−0.197, 0.000], lower in 3 of 8 pairs. Brackets give the medians of the
+lower and upper halves. Subtract within each pair before taking the median.
+
+| Eight trials per side | Predict p99 ns | Update p99 ns | Response p99 ms | Sleep requests |
+|---|---:|---:|---:|---:|
+| Control · A | 503 | 5,375 | 5.046 | 6,000 |
+| Control · B (same wait) | 503 | 5,439 | 4.981 | 6,000 |
+| A · single | 483 | 5,503 | 4.981 | 6,000 |
+| B · split | 503 | 5,439 | 2.556 | 7,886 |
+
+Latencies here are medians of per-trial p99s. All 480,000 offered rows
+finished on time, with zero drops, so this run cannot distinguish the
+policies by deadline misses. The split wait made **31.4% more sleep
+requests**, counting the final wait in each trial. This count measures
+neither CPU time nor energy. The short trials ran alongside both long
+experiments on a shared machine. The long runs used the original wait.
+OS timer behavior can differ on another host.
+
 ## Run fresh experiments
 
 Each command requires a new output path. Only `capture` contacts public APIs.

@@ -181,6 +181,10 @@ pub(in crate::streams) fn review(path: &Path) -> Result<()> {
     load(path)?.print()
 }
 
+pub(in crate::streams) fn verify(path: &Path) -> Result<()> {
+    load(path)?.check()
+}
+
 pub(in crate::streams) fn run(output: &Path) -> Result<()> {
     ensure!(!output.try_exists()?, "choose a new output file");
     let system = crate::report::system()?;
@@ -212,4 +216,18 @@ pub(in crate::streams) fn run(output: &Path) -> Result<()> {
     };
     study.print()?;
     write_new(output, &study)
+}
+
+#[test]
+fn reject_a_mislabeled_control_or_a_reordered_trial() -> Result<()> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/streams/waits.json");
+    let mut study = load(&path)?;
+    let first = &mut study.pairs[0];
+    first.candidate.early_ms = EARLY_MS;
+    assert!(study.check().is_err());
+    let first = &mut study.pairs[0];
+    first.candidate.early_ms = 0;
+    std::mem::swap(&mut first.baseline, &mut first.candidate);
+    assert!(study.check().is_err());
+    Ok(())
 }

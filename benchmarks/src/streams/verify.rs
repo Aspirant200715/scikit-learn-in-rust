@@ -94,9 +94,10 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     )?)?;
     ensure!(agrees(&comparison, &saved), "stale load comparison");
     soak::verify_unpaced(&root.join("unpaced"))?;
+    soak::waits::verify(&root.join("waits.json"))?;
     super::bench::paired::archive(root)?;
     println!(
-        "Verified three forecast streams, rate selection, traffic lookback, drift by seed, three load reports, matched windows and both optimization studies"
+        "Verified three forecast streams, rate selection, traffic lookback, drift by seed, three load reports, matched windows, wait policies and both optimization studies"
     );
     Ok(())
 }
