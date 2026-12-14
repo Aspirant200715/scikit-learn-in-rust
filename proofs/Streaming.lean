@@ -319,4 +319,30 @@ theorem online_sgd_response (a b c x y e u v : Int) :
     e*(1 + x*u + y*v) := by
   grind
 
+-- The split is inclusive of the last prefix receipt. An already issued
+-- forecast whose label arrives later belongs to neither evaluation set.
+theorem forecast_partition (issued received cutoff : Nat) (causal : issued ≤ received) :
+    (if received ≤ cutoff then 1 else 0) +
+    (if issued ≤ cutoff ∧ cutoff < received then 1 else 0) +
+    (if cutoff < issued then 1 else 0) = 1 := by
+  grind
+
+-- On the same targets, comparing absolute-error totals is enough to
+-- minimize the prefix MAE. No statement here orders future errors.
+theorem prefix_selection (slow fast : List Int)
+    (same : slow.length = fast.length) (positive : 0 < slow.length) :
+    let chosen := if fast.sum < slow.sum then fast.sum else slow.sum
+    chosen * (slow.length : Int) ≤ slow.sum * (fast.length : Int) ∧
+    chosen * (fast.length : Int) ≤ fast.sum * (slow.length : Int) := by
+  dsimp
+  rw [← same]
+  split <;> constructor <;> apply Int.mul_le_mul_of_nonneg_right <;> omega
+
+-- Dropped work has no response time. Late completions remain in the
+-- completed population, so the three disjoint counts exhaust the offer.
+theorem scheduled_accounting (offered done late dropped : Nat)
+    (accounted : done + dropped = offered) (h : late ≤ done) :
+    (done - late) + late + dropped = offered := by
+  omega
+
 end Streaming
