@@ -39,6 +39,7 @@ pub mod manifold;
 pub mod metrics;
 pub mod model_selection;
 mod mt19937;
+pub mod multiclass;
 pub mod naive_bayes;
 pub mod neighbors;
 pub mod neural_network;
