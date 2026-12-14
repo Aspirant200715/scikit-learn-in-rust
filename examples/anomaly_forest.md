@@ -21,3 +21,20 @@ RandomTreesEmbedding uses all training rows and one CSR indicator per tree.
 Its uniformly chosen random splits are not scikit-learn's random-target
 ExtraTrees fitting procedure. Both algorithms use Rust's seeded RNG, so neither
 is expected to reproduce scikit-learn's exact trees or numeric outputs.
+
+## Bundled digits reference
+
+The ignored Rust/PyO3 reference test can be reproduced in the repository's
+configured reference environment with `cargo xtask reference anomaly_reference`.
+It uses scikit-learn's bundled digits data (no download): scanning a prefix in
+dataset order, it trains on the first 300 non-9 rows, then evaluates the next
+100 non-9 rows and 30 digit-9 rows, all disjoint from training. Digit 9 is
+treated as the novelty class. With 100 trees, 128 samples per tree, and seed
+42, a local run measured ROC AUC of **0.665667** for native and **0.729667**
+for scikit-learn, using negative `score_samples` as the anomaly score. AUC is
+the fraction of anomaly/normal pairs correctly ranked, counting ties as half.
+This is one bounded, ordered split, not a general performance estimate.
+
+On the same holdout, 10 depth-4 embedding trees produced native shape
+130 × 143 and scikit-learn shape 130 × 141; each had 1,300 stored entries.
+Different tree-building procedures need not produce the same columns or scores.
