@@ -45,6 +45,14 @@ fn hashed(key: &str, width: usize) -> (usize, f64) {
 }
 
 impl FeatureHasher {
+    /// Return the column and sign for one unit-valued feature without a dense row.
+    pub fn signed_hash(&self, key: &str) -> Result<(usize, f64)> {
+        if self.0 == 0 {
+            return Err("zero hash width");
+        }
+        Ok(hashed(key, self.0))
+    }
+
     pub fn transform(&self, rows: &[Record]) -> Result<Matrix> {
         if self.0 == 0 {
             return Err("zero hash width");

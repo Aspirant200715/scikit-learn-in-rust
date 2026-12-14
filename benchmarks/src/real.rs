@@ -20,6 +20,7 @@ use tempfile::TempDir;
 
 mod adult;
 mod bike;
+mod criteo;
 mod idx;
 pub mod movielens;
 mod numeric;
