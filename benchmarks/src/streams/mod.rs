@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+mod bench;
 mod drift;
 mod feeds;
 mod forecast;
@@ -27,6 +28,8 @@ const MAX_MINUTES: u32 = 1440;
     about = "Next-reading experiments. Only capture uses the network."
 )]
 enum Command {
+    /// Run short, repeatable offline trials and optionally compare with a saved baseline.
+    Bench(bench::Settings),
     /// Sample NOAA, Fintraffic and Oslo City Bike once per minute (NOAA every third minute).
     Capture {
         /// Collection window in minutes (1–1440). One poll per source for a one-minute window.
@@ -73,6 +76,7 @@ enum Command {
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     match Command::parse_from(args) {
+        Command::Bench(settings) => bench::run(settings),
         Command::Capture { minutes, output } => capture(minutes, &output),
         Command::Replay {
             directory,

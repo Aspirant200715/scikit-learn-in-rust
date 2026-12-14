@@ -28,7 +28,8 @@ Usage: cargo xtask <command>
   dataset import NAME ARCHIVE       Verify and cache a local single-file dataset
   reference [TEST]                  Check Rust predictions against pinned scikit-learn
   profile-neighbors                 Time exact distance, selection and voting on digits and MNIST
-  streams --help                    Capture public feeds or run offline streaming experiments
+  streams bench                     Compare short offline sensor and drift trials
+  streams --help                    Capture public feeds or inspect longer experiments
   benchmark [--rows N] [--repeats N]  Time native scaling, ridge and Gaussian KDE
   benchmark all [OPTIONS]           Compare native Rust with Python scikit-learn
   benchmark CASE [OPTIONS]          Run a single comparison (see benchmark --help)";

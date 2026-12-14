@@ -86,6 +86,13 @@ pub(super) struct Track {
 }
 
 impl Track {
+    pub fn with_rate(rate: f64) -> Self {
+        Self {
+            learner: Learner::with_rate(rate),
+            ..Self::default()
+        }
+    }
+
     fn status(&self, feed: Feed, reading: Result<Reading, Failure>, now: i64) -> Status {
         let r = match reading {
             Ok(r) if feed.valid(r) => r,

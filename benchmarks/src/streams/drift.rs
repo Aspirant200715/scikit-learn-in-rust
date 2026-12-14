@@ -1,11 +1,11 @@
 use anyhow::{Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sklearn_bench::online::{Learner, RATE, SEED, SHIFT, Signal, WARMUP};
 
 const BLOCK: usize = 64;
 const THRESHOLD: f64 = 0.04;
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 pub(super) struct Report {
     seed: u64,
     rate: f64,
@@ -13,11 +13,11 @@ pub(super) struct Report {
     shift_after: usize,
     window: usize,
     threshold: f64,
-    recovered_after: Option<usize>,
+    pub recovered_after: Option<usize>,
     windows: Vec<Window>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct Window {
     first_row: usize,
     online_rmse: f64,
@@ -26,8 +26,12 @@ struct Window {
 }
 
 pub(super) fn run() -> Result<Report> {
+    with_rate(RATE)
+}
+
+pub(super) fn with_rate(rate: f64) -> Result<Report> {
     let mut stream = Signal::default();
-    let mut learner = Learner::default();
+    let mut learner = Learner::with_rate(rate);
     let mut previous = 0.;
     let mut windows = vec![];
     let mut recovered_after = None;
@@ -69,7 +73,7 @@ pub(super) fn run() -> Result<Report> {
     }
     Ok(Report {
         seed: SEED,
-        rate: RATE,
+        rate,
         warmup: WARMUP,
         shift_after: SHIFT,
         window: BLOCK,

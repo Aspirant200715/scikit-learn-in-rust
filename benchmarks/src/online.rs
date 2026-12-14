@@ -47,13 +47,27 @@ impl Signal {
 
 /// The snapshot is an independent copy taken after exactly `warmup` labels.
 /// Prediction never changes the model or advances its learning clock.
-#[derive(Default)]
 pub struct Learner {
     online: Option<SgdRegressorFit>,
     frozen: Option<SgdRegressorFit>,
+    rate: f64,
+}
+
+impl Default for Learner {
+    fn default() -> Self {
+        Self::with_rate(RATE)
+    }
 }
 
 impl Learner {
+    pub fn with_rate(rate: f64) -> Self {
+        Self {
+            online: None,
+            frozen: None,
+            rate,
+        }
+    }
+
     pub fn updates(&self) -> usize {
         self.online
             .as_ref()
@@ -78,7 +92,7 @@ impl Learner {
                     shuffle: false,
                     penalty: SgdPenalty::None,
                     alpha: 0.,
-                    learning_rate: SgdRate::Constant(RATE),
+                    learning_rate: SgdRate::Constant(self.rate),
                     tol: None,
                     ..Default::default()
                 },

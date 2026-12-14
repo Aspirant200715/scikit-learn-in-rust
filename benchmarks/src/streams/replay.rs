@@ -6,8 +6,9 @@ use super::{
     read_bounded,
 };
 use anyhow::{Context, Result, ensure};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sklearn_bench::online::RATE;
 use std::{collections::BTreeMap, path::Path};
 
 pub(super) fn events(dir: &Path) -> Result<Vec<u8>> {
@@ -59,9 +60,9 @@ pub(super) struct Summary {
     late_targets: u32,
     horizon_readings: usize,
     warmup_updates: usize,
-    updates: u32,
-    scored: usize,
-    errors: BTreeMap<&'static str, Errors>,
+    pub updates: u32,
+    pub scored: usize,
+    pub errors: BTreeMap<String, Errors>,
     lead_ms: Option<Quantiles>,
     source_age_ms: Option<Quantiles>,
     fetch_us: Option<Quantiles>,
@@ -91,22 +92,22 @@ pub(super) fn timeline(reports: &[Summary]) -> BTreeMap<Feed, &[Point]> {
         .collect()
 }
 
-#[derive(Serialize)]
-struct Errors {
-    mae: f64,
-    rmse: f64,
+#[derive(Serialize, Deserialize, PartialEq)]
+pub(super) struct Errors {
+    pub mae: f64,
+    pub rmse: f64,
 }
 
-fn matches(actual: Option<Forecast>, saved: Option<Forecast>) -> bool {
+fn matches(actual: Option<Forecast>, saved: Option<Forecast>, check_values: bool) -> bool {
     let close = |a: f64, b: f64| (a - b).abs() <= 1e-9;
     match (actual, saved) {
         (None, None) => true,
         (Some(a), Some(b)) => {
             a.predict_ns.is_some() == b.predict_ns.is_some()
                 && a.update_ns.is_some() == b.update_ns.is_some()
-                && close(a.online, b.online)
+                && (!check_values || close(a.online, b.online))
                 && match (a.frozen, b.frozen) {
-                    (Some(x), Some(y)) => close(x, y),
+                    (Some(x), Some(y)) => !check_values || close(x, y),
                     (None, None) => true,
                     _ => false,
                 }
@@ -115,8 +116,13 @@ fn matches(actual: Option<Forecast>, saved: Option<Forecast>) -> bool {
     }
 }
 
-fn evaluate_feed(feed: Feed, minutes: u32, polls: &[Poll]) -> Result<Summary> {
-    let mut track = Track::default();
+pub(super) fn evaluate_feed(
+    feed: Feed,
+    minutes: u32,
+    polls: &[Poll],
+    rate: f64,
+) -> Result<Summary> {
+    let mut track = Track::with_rate(rate);
     let mut outcomes = BTreeMap::new();
     let (mut gaps, mut late) = (0, 0);
     let (mut lead, mut age, mut fetch) = (vec![], vec![], vec![]);
@@ -129,7 +135,7 @@ fn evaluate_feed(feed: Feed, minutes: u32, polls: &[Poll]) -> Result<Summary> {
             Ok(poll.forecast.context("missing forecast")?.issued_ms)
         })?;
         ensure!(
-            matches(step.forecast, poll.forecast),
+            matches(step.forecast, poll.forecast, rate == RATE),
             "forecast mismatch for {feed:?} at minute {}",
             poll.minute
         );
@@ -167,7 +173,7 @@ fn evaluate_feed(feed: Feed, minutes: u32, polls: &[Poll]) -> Result<Summary> {
     if scored > 0 {
         for (i, name) in ["online", "frozen", "persistence"].into_iter().enumerate() {
             errors.insert(
-                name,
+                name.to_owned(),
                 Errors {
                     mae: absolute[i] / scored as f64,
                     rmse: (squares[i] / scored as f64).sqrt(),
@@ -202,6 +208,11 @@ fn evaluate_feed(feed: Feed, minutes: u32, polls: &[Poll]) -> Result<Summary> {
 }
 
 pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
+    let (meta, polls) = load(dir)?;
+    summarize(meta.minutes, &polls)
+}
+
+pub(super) fn load(dir: &Path) -> Result<(Manifest, Vec<Poll>)> {
     let meta: Manifest = serde_json::from_slice(&read_bounded(&dir.join("manifest.json"), 8192)?)?;
     ensure!(
         meta.version == 1
@@ -218,10 +229,16 @@ pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
     ensure!(digest(&bytes) == meta.sha256, "event log SHA-256 mismatch");
     let polls = parse(&bytes, meta.start_ms, meta.end_ms, meta.minutes, meta.polls)?;
     ensure!(polls.len() == meta.polls, "incomplete capture");
-    summarize(meta.minutes, &polls)
+    Ok((meta, polls))
 }
 
-fn parse(bytes: &[u8], start: i64, end: i64, minutes: u32, limit: usize) -> Result<Vec<Poll>> {
+pub(super) fn parse(
+    bytes: &[u8],
+    start: i64,
+    end: i64,
+    minutes: u32,
+    limit: usize,
+) -> Result<Vec<Poll>> {
     let mut polls = Vec::new();
     let mut last = None;
     let mut time = start;
@@ -255,7 +272,7 @@ fn parse(bytes: &[u8], start: i64, end: i64, minutes: u32, limit: usize) -> Resu
 fn summarize(minutes: u32, polls: &[Poll]) -> Result<Vec<Summary>> {
     FEEDS
         .into_iter()
-        .map(|f| evaluate_feed(f, minutes, polls))
+        .map(|f| evaluate_feed(f, minutes, polls, RATE))
         .collect()
 }
 

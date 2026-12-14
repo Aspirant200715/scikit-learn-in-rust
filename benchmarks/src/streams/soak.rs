@@ -45,14 +45,14 @@ fn ceiling(index: usize) -> u64 {
 }
 
 #[derive(Serialize, Deserialize, Debug)]
-struct Latency {
-    p50: u64,
-    p95: u64,
-    p99: u64,
-    max: u64,
+pub(super) struct Latency {
+    pub p50: u64,
+    pub p95: u64,
+    pub p99: u64,
+    pub max: u64,
 }
 
-struct Histogram {
+pub(super) struct Histogram {
     bins: Vec<u64>,
     count: u64,
     max: u64,
@@ -69,7 +69,7 @@ impl Default for Histogram {
 }
 
 impl Histogram {
-    fn record(&mut self, duration: Duration) {
+    pub fn record(&mut self, duration: Duration) {
         let ns = duration.as_nanos() as u64;
         self.bins[bucket(ns)] += 1;
         self.count += 1;
@@ -84,7 +84,7 @@ impl Histogram {
         self.max = self.max.max(other.max);
     }
 
-    fn summary(&self) -> Option<Latency> {
+    pub fn summary(&self) -> Option<Latency> {
         if self.count == 0 {
             return None;
         }
@@ -256,6 +256,30 @@ impl Experiment {
         stats.sample()?;
         Ok(stats)
     }
+}
+
+/// Same generator, learner and timing boundaries as the unpaced run, but
+/// every build processes exactly the same rows, independent of CPU speed.
+pub(super) fn fixed_rows(rate: f64, rows: usize) -> Result<(Duration, Histogram, Histogram)> {
+    let mut experiment = Experiment {
+        learner: Learner::with_rate(rate),
+        ..Default::default()
+    };
+    let mut warm = Counters::default();
+    for _ in 0..WARMUP {
+        experiment.process(&mut warm, None)?;
+    }
+    let mut stats = Counters::default();
+    let start = Instant::now();
+    for _ in 0..rows {
+        experiment.process(&mut stats, None)?;
+    }
+    let elapsed = start.elapsed();
+    ensure!(
+        experiment.learner.updates() == rows + WARMUP && stats.sse.is_finite(),
+        "invalid stream trial"
+    );
+    Ok((elapsed, stats.predict, stats.update))
 }
 
 fn wait_until(due: Instant) {
