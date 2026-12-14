@@ -8,6 +8,13 @@ theorem p95_rank (n : Nat) (positive : n > 0) :
     19 * n ≤ 20 * (n - n / 20) ∧ 20 * (n - n / 20 - 1) < 19 * n := by
   omega
 
+-- MovieLens: only the two bias columns are nonzero. Scoring a residual
+-- target instead of restoring the global training mean gives the same
+-- signed error, hence the same absolute and squared errors.
+theorem rating_residual (stars mean user movie : Int) :
+    (stars - mean) - (user + movie) = stars - (mean + user + movie) := by
+  omega
+
 -- Completing the square for a constant predictor: n times its squared error
 -- exceeds the optimum by (n*c - total)^2. No division or integral mean needed.
 theorem mean_excess (n total squares c : Int) :

@@ -22,6 +22,8 @@ pub struct Comparison {
     pub test_counts: Option<Vec<usize>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sparse: Option<crate::real::rcv1::SparseReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entity_means: Option<[crate::real::movielens::EntityScore; 2]>,
 }
 
 // Pair counts are invariant to permutations of the four zone IDs.
@@ -69,7 +71,13 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     let metrics = match job.case {
         Case::Poker => anyhow::bail!("Poker Hand requires batched scoring"),
         Case::Rcv1 => anyhow::bail!("RCV1 requires multilabel scoring"),
-        Case::Ridge | Case::Forest | Case::Bike | Case::Year | Case::Taxi | Case::TaxiFeb => {
+        Case::Ridge
+        | Case::Forest
+        | Case::Bike
+        | Case::Year
+        | Case::Taxi
+        | Case::TaxiFeb
+        | Case::Movielens => {
             let p = Vector::from_vec(pred.to_vec());
             let mut scores = vec![
                 (
@@ -240,8 +248,13 @@ pub fn compare(
     python: &[f64],
 ) -> Result<(Vec<Score>, Comparison)> {
     let generated;
+    let mut entity_means = None;
     let (truth, dummy) = if let Some(data) = prepared {
         match &data.targets {
+            crate::real::Targets::Ratings { truth, entities } => {
+                entity_means = Some(*entities);
+                (truth, Some(score(job, truth, &vec![0.; job.test])?))
+            }
             crate::real::Targets::Topics(targets) => return targets.compare(rust, python),
             crate::real::Targets::Poker { majority } => {
                 return crate::real::poker::compare(&data.dir, job.test, *majority);
@@ -301,6 +314,7 @@ pub fn compare(
                 counts
             }),
             sparse: None,
+            entity_means,
         },
     ))
 }

@@ -242,6 +242,11 @@ function display(report) {
     el("agreement").textContent=c.comparison.name+": "+Number(c.comparison.value.toPrecision(5));
     if (c.comparison.test_counts)
       add(el("agreement"),"p","Test counts by class: "+c.comparison.test_counts.map((n,i)=>`${i}: ${integer(n)}`).join(" · "));
+    if (c.comparison.entity_means) {
+      add(el("agreement"), "p", "Dummy: global training mean. Unseen IDs fall back to this mean.");
+      for (const b of c.comparison.entity_means)
+        add(el("agreement"), "p", `${b.entity} mean · ${integer(b.known)} training IDs · ${integer(b.cold_rows)} cold test rows · RMSE ${b.rmse.toFixed(5)} · MAE ${b.mae.toFixed(5)}`);
+    }
     const sparse=c.comparison.sparse;
     if (sparse) {
       const share=(n,rows)=>(100*n/rows).toFixed(2)+"%";

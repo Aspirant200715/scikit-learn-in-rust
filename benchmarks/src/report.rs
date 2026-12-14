@@ -179,6 +179,17 @@ fn markdown(report: &Report) -> Result<String> {
         if let Some(counts) = &e.comparison.test_counts {
             writeln!(md, "Test counts by class (starting at 0): {counts:?}\n")?;
         }
+        if let Some(entities) = e.comparison.entity_means {
+            md.push_str("The dummy is the global training mean. Per-entity means fall back to it on cold rows.\n\n| Training mean | Known IDs | Cold test rows | RMSE | MAE |\n|---|---:|---:|---:|---:|\n");
+            for b in entities {
+                writeln!(
+                    md,
+                    "| {} | {} | {} | {:.6} | {:.6} |",
+                    b.entity, b.known, b.cold_rows, b.rmse, b.mae
+                )?;
+            }
+            md.push('\n');
+        }
         if let Some(data) = &e.comparison.sparse {
             writeln!(
                 md,
@@ -291,6 +302,22 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
             "inference_peak_bytes_per_nnz",
         ]);
     }
+    let ratings = report
+        .experiments
+        .iter()
+        .any(|e| e.comparison.entity_means.is_some());
+    if ratings {
+        header.extend([
+            "users",
+            "cold_user_rows",
+            "user_mean_rmse",
+            "user_mean_mae",
+            "movies",
+            "cold_movie_rows",
+            "movie_mean_rmse",
+            "movie_mean_mae",
+        ]);
+    }
     let dummy: std::collections::BTreeSet<_> = report
         .experiments
         .iter()
@@ -375,6 +402,20 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
                     row.extend(m.bytes_per_nnz(data).map(|v| v.to_string()));
                 } else {
                     row.resize(row.len() + 4, String::new());
+                }
+            }
+            if ratings {
+                if let Some(entities) = e.comparison.entity_means {
+                    for b in entities {
+                        row.extend([
+                            b.known.to_string(),
+                            b.cold_rows.to_string(),
+                            b.rmse.to_string(),
+                            b.mae.to_string(),
+                        ]);
+                    }
+                } else {
+                    row.resize(row.len() + 8, String::new());
                 }
             }
             for metric in &dummy {

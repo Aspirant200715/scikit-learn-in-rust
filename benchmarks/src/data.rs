@@ -30,6 +30,7 @@ pub enum Case {
     Rcv1,
     Taxi,
     TaxiFeb,
+    Movielens,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -267,6 +268,15 @@ impl Case {
                 },
                 3_582_628,
                 13,
+            ),
+            // The timestamp split and training-only ID dictionaries determine the shape.
+            Self::Movielens => (
+                "MovieLens 25M",
+                "SGDRegressor",
+                "User + movie biases about the pre-2019 mean, L2 α = 5e-7, η = 0.05, three averaged epochs, one shared shuffle",
+                25_000_095,
+                0,
+                0,
             ),
         }
     }

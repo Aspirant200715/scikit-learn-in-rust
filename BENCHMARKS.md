@@ -51,7 +51,9 @@ cargo xtask dataset verify covertype
 `list` shows the sources, download sizes and SHA-256 pins. `fetch` streams
 one named dataset over HTTPS into `target/datasets/`, checks the length and
 digest, then atomically installs each file. It reuses valid files and repairs
-corrupted ones. `verify` checks the cache offline. `cargo xtask benchmark all`
+corrupted ones. `verify` checks the cache offline. For single-file datasets,
+`cargo xtask dataset import NAME ARCHIVE` verifies your own local copy against
+the same pin before installing it. `cargo xtask benchmark all`
 and CI do not download these datasets. Data files stay outside Git.
 
 For named public runs, shared preparation includes reading, decoding,
@@ -344,6 +346,38 @@ models in minutes, including the [nearest-rank P95](proofs/Baselines.lean)
 of absolute errors. Rust fits in 8,192-row updates by default (adjust with
 `--batch-rows`); scikit-learn fits a dense array. Both predict on a dense
 March matrix. The coordinator retains labels for exact quantile scoring.
+
+#### MovieLens 25M: how well can simple user and movie biases predict later ratings?
+
+```sh
+cargo xtask dataset fetch movielens
+cargo xtask benchmark movielens --repeats 3
+```
+
+For an existing [GroupLens archive](https://grouplens.org/datasets/movielens/25m/),
+replace `fetch` with `cargo xtask dataset import movielens /path/to/ml-25m.zip`.
+Follow the [MovieLens 25M research terms](https://files.grouplens.org/datasets/movielens/ml-25m-README.html):
+acknowledge GroupLens and [Harper & Konstan (2015)](https://doi.org/10.1145/2827872),
+imply no endorsement and obtain permission for commercial use or redistribution.
+No ratings are published with the reports.
+
+The [reader](benchmarks/src/real/movielens.rs) uses **timestamps**, because
+the CSV is ordered by user and movie. Learn from 23,799,461 ratings before
+2019-01-01 UTC. Evaluate on all 1,200,634 later ratings, including new users
+and titles, with no holdout updates. Give each training user and movie its
+own column. Each CSR row has at most two unit entries. Both workers see the
+same seeded training permutation and run three epochs of averaged L2 SGD
+on deviations from the global training mean, without an intercept.
+
+The prediction in stars is `mean + user_bias + movie_bias`. An unseen ID
+adds zero; if both are unknown this gives the global mean. [Subtracting
+the mean from both sides preserves the error](proofs/Baselines.lean).
+No clipping or rounding is applied. Compare RMSE and MAE with three
+training-only baselines: global, per-user and per-movie means. The latter
+two fall back to the global mean for unseen IDs. Cold counts are test
+**rows**, not distinct IDs. This evaluates rating prediction, not ranking.
+Allow 1 GiB of disk and several GiB of RAM; each worker loads the sparse
+training matrix, never a dense user-by-movie table.
 
 ### Seven default experiments
 

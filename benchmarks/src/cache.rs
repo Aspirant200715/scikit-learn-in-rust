@@ -247,8 +247,20 @@ pub const TAXI: Dataset = Dataset {
     ],
 };
 
+pub const MOVIELENS: Dataset = Dataset {
+    id: "movielens",
+    shape: "25,000,095 ratings · GroupLens MovieLens 25M",
+    source: "https://files.grouplens.org/datasets/movielens/ml-25m-README.html",
+    terms: "GroupLens · research use with attribution; no redistribution or commercial use without permission",
+    files: &[Asset {
+        url: "https://files.grouplens.org/datasets/movielens/ml-25m.zip",
+        bytes: 261_978_986,
+        sha256: "8b21cfb7eb1706b4ec0aac894368d90acf26ebdfb6aced3ebd4ad5bd1eb9c6aa",
+    }],
+};
+
 const CATALOG: &[Dataset] = &[
-    COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY, MNIST, FASHION, RCV1, TAXI,
+    COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY, MNIST, FASHION, RCV1, TAXI, MOVIELENS,
 ];
 const CACHE: &str = "target/datasets";
 
@@ -340,7 +352,7 @@ pub fn command(args: impl Iterator<Item = String>) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         [] | ["list" | "--help" | "-h"] => {
-            println!("cargo xtask dataset list | fetch NAME | verify NAME");
+            println!("cargo xtask dataset list | fetch NAME | verify NAME | import NAME ARCHIVE");
             for dataset in CATALOG {
                 println!(
                     "\n{} · {} · {}\n{}",
@@ -356,6 +368,20 @@ pub fn command(args: impl Iterator<Item = String>) -> Result<()> {
                     );
                 }
             }
+        }
+        ["import", id, archive] => {
+            let dataset = CATALOG
+                .iter()
+                .find(|d| d.id == *id)
+                .with_context(|| format!("unknown dataset {id}"))?;
+            ensure!(
+                dataset.files.len() == 1,
+                "import requires a single-file dataset"
+            );
+            let (asset, path) = dataset.paths().next().unwrap();
+            fs::create_dir_all(path.parent().unwrap())?;
+            asset.install(&path, File::open(archive)?)?;
+            println!("Verified {id} · {}", path.display());
         }
         [action @ ("fetch" | "verify"), id] => {
             let dataset = CATALOG
@@ -375,7 +401,9 @@ pub fn command(args: impl Iterator<Item = String>) -> Result<()> {
                 dataset.files.len()
             );
         }
-        _ => bail!("usage: cargo xtask dataset list | fetch NAME | verify NAME"),
+        _ => bail!(
+            "usage: cargo xtask dataset list | fetch NAME | verify NAME | import NAME ARCHIVE"
+        ),
     }
     Ok(())
 }

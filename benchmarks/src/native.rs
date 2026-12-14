@@ -5,8 +5,8 @@ use sklearn_rust::{
     cluster::{CentroidInit, KMeans},
     ensemble::RandomForestRegressor,
     linear_model::{
-        LogisticRegression, Ridge, RidgeStats, SGDClassifier, SgdClassifierFit, SgdLoss,
-        SgdOptions, SgdRate,
+        LogisticRegression, Ridge, RidgeStats, SGDClassifier, SGDRegressor, SgdClassifierFit,
+        SgdLoss, SgdOptions, SgdRate,
     },
     neighbors::{KNeighborsClassifier, KernelDensity},
     preprocessing::StandardScaler,
@@ -118,6 +118,41 @@ fn topics(request: &Request) -> Result<Worker> {
     })
 }
 
+fn ratings(request: &Request) -> Result<Worker> {
+    let job = &request.job;
+    let x = request.sparse(true)?;
+    let y = request.rating_targets()?;
+    let (fit, model) = measure(job.train, job.repeats, || {
+        SGDRegressor {
+            options: SgdOptions {
+                alpha: 5e-7,
+                learning_rate: SgdRate::Constant(0.05),
+                fit_intercept: false,
+                max_iter: 3,
+                shuffle: false,
+                average: Some(1),
+                tol: None,
+                seed: job.seed,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+        .fit(&x, &y)
+        .map_err(Error::msg)
+    })?;
+    drop((x, y));
+    let test = request.sparse(false)?;
+    let (inference, out) = measure(job.test, job.repeats, || {
+        model.predict(&test).map_err(Error::msg)
+    })?;
+    Ok(Worker {
+        fit,
+        inference,
+        predictions: out.to_vec(),
+        versions: None,
+    })
+}
+
 fn online(request: &Request) -> Result<Worker> {
     let job = &request.job;
     let rows = job.batch_rows.context("missing online batch size")?;
@@ -192,6 +227,9 @@ fn batch_classifier<M>(
 }
 
 pub fn run(request: &Request) -> Result<Worker> {
+    if request.job.case == Case::Movielens {
+        return ratings(request);
+    }
     if request.job.case == Case::Rcv1 {
         return topics(request);
     }
@@ -205,7 +243,7 @@ pub fn run(request: &Request) -> Result<Worker> {
     }
     let (x, y) = request.split(true)?;
     match request.job.case {
-        Case::Higgs | Case::Susy | Case::Rcv1 => unreachable!(),
+        Case::Higgs | Case::Susy | Case::Rcv1 | Case::Movielens => unreachable!(),
         Case::MnistKnn | Case::FashionMnistKnn => batch_classifier(
             request,
             x,

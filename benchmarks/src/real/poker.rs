@@ -138,6 +138,7 @@ pub fn compare(dir: &TempDir, rows: usize, majority: usize) -> Result<(Vec<Score
             value: agreement as f64 / rows as f64,
             test_counts: Some((0..10).map(|k| stats[0].support(k)).collect()),
             sparse: None,
+            entity_means: None,
         },
     ))
 }

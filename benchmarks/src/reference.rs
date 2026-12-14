@@ -11,6 +11,25 @@ use sklearn_bench::{
 };
 use std::{env, io, time::Instant};
 
+fn sparse_matrix<'py>(
+    py: Python<'py>,
+    request: &Request,
+    training: bool,
+) -> Result<Bound<'py, PyAny>> {
+    let x = request.sparse(training)?;
+    let shape = x.shape();
+    let (offsets, indices, values) = x.into_parts();
+    let parts = (
+        values.into_pyarray(py),
+        indices.into_pyarray(py),
+        offsets.into_pyarray(py),
+    );
+    Ok(py
+        .import("scipy.sparse")?
+        .getattr("csr_matrix")?
+        .call1((parts, shape))?)
+}
+
 fn topics(
     py: Python<'_>,
     request: &Request,
@@ -19,19 +38,7 @@ fn topics(
     versions: String,
 ) -> Result<Worker> {
     let job = &request.job;
-    let csr = py.import("scipy.sparse")?.getattr("csr_matrix")?;
-    let matrix = |training| -> Result<_> {
-        let x = request.sparse(training)?;
-        let shape = x.shape();
-        let (offsets, indices, values) = x.into_parts();
-        let parts = (
-            values.into_pyarray(py),
-            indices.into_pyarray(py),
-            offsets.into_pyarray(py),
-        );
-        Ok(csr.call1((parts, shape))?)
-    };
-    let x = matrix(true)?;
+    let x = sparse_matrix(py, request, true)?;
     let labels = request
         .topic_labels()?
         .map(|column| column.into_pyarray(py));
@@ -42,7 +49,7 @@ fn topics(
             .collect::<Result<Vec<_>>>()
     })?;
     drop((x, labels));
-    let test = matrix(false)?;
+    let test = sparse_matrix(py, request, false)?;
     let (inference, out) = measure(job.test, job.repeats, || {
         models
             .iter()
@@ -85,6 +92,18 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     );
     let kwargs = PyDict::new(py);
     let module = match job.case {
+        Case::Movielens => {
+            kwargs.set_item("alpha", 5e-7)?;
+            kwargs.set_item("learning_rate", "constant")?;
+            kwargs.set_item("eta0", 0.05)?;
+            kwargs.set_item("max_iter", 3)?;
+            kwargs.set_item("average", true)?;
+            kwargs.set_item("fit_intercept", false)?;
+            kwargs.set_item("shuffle", false)?;
+            kwargs.set_item("tol", py.None())?;
+            kwargs.set_item("random_state", job.seed)?;
+            "linear_model"
+        }
         Case::Ridge | Case::Bike | Case::Year | Case::Taxi | Case::TaxiFeb => {
             kwargs.set_item("alpha", 1.)?;
             "linear_model"
@@ -181,8 +200,13 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             Ok((elapsed, model))
         })?
     } else {
-        let (x, y) = request.split(true)?;
-        let mut inputs = vec![x.into_pyarray(py).into_any()];
+        let (x, y) = if job.case == Case::Movielens {
+            (sparse_matrix(py, request, true)?, request.rating_targets()?)
+        } else {
+            let (x, y) = request.split(true)?;
+            (x.into_pyarray(py).into_any(), y)
+        };
+        let mut inputs = vec![x];
         match job.case {
             Case::Digits
             | Case::Logistic
@@ -195,9 +219,13 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             | Case::FashionMnistKnn => {
                 inputs.push(y.mapv_into_any(|v| v as usize).into_pyarray(py).into_any())
             }
-            Case::Ridge | Case::Forest | Case::Bike | Case::Year | Case::Taxi | Case::TaxiFeb => {
-                inputs.push(y.into_pyarray(py).into_any())
-            }
+            Case::Ridge
+            | Case::Forest
+            | Case::Bike
+            | Case::Year
+            | Case::Taxi
+            | Case::TaxiFeb
+            | Case::Movielens => inputs.push(y.into_pyarray(py).into_any()),
             _ => {}
         }
         let inputs = PyTuple::new(py, inputs)?;
@@ -222,7 +250,11 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             versions: Some(versions),
         });
     }
-    let test = request.split(false)?.0.into_pyarray(py);
+    let test = if job.case == Case::Movielens {
+        sparse_matrix(py, request, false)?
+    } else {
+        request.split(false)?.0.into_pyarray(py).into_any()
+    };
     let method = match job.case {
         Case::Scale => "transform",
         Case::Kde => "score_samples",

@@ -23,6 +23,7 @@ Usage: cargo xtask <command>
   terrain [--write]                 Check or render the initial wireframe SVG
   dataset list                      Show opt-in benchmark datasets and integrity pins
   dataset fetch|verify NAME         Download a dataset or check local files offline
+  dataset import NAME ARCHIVE       Verify and cache a local single-file dataset
   benchmark [--rows N] [--repeats N]  Time native scaling, ridge and Gaussian KDE
   benchmark all [OPTIONS]           Compare native Rust with Python scikit-learn
   benchmark CASE [OPTIONS]          Run a single comparison (see benchmark --help)";

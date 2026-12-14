@@ -214,6 +214,7 @@ impl Topics {
                 value: hits as f64 / rust.len() as f64,
                 test_counts: None,
                 sparse: Some(self.info),
+                entity_means: None,
             },
         ))
     }

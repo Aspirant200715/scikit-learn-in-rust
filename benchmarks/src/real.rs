@@ -1,6 +1,7 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
 use crate::cache::{
-    ADULT, BIKE, COVERTYPE, Dataset, FASHION, HIGGS, MNIST, POKER, RCV1, SUSY, TAXI, YEAR,
+    ADULT, BIKE, COVERTYPE, Dataset, FASHION, HIGGS, MNIST, MOVIELENS, POKER, RCV1, SUSY, TAXI,
+    YEAR,
 };
 use anyhow::{Error, Result, ensure};
 use flate2::read::{GzDecoder, MultiGzDecoder};
@@ -20,6 +21,7 @@ use tempfile::TempDir;
 mod adult;
 mod bike;
 mod idx;
+pub mod movielens;
 mod numeric;
 pub mod poker;
 pub mod rcv1;
@@ -36,6 +38,7 @@ pub fn source(case: Case) -> Option<&'static Dataset> {
         Case::Susy => Some(&SUSY),
         Case::Rcv1 => Some(&RCV1),
         Case::Taxi | Case::TaxiFeb => Some(&TAXI),
+        Case::Movielens => Some(&MOVIELENS),
         Case::Mnist | Case::MnistKnn => Some(&MNIST),
         Case::FashionMnist | Case::FashionMnistKnn => Some(&FASHION),
         _ => None,
@@ -48,9 +51,18 @@ pub struct Prepared {
 }
 
 pub enum Targets {
-    Dense { truth: Vector, dummy: Vec<f64> },
-    Poker { majority: usize },
+    Dense {
+        truth: Vector,
+        dummy: Vec<f64>,
+    },
+    Poker {
+        majority: usize,
+    },
     Topics(rcv1::Topics),
+    Ratings {
+        truth: Vector,
+        entities: [movielens::EntityScore; 2],
+    },
 }
 
 fn write_train(dir: &TempDir, x: &Matrix, y: &Vector) -> Result<()> {
@@ -115,6 +127,15 @@ impl Split {
 
 pub fn prepare(job: &mut Job) -> Result<Option<Prepared>> {
     let split = match job.case {
+        Case::Movielens => {
+            let mut archive = zip::ZipArchive::new(MOVIELENS.open(0)?)?;
+            let input = archive.by_name("ml-25m/ratings.csv")?;
+            return Ok(Some(movielens::prepare(
+                job,
+                input,
+                tempfile::tempdir_in("target")?,
+            )?));
+        }
         Case::Taxi | Case::TaxiFeb => return Ok(Some(taxi::prepare(job)?)),
         Case::Rcv1 => return Ok(Some(rcv1::prepare(job)?)),
         case if case.images() => idx::load(job, source(case).expect("image dataset"))?,
