@@ -47,9 +47,9 @@ cargo xtask serve 8000
 ```
 
 Visit `http://127.0.0.1:8000/`. Staging builds the Rust API, checks every
-estimator link and caches the Three.js archive under `target/`. The Rust
-builder checks the SHA-512 pin in `package-lock.json` before extracting just
-two browser modules and their MIT license. It runs
+estimator link, runs the visual notebooks and caches the Three.js archive
+under `target/`. The Rust builder checks the SHA-512 pin in `package-lock.json`
+before extracting just two browser modules and their MIT license. It runs
 `examples/forest_surface.rs` to export tree splits and leaf values for the forest
 and gradient boosting labs. `examples/kernel_surfaces.rs` exports RBF coefficients
 for kernel ridge and kernel PCA, plus the graph distributions and an
@@ -80,8 +80,9 @@ bases, and café target means. Browser probes check bucket boundaries, cycle
 wrapping and prior smoothing at every slider setting.
 
 `cargo xtask lessons` drives Chrome directly, checks desktop and mobile layouts,
-the WebGL-free fallback and PNG downloads, then compiles and runs the rendered
-Rust snippets. Set `CHROME_PATH` if Chrome or Chromium is outside the default
+animation controls, chart frames, notebook downloads, the WebGL-free fallback
+and PNG exports, then compiles and runs the rendered Rust snippets.
+Set `CHROME_PATH` if Chrome or Chromium is outside the default
 location. Use `cargo xtask live` to compare the published site with the checkout.
 
 `cargo xtask figures` exports all default PNGs and WebP previews into
@@ -97,3 +98,18 @@ cargo xtask site
 
 The bundled Space Grotesk and IBM Plex Mono fonts are distributed under the
 [Space Grotesk](docs/space-OFL.txt) and [Plex](docs/plex-OFL.txt) OFL licenses.
+
+### Edit a visual notebook
+
+Edit the `.ipynb` cells in [notebooks](notebooks/README.md). Keep a single
+question, three steps and one experiment. Build a `frames` vector of
+`sklearn_notebooks::Chart` values and call `.show()` on the settings to
+save. Use `cargo xtask notebooks --write` to refresh the inline SVGs and
+stdout, then `cargo xtask site` to preview. The default `cargo xtask notebooks`
+checks saved outputs and writes the readers and frame data to `target/notebooks`.
+
+The Rust runner compiles each notebook's cells in sequence in a downstream
+crate, replacing the Evcxr `:dep` line with a local Cargo dependency. Give
+variables shared across cells explicit types and check **Run All** in a fresh
+Rust kernel: Evcxr infers types one cell at a time. Register new books in
+`tools/src/notebooks.rs` and add a matching card in `docs/index.html`.

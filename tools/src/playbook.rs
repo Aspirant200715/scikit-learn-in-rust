@@ -1,7 +1,7 @@
-use super::{chrome::Browser, site};
+use super::{chrome::Browser, notebooks::BOOKS, site};
 use anyhow::{Context, Result, ensure};
 use image::imageops::FilterType;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::fs;
 
 fn gallery(browser: &mut Browser) -> Result<Vec<String>> {
@@ -125,6 +125,25 @@ fn check_viewer(browser: &mut Browser, width: u32) -> Result<()> {
         "changing the bandwidth failed");
     if width > 820 {
         browser.download_png()?;
+        let playback = browser.eval("
+            const button=el('playModel'), slider=el('modelValue');
+            button.click();
+            const start=slider.value;
+            const limit=performance.now()+4500;
+            while(slider.value===start && performance.now()<limit) await frame();
+            button.click();
+            const paused=button.textContent==='Resume' && slider.valueAsNumber>Number(start);
+            button.click();
+            slider.value=.35; slider.dispatchEvent(new Event('input'));
+            if (button.classList.contains('playing')) throw Error('scrub did not pause');
+            button.click();
+            while(button.classList.contains('playing') && performance.now()<limit) await frame();
+            return [start,paused,slider.value,button.textContent,el('modelResult').value.includes('1 mode ·')];
+        ")?;
+        ensure!(
+            playback == json!(["0.07", true, "0.36", "Replay", true]),
+            "3D playback failed: {playback}"
+        );
     }
     for id in &models {
         select(browser, id)?;
@@ -149,6 +168,140 @@ fn check_viewer(browser: &mut Browser, width: u32) -> Result<()> {
             "await frame();await frame();return !!document.querySelector('#modelHome #mesh')"
         )? == true,
         "Escape failed to close gallery"
+    );
+    Ok(())
+}
+
+fn check_motion(browser: &mut Browser) -> Result<()> {
+    for width in [1280, 390] {
+        browser.resize(width, 900, 1.)?;
+        browser.eval("window.scrollTo(0,0);await frame();await frame()")?;
+        let start = browser.eval(
+            "
+            el('playPreview').click();await frame();await frame();
+            const playing=el('modelLab').open && el('playModel').textContent==='Pause';
+            el('closeModels').click();await frame();await frame();
+            return playing && !el('playModel').classList.contains('playing');
+        ",
+        )?;
+        ensure!(start == true, "home playback failed at {width}px");
+        let ridge = browser.eval(
+            "
+            el('lab').scrollIntoView();await frame();
+            const button=document.querySelector('#lab .play');
+            el('alpha').value=80;el('alpha').dispatchEvent(new Event('input'));
+            button.click();
+            const atZero=el('equation').value;
+            const path=el('errors').getAttribute('d');
+            el('alpha').value=60;el('alpha').dispatchEvent(new Event('input'));
+            return atZero.endsWith('RMSE 1.13') && path!==el('errors').getAttribute('d')
+                && !button.classList.contains('playing');
+        ",
+        )?;
+        ensure!(ridge == true, "ridge residuals failed");
+        for (id, _) in BOOKS {
+            let probe=format!("const id={};",json!(id)) + "
+                const card=el('book-'+id), img=card.querySelector('img');
+                card.scrollIntoView({block:'center'});await frame();
+                const end=performance.now()+5000;
+                while(!card.querySelector('.play') && performance.now()<end) await frame();
+                await img.decode();
+                const control=card.querySelector('.play'), input=card.querySelector('input');
+                const {frames}=await (await fetch('notebooks/'+id+'.json')).json();
+                control.click();
+                if (input.value!=='0' || control.textContent!=='Pause') throw Error('play '+id);
+                for (let i=0;i<frames.length;i++) {
+                    input.value=i;input.dispatchEvent(new Event('input'));
+                    await img.decode();
+                    if(img.alt!==frames[i][0] || await (await fetch(img.src)).text()!==frames[i][1])
+                        throw Error('wrong frame '+id+' '+i);
+                }
+                if(control.textContent!=='Replay' || card.scrollWidth>card.clientWidth) throw Error('chart '+id);
+                card.querySelector('[data-lab]').click();await frame();
+                const selected=el('modelSelect').value;
+                if(el('modelBook').hidden || el('modelBook').href!==card.querySelector('a').href)
+                    throw Error('missing return link for '+id);
+                el('closeModels').click();await frame();await frame();
+                return [selected,card.querySelector('a').getAttribute('href')];
+            ";
+            let result = browser.eval(&probe)?;
+            ensure!(
+                result == json!([id, format!("notebooks/{id}.html")]),
+                "wrong notebook links: {result}"
+            );
+        }
+    }
+    Ok(())
+}
+
+fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
+    for (id, _) in BOOKS {
+        browser.open(&format!("{url}notebooks/{id}.html"))?;
+        let downloaded = browser.download("document.querySelector('a[download]').click()")?;
+        ensure!(
+            downloaded == fs::read(format!("notebooks/{id}.ipynb"))?,
+            "wrong {id} download"
+        );
+        let cells: Value = serde_json::from_slice(&downloaded)?;
+        let expected: Vec<_> = cells["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|cell| cell["cell_type"] == "code")
+            .map(|cell| {
+                serde_json::from_value::<Vec<String>>(cell["source"].clone()).map(|s| s.concat())
+            })
+            .collect::<Result<_, _>>()?;
+        let visible = browser.eval(
+            "
+            const chart=document.querySelector('[data-chart]');
+            const code=[...document.querySelectorAll('code.language-rust')];
+            el('showCode').click();
+            if (code.some(c=>c.getClientRects().length) || !chart.clientHeight)
+                throw Error('reading mode should hide only code cells');
+            el('showCode').click();
+            if (code.some(c=>!c.getClientRects().length)) throw Error('hidden Rust cell');
+            chart.scrollIntoView({block:'center'});
+            const end=performance.now()+5000;
+            while (!chart.querySelector('.play') && performance.now()<end) await frame();
+            if (!chart.querySelector('.play') || document.documentElement.scrollWidth>innerWidth)
+                throw Error('missing or overflowing notebook');
+            await Promise.all([...document.querySelectorAll('.reader img')].map(el=>el.decode()));
+            return code.map(el=>el.textContent.trimEnd())
+        ",
+        )?;
+        ensure!(
+            visible == json!(expected),
+            "reader changed the code in {id}"
+        );
+        let replay = browser.download("document.querySelector('.reader a[download]').click()")?;
+        ensure!(
+            replay == fs::read(format!("{}/notebooks/{id}-motion.svg", site::SITE))?,
+            "wrong SVG replay"
+        );
+    }
+    browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
+    ensure!(
+        browser
+            .eval("return getComputedStyle(document.querySelector('.step')).display==='none'")?
+            == true,
+        "replay ignored reduced motion"
+    );
+    browser.call(
+        "Emulation.setEmulatedMedia",
+        json!({"features":[{"name":"prefers-reduced-motion","value":"no-preference"}]}),
+    )?;
+    let replay=browser.eval("
+        const svg=document.documentElement;
+        svg.pauseAnimations();
+        return [.1,1.2,2.3,3.4,4.5].map(t=>{
+            svg.setCurrentTime(t);
+            return [...document.querySelectorAll('.step')].findIndex(g=>getComputedStyle(g).visibility==='visible');
+        });
+    ")?;
+    ensure!(
+        replay == json!([0, 1, 2, 3, -1]),
+        "unexpected animated SVG sequence: {replay}"
     );
     Ok(())
 }
@@ -327,11 +480,13 @@ pub fn lessons() -> Result<()> {
             ensure!(lessons == snippets, "mobile snippets differ");
         }
     }
+    check_motion(&mut browser)?;
+    check_books(&mut browser, &url)?;
     browser.call("Page.addScriptToEvaluateOnNewDocument",json!({"source":"
         const get=HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext=function(type,...opts){return type==='webgl2'?null:get.call(this,type,...opts)}"}))?;
     browser.open(&format!("{url}?static#models/knn"))?;
-    let fallback=browser.eval("await el('poster').decode();return [el('modelSelect').value,el('modelValue').hidden,el('poster').src.endsWith('/knn.webp')]")?;
+    let fallback=browser.eval("await el('poster').decode();return [el('modelSelect').value,el('modelValue').hidden && el('playModel').hidden && el('playPreview').hidden,el('poster').src.endsWith('/knn.webp')]")?;
     ensure!(
         fallback == json!(["knn", true, true]),
         "static preview failed"
@@ -346,8 +501,9 @@ pub fn lessons() -> Result<()> {
         .collect();
     super::external(&code, false, true)?;
     println!(
-        "Verified {} Rust lessons, 3D controls, PNG download, WebP fallback and both layouts",
-        snippets.len()
+        "Verified {} Rust lessons, {} animated notebooks, 3D playback, downloads, WebP fallback and both layouts",
+        snippets.len(),
+        BOOKS.len()
     );
     Ok(())
 }
@@ -370,6 +526,10 @@ pub fn live() -> Result<()> {
         "playbook.js",
         "viewer.js",
         "style.css",
+        "viewer.css",
+        "highlight.js",
+        "motion.js",
+        "notebooks.css",
     ] {
         let deployed = browser.eval(&format!(
             "return (await fetch('{filename}',{{cache:'no-store'}})).text()"
@@ -377,6 +537,15 @@ pub fn live() -> Result<()> {
         ensure!(
             deployed == fs::read_to_string(format!("docs/{filename}"))?,
             "published {filename} differs from checkout"
+        );
+    }
+    for (id, _) in BOOKS {
+        let deployed = browser.eval(&format!(
+            "return (await fetch('notebooks/{id}.ipynb',{{cache:'no-store'}})).text()"
+        ))?;
+        ensure!(
+            deployed == fs::read_to_string(format!("notebooks/{id}.ipynb"))?,
+            "published {id} notebook differs from checkout"
         );
     }
     let count = browser.eval("return document.querySelectorAll('.lessons button').length")?;
@@ -390,8 +559,9 @@ pub fn live() -> Result<()> {
         "unexpected ridge prediction"
     );
     println!(
-        "Published inventory, {} interactive models and {count} lessons verified",
-        ids.len()
+        "Published inventory, {} interactive models, {} notebooks and {count} lessons verified",
+        ids.len(),
+        BOOKS.len()
     );
     Ok(())
 }

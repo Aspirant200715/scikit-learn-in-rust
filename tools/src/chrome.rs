@@ -157,7 +157,7 @@ impl Browser {
                     self.download = v["params"]["guid"].as_str().map(str::to_owned);
                 }
                 Some("Browser.downloadProgress") if v["params"]["state"] == "canceled" => {
-                    bail!("Chrome canceled the image download")
+                    bail!("Chrome canceled the download")
                 }
                 _ => {}
             }
@@ -256,20 +256,23 @@ impl Browser {
         Ok(BASE64_STANDARD.decode(result["data"].as_str().context("missing screenshot")?)?)
     }
 
-    pub fn download_png(&mut self) -> Result<Vec<u8>> {
+    pub fn download(&mut self, click: &str) -> Result<Vec<u8>> {
         self.download = None;
-        self.eval("el('saveFigure').click()")?;
+        self.eval(click)?;
         let deadline = Instant::now() + TIMEOUT;
         while self.download.is_none() {
-            self.receive(deadline)
-                .context("waiting for the PNG download")?;
+            self.receive(deadline).context("waiting for the download")?;
         }
         let id = self.download.take().unwrap();
         ensure!(
             id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'),
             "unexpected download ID"
         );
-        let bytes = fs::read(self.profile.path().join(id))?;
+        Ok(fs::read(self.profile.path().join(id))?)
+    }
+
+    pub fn download_png(&mut self) -> Result<Vec<u8>> {
+        let bytes = self.download("el('saveFigure').click()")?;
         ensure!(
             bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.len() > 50000,
             "expected rendered PNG"
