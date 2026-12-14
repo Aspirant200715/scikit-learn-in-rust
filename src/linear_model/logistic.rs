@@ -2,7 +2,9 @@ use crate::lbfgs;
 use crate::{
     Axis, Labels, Matrix, Result, Vector, argmax,
     csr::Features,
-    logit::{likelihood, log_probabilities},
+    logit::{
+        binary_log_probabilities, binary_loss, binary_probabilities, likelihood, log_probabilities,
+    },
 };
 use rayon::prelude::*;
 
@@ -55,6 +57,12 @@ struct Objective<'a> {
     options: LogisticRegression,
 }
 
+// Match the sparse and strided paths: start with the bias, then add features
+// in their original order, including when cross-validation masks some rows.
+fn binary_score(row: &[f64], slopes: &[f64], bias: f64) -> f64 {
+    row.iter().zip(slopes).fold(bias, |z, (&x, &w)| z + x * w)
+}
+
 impl Objective<'_> {
     fn dim(&self) -> usize {
         (self.x.shape().1 + usize::from(self.options.fit_intercept)) * self.outputs
@@ -74,15 +82,82 @@ impl Objective<'_> {
         });
     }
 
-    fn evaluate(
+    // One logit per row. Accumulate its weighted residual directly into the
+    // slopes while the row is still hot, without a sample-sized score buffer.
+    fn binary_chunk(
         &self,
-        weights: &Vector,
-        mass: f64,
-        l2: f64,
+        data: &[f64],
+        codes: &[usize],
+        weights: &[f64],
         params: &[f64],
         gradient: &mut [f64],
     ) -> f64 {
+        let p = self.x.shape().1;
+        let bias = params.get(p).copied().unwrap_or(0.);
+        let (slopes, intercept) = gradient.split_at_mut(p);
+        let (mut loss, mut sum) = (0., 0.);
+        for ((row, &class), &weight) in data.chunks_exact(p).zip(codes).zip(weights) {
+            if weight == 0. {
+                continue;
+            }
+            let z = binary_score(row, &params[..p], bias);
+            let (value, residual) = binary_loss(z, class);
+            loss += weight * value;
+            let error = weight * residual;
+            for (g, &x) in slopes.iter_mut().zip(row) {
+                *g += x * error;
+            }
+            sum += error;
+        }
+        if let Some(g) = intercept.first_mut() {
+            *g += sum;
+        }
+        loss
+    }
+
+    fn binary_dense(
+        &self,
+        data: &[f64],
+        weights: &[f64],
+        params: &[f64],
+        gradient: &mut [f64],
+    ) -> f64 {
+        // Fixed boundaries and an ordered merge keep L-BFGS steps independent
+        // of the Rayon pool size. Each shard stores just a loss and a gradient.
+        let rows = 2048.max(weights.len().div_ceil(64));
+        let width = 1 + gradient.len();
+        let count = weights.len().div_ceil(rows);
+        if count < 3 || width > 8192 / count {
+            return self.binary_chunk(data, &self.codes, weights, params, gradient);
+        }
+        let mut parts = vec![0.; count * width];
+        parts
+            .par_chunks_exact_mut(width)
+            .zip(data.par_chunks(rows * self.x.shape().1))
+            .zip(self.codes.par_chunks(rows))
+            .zip(weights.par_chunks(rows))
+            .for_each(|(((part, x), y), w)| {
+                part[0] = self.binary_chunk(x, y, w, params, &mut part[1..]);
+            });
+        let mut loss = 0.;
+        for part in parts.chunks_exact(width) {
+            loss += part[0];
+            for (g, delta) in gradient.iter_mut().zip(&part[1..]) {
+                *g += delta;
+            }
+        }
+        loss
+    }
+
+    fn accumulate(&self, weights: &Vector, params: &[f64], gradient: &mut [f64]) -> f64 {
         let c = self.outputs;
+        if c == 1
+            && let Features::Dense(x) = self.x
+            && let Some(data) = x.as_slice()
+            && let Some(weights) = weights.as_slice()
+        {
+            return self.binary_dense(data, weights, params, gradient);
+        }
         let end = self.x.shape().1 * c;
         let mut scores = vec![0.; c];
         let mut loss = 0.;
@@ -106,6 +181,19 @@ impl Objective<'_> {
                 }
             }
         }
+        loss
+    }
+
+    fn evaluate(
+        &self,
+        weights: &Vector,
+        mass: f64,
+        l2: f64,
+        params: &[f64],
+        gradient: &mut [f64],
+    ) -> f64 {
+        let mut loss = self.accumulate(weights, params, gradient);
+        let end = self.x.shape().1 * self.outputs;
         for (g, &w) in gradient.iter_mut().zip(&params[..end]) {
             loss += 0.5 * l2 * w * w;
             *g += l2 * w;
@@ -238,6 +326,7 @@ impl LogisticRegression {
         let mut classes = y.to_vec();
         classes.sort_unstable();
         classes.dedup();
+        classes.shrink_to_fit();
         if classes.len() < 2 {
             return Err("logistic regression requires at least two classes");
         }
@@ -287,14 +376,59 @@ impl LogisticModel {
         self.n_iter
     }
 
+    fn validate(&self, x: Features<'_>) -> Result<()> {
+        if x.shape().1 != self.coef.ncols() {
+            return Err("feature count mismatch");
+        }
+        x.validate(|_| true)
+    }
+
+    // Write the requested outputs in one pass instead of allocating a column
+    // of logits and a second matrix of log probabilities for predict_proba.
+    fn binary_output<const C: usize>(
+        &self,
+        x: Features<'_>,
+        convert: impl Fn(f64) -> [f64; C] + Sync,
+    ) -> Result<Matrix> {
+        self.validate(x)?;
+        let (n, p) = x.shape();
+        let slopes = self.coef.as_slice().unwrap();
+        let bias = self.intercept[0];
+        let dense = match x {
+            Features::Dense(a) => a.as_slice(),
+            Features::Sparse(_) => None,
+        };
+        let mut out = Matrix::zeros((n, C));
+        out.as_slice_mut()
+            .unwrap()
+            .par_chunks_exact_mut(C)
+            .with_min_len(512)
+            .enumerate()
+            .try_for_each(|(i, dst)| {
+                let z = if let Some(data) = dense {
+                    binary_score(&data[i * p..(i + 1) * p], slopes, bias)
+                } else {
+                    let mut z = bias;
+                    x.visit(i, |j, v| z += v * slopes[j]);
+                    z
+                };
+                if !z.is_finite() {
+                    return Err("logit overflow; rescale query features");
+                }
+                dst.copy_from_slice(&convert(z));
+                Ok(())
+            })?;
+        Ok(out)
+    }
+
     /// One column for binary log-odds, otherwise one score per class.
     pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let x = x.into();
-        let (n, p) = x.shape();
-        if p != self.coef.ncols() {
-            return Err("feature count mismatch");
+        if self.is_binary() {
+            return self.binary_output(x, |z| [z]);
         }
-        x.validate(|_| true)?;
+        self.validate(x)?;
+        let n = x.shape().0;
         let mut out = Matrix::zeros((n, self.coef.nrows()));
         out.axis_iter_mut(Axis(0))
             .into_par_iter()
@@ -311,9 +445,15 @@ impl LogisticModel {
     }
 
     pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        if self.is_binary() {
+            return self.binary_output(x.into(), binary_log_probabilities);
+        }
         Ok(log_probabilities(self.decision_function(x)?))
     }
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        if self.is_binary() {
+            return self.binary_output(x.into(), binary_probabilities);
+        }
         Ok(self.predict_log_proba(x)?.mapv_into(f64::exp))
     }
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {

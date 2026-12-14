@@ -146,6 +146,14 @@ theorem diagonal_gap (noise a b c d : Int) :
   unfold predictive
   grind
 
+-- Let the binary probabilities be a/(a+b) and b/(a+b). Clearing this
+-- denominator shows why we can use -p₀ for a positive observation instead
+-- of subtracting one from p₁. The small tail survives even when p₁ rounds
+-- to one. `wx` includes the sample weight and the current feature value.
+theorem logistic_tail_gradient (a b y wx : Int) (label : y = 0 ∨ y = 1) :
+    wx * (b - y*(a+b)) = wx * (if y = 1 then -a else b) := by
+  rcases label with rfl | rfl <;> grind
+
 -- L1 optimality: a zero slope is optimal for this coordinate if its
 -- smooth gradient is in [-penalty, penalty]. An active slope balances
 -- the signed penalty. In either case the tangent plus penalty cannot fall.

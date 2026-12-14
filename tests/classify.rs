@@ -17,6 +17,71 @@ fn logistic_stable_tails_and_sparse_class_ids() -> Result<()> {
 }
 
 #[test]
+fn binary_scores_preserve_small_tails_and_match_sparse_and_strided_inputs() -> Result<()> {
+    let x = array![[-2., 0.], [-1., 1.], [1., -1.], [2., 0.], [1e100, 0.]];
+    let y = array![4, 4, 91, 91, 4];
+    let weights = array![1., 2., 1., 3., 0.];
+    let csr = csr::Features::from(&x).to_csr()?;
+    let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+    for intercept in [false, true] {
+        let cfg = LogisticRegression::new()
+            .with_fit_intercept(intercept)
+            .with_tol(1e-10);
+        let fit = cfg.fit_with_sample_weight(&x, &y, &weights)?;
+        let sparse = cfg.fit_with_sample_weight(&csr, &y, &weights)?;
+        assert_eq!(fit.weight_matrix(), sparse.weight_matrix());
+        assert_eq!(fit.intercept_vec(), sparse.intercept_vec());
+        assert_eq!(fit.predict_proba(&x)?, sparse.predict_proba(&csr)?);
+        assert_eq!(fit.predict_log_proba(&x)?, fit.predict_log_proba(&strided)?);
+        let q = array![[-60., 0.], [60., 0.]];
+        let p = fit.predict_proba(&q)?;
+        let logp = fit.predict_log_proba(&q)?;
+        for (i, j) in [(0, 1), (1, 0)] {
+            assert!(p[[i, j]] > 0. && p[[i, j]] < 1e-18);
+            assert!((p[[i, j]].ln() - logp[[i, j]]).abs() < 1e-12);
+            assert!(logp[[i, 1 - j]] < 0.);
+        }
+        assert!(fit.predict_proba(&array![[f64::INFINITY, 0.]]).is_err());
+        assert!(fit.predict_log_proba(&array![[1.]]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn weighted_binary_shards_merge_reproducibly_across_worker_counts() -> Result<()> {
+    let x = Matrix::from_shape_fn((6321, 5), |(i, j)| {
+        ((i * (j + 2) + j) % 29) as f64 / 10. - 1.
+    });
+    let y = Labels::from_shape_fn(x.nrows(), |i| {
+        usize::from(x[[i, 0]] + (i as f64).sin() > 0.5)
+    });
+    let weights = Vector::from_shape_fn(x.nrows(), |i| (i % 5) as f64);
+    let cfg = LogisticRegression::new().with_tol(1e-9);
+    let train = |n| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build()
+            .unwrap()
+            .install(|| cfg.fit_with_sample_weight(&x, &y, &weights))
+    };
+    let serial = train(1)?;
+    let parallel = train(4)?;
+    assert_eq!(serial.weight_matrix(), parallel.weight_matrix());
+    assert_eq!(serial.intercept_vec(), parallel.intercept_vec());
+    assert_eq!(serial.loss, parallel.loss);
+    let csr = csr::Features::from(&x).to_csr()?;
+    let sparse = cfg.fit_with_sample_weight(&csr, &y, &weights)?;
+    assert!((serial.loss - sparse.loss).abs() < 1e-10);
+    assert!(
+        (serial.weight_matrix() - sparse.weight_matrix())
+            .mapv(f64::abs)
+            .sum()
+            < 1e-7
+    );
+    Ok(())
+}
+
+#[test]
 fn softmax_sparse_and_dense_have_the_same_solution() -> Result<()> {
     let x = array![
         [3., 0.],

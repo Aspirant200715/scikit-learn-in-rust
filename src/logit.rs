@@ -1,17 +1,43 @@
 //! Shared binary and multinomial log-loss kernels.
 use crate::{Matrix, argmax};
 
-fn softplus(z: f64) -> f64 {
-    z.max(0.) + (-z.abs()).exp().ln_1p()
+// Both the loss and its derivative use the same exponential in [0, 1].
+// For a correct high-confidence prediction, compute the small tail directly:
+// subtracting 1 from a rounded probability would erase the gradient.
+#[inline]
+pub(crate) fn binary_loss(z: f64, truth: usize) -> (f64, f64) {
+    let sign = if truth == 1 { -1. } else { 1. };
+    let margin = sign * z;
+    let tail = (-margin.abs()).exp();
+    let numerator = if margin < 0. { tail } else { 1. };
+    (
+        margin.max(0.) + tail.ln_1p(),
+        sign * numerator / (1. + tail),
+    )
+}
+
+#[inline]
+pub(crate) fn binary_probabilities(z: f64) -> [f64; 2] {
+    let tail = (-z.abs()).exp();
+    let head = (1. + tail).recip();
+    if z < 0. {
+        [head, tail * head]
+    } else {
+        [tail * head, head]
+    }
+}
+
+pub(crate) fn binary_log_probabilities(z: f64) -> [f64; 2] {
+    let offset = (-z.abs()).exp().ln_1p();
+    [-z.max(0.) - offset, -(-z).max(0.) - offset]
 }
 
 // Return the negative log likelihood and overwrite the logits with dL/dlogit.
 pub(crate) fn likelihood(scores: &mut [f64], truth: usize) -> f64 {
     if scores.len() == 1 {
-        let sign = if truth == 1 { -1. } else { 1. };
-        let margin = sign * scores[0];
-        scores[0] = sign * (-softplus(-margin)).exp();
-        return softplus(margin);
+        let (loss, gradient) = binary_loss(scores[0], truth);
+        scores[0] = gradient;
+        return loss;
     }
     let best = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let missing = best - scores[truth];
@@ -29,10 +55,18 @@ pub(crate) fn likelihood(scores: &mut [f64], truth: usize) -> f64 {
 
 pub(crate) fn log_probabilities(mut scores: Matrix) -> Matrix {
     if scores.ncols() == 1 {
-        return Matrix::from_shape_fn((scores.nrows(), 2), |(i, j)| {
-            let z = scores[[i, 0]];
-            -softplus(if j == 0 { z } else { -z })
-        });
+        let mut out = Matrix::zeros((scores.nrows(), 2));
+        for (row, &z) in out
+            .as_slice_mut()
+            .unwrap()
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(&scores)
+        {
+            *row = binary_log_probabilities(z);
+        }
+        return out;
     }
     for mut row in scores.rows_mut() {
         let max = row[argmax(row.view())];
