@@ -374,4 +374,15 @@ theorem lookback_pruning (times : List Int) (now next : Int) (advances : now ≤
   · have old : ¬ (next - t ≤ 390) := by omega
     simp [old]
 
+-- Late completions stay in these lists; dropped work contributes no row.
+-- Carrying the learner across window boundaries, even through an empty
+-- window, is equivalent to processing the completed rows uninterrupted.
+theorem load_window_folding {Row State : Type} (step : State → Row → State)
+    (init : State) (windows : List (List Row)) :
+    windows.foldl (fun s rows => rows.foldl step s) init =
+      windows.flatten.foldl step init := by
+  induction windows generalizing init with
+  | nil => simp
+  | cons head tail ih => simp [ih]
+
 end Streaming

@@ -135,7 +135,9 @@ the MAE decision on equal-length prefixes. `forecast_group_cost` shows why
 the two groups account for the full absolute error. `lookback_pruning`
 checks that discarding timestamps older than 390 seconds preserves every
 later candidate in order. `scheduled_accounting` partitions
-offered rows into on-time, late and dropped. These are mathematical identities.
+offered rows into on-time, late and dropped. `load_window_folding` shows
+that passing state from window to window gives the same final state as
+processing all completed rows in order. These are mathematical identities.
 The Rust tests exercise the implementation and clock ordering.
 
 ## What counts as a forecast?
@@ -242,6 +244,31 @@ The runs are not isolated CPU benchmarks.
   second and at window boundaries. Peaks may miss short spikes. A flat trace
   in this workload would not prove absence of leaks. Neither network buffers
   nor archived replay data are part of the load process.
+
+### Reconstruct hours of model errors
+
+```sh
+cargo xtask streams check-load docs/streams/unpaced
+cargo xtask streams check-load docs/streams/paced
+cargo xtask streams check-load docs/streams/optimized
+```
+
+`check-load` verifies the report and window log, then [replays the seed](../../benchmarks/src/streams/soak/audit.rs)
+without delays or calls to the estimator. Starting from zero, for inputs
+`x, y` and label `t`, compute the residual `e = t − (a·x + b·y + c)`
+before updating `(a, b, c)` by `0.05 · e · (x, y, 1)`. Discard the first
+512 errors but keep those updates. For each window process its completed
+count, including late rows. A window with no completions has no score and
+does not advance the input stream. Compare each RMSE and the whole-run
+RMSE to absolute tolerance `1e-9`.
+
+This check shares the input generator and assumes the recorded counts.
+It tests the update independently of the solver and catches mistakes
+such as swapping two equal-size windows' scores. It cannot reconstruct
+latencies, the timing of drops within a window or individual predictions
+from the scores. Its work scales with processed rows, so it is opt-in.
+For at least four windows it also compares median window-end RSS for
+the first and last `floor(window count / 4)` windows.
 
 ### Faster updates and the scheduler
 

@@ -70,6 +70,10 @@ fn matched(a: &Run, b: &Run) -> Option<Value> {
 
 fn compare(a: &Run, b: &Run) -> Result<Value> {
     ensure!(
+        a.report.target_rows_per_second > 0 && b.report.target_rows_per_second > 0,
+        "expected two paced runs"
+    );
+    ensure!(
         a.report.system == b.report.system
             && a.report.target_rows_per_second == b.report.target_rows_per_second
             && a.report.window_seconds == b.report.window_seconds,
@@ -88,8 +92,8 @@ fn compare(a: &Run, b: &Run) -> Result<Value> {
 }
 
 pub(in crate::streams) fn archive(root: &Path) -> Result<Value> {
-    let a = load(&root.join("paced"), true)?;
-    let b = load(&root.join("optimized"), true)?;
+    let a = load(&root.join("paced"))?;
+    let b = load(&root.join("optimized"))?;
     ensure!(
         a.report.total.until_s >= 7200 && b.report.total.until_s >= 7200,
         "expected multi-hour runs"
@@ -104,8 +108,8 @@ pub(in crate::streams) fn run(
     candidate: &Path,
     output: Option<&Path>,
 ) -> Result<()> {
-    let a = load(baseline, true)?;
-    let b = load(candidate, true)?;
+    let a = load(baseline)?;
+    let b = load(candidate)?;
     let result = compare(&a, &b)?;
     println!(
         "Whole runs    rows/s     late   dropped   predict ns   update ns   response ms   peak MiB"

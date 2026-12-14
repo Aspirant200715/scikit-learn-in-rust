@@ -281,6 +281,7 @@ function loadTest(runs) {
   const metrics = {
     memory: w => w.end_bytes / 2 ** 20,
     throughput: w => w.rows_per_second,
+    error: w => w.online_rmse,
     predict: w => w.predict_ns?.p99 / 1000,
     update: w => w.update_ns?.p99 / 1000,
     response: w => w.response_ns?.p99 / 1e6,
@@ -302,6 +303,7 @@ function loadTest(runs) {
     if (metric.selectedOptions[0].disabled) metric.value = 'memory';
     text('interval', `${windows.length} × ${span >= 60 ? `${span / 60} min` : `${span} s`} · window ends`);
     text('throughput', `${number(t.completed)} rows in ${number(t.elapsed_ns / 1e9, 3)} s · ${number(t.rows_per_second, 2)} rows/s including generation, scoring, timing and any scheduled waits.`);
+    text('load-error', `Online RMSE: ${number(t.online_rmse, 5)} on completed rows. Here the rule flips every ${number(report.flip_every)} processed examples. Dropped work has no prediction and contributes no error.`);
     text('memory', `RSS: ${mib(base)} MiB after warm-up → ${mib(t.end_bytes)} MiB at the end. Peak sampled: ${mib(t.peak_bytes)} MiB across ${number(t.rss_samples)} samples. Sampling can miss short spikes.`);
     text('deadlines', paced ?
       `20 rows were due every ${report.period_ms} ms. ${number(t.late)} completed at or after the next deadline. ${number(t.dropped)} more were dropped because their group was already a full period late. Dropped rows have no latency.` :
@@ -315,6 +317,7 @@ function loadTest(runs) {
     const latency = v => Number.isFinite(v) ? number(v, 3) : '—';
     for (const w of windows) {
       row('windows', [w.until_s, number(w.rows_per_second, 2), paced ? w.late : '—', paced ? w.dropped : '—',
+        w.online_rmse == null ? '—' : number(w.online_rmse, 5),
         latency(metrics.predict(w)), latency(metrics.update(w)), latency(metrics.response(w)), mib(w.peak_bytes), mib(w.end_bytes)]);
     }
     render();

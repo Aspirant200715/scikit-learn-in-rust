@@ -189,6 +189,7 @@
             <select id="metric">
               <option value="memory">Resident memory · MiB</option>
               <option value="throughput">Throughput · rows/s</option>
+              <option value="error">Online RMSE</option>
               <option value="update">Update p99 · µs</option>
               <option value="predict">Predict p99 · µs</option>
               <option value="response">Response p99 · ms</option>
@@ -199,6 +200,7 @@
         </div>
         <svg id="history" role="img" aria-label="Selected metric by measurement window"></svg>
         <p id="throughput"></p>
+        <p class="note" id="load-error"></p>
         <p class="note" id="memory"></p>
       </div>
       <div class="split">
@@ -221,10 +223,17 @@
         <div class="scroll" tabindex="0" role="region" aria-label="Window measurements">
           <table>
             <caption>Window ends in seconds · RSS sampled about once per second</caption>
-            <thead><tr><th>End</th><th>Rows/s</th><th>Late</th><th>Dropped</th><th>Predict p99 µs</th><th>Update p99 µs</th><th>Response p99 ms</th><th>Peak MiB</th><th>End MiB</th></tr></thead>
+            <thead><tr><th>End</th><th>Rows/s</th><th>Late</th><th>Dropped</th><th>RMSE</th><th>Predict p99 µs</th><th>Update p99 µs</th><th>Response p99 ms</th><th>Peak MiB</th><th>End MiB</th></tr></thead>
             <tbody id="windows"></tbody>
           </table>
         </div>
+      </details>
+      <details>
+        <summary>Can we check hours of learning without waiting hours?</summary>
+        <p>The seed fixes the sequence of examples. The log tells us how many the learner processed in each window. Late rows still count. Dropped rows never reach the generator, so replay skips them too.</p>
+        <p>Start with zero weights. Predict <code>a·x + b·y + c</code>, then multiply the error (target minus prediction) by 0.05. Add that step times each input to its weight and the step itself to the intercept. Carry all three numbers into the next window.</p>
+        <pre><code>cargo xtask streams check-load docs/streams/paced</code></pre>
+        <p class="note">Rust recomputes each window’s RMSE using this formula. Matching errors tell us about the model. They cannot tell us how long the machine took to respond.</p>
       </details>
       <p class="note" id="system"></p>
       <h3>Did the faster update help?</h3>

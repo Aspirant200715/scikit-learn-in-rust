@@ -32,7 +32,8 @@ impl Signal {
         }
     }
 
-    pub fn sample(&mut self) -> (Matrix, Vector) {
+    /// Draw a row without building estimator inputs, e.g. for scalar replay.
+    pub fn draw(&mut self) -> ([f64; 2], f64) {
         let sign = if (self.row / SHIFT).is_multiple_of(2) {
             1.
         } else {
@@ -42,10 +43,12 @@ impl Signal {
         let u = self.rng.random_range(-1.0..1.);
         let v = self.rng.random_range(-1.0..1.);
         let noise = self.rng.random_range(-0.02..0.02);
-        (
-            array![[u, v]],
-            array![0.25 + sign * 2. * u - 0.5 * v + noise],
-        )
+        ([u, v], 0.25 + sign * 2. * u - 0.5 * v + noise)
+    }
+
+    pub fn sample(&mut self) -> (Matrix, Vector) {
+        let ([u, v], y) = self.draw();
+        (array![[u, v]], array![y])
     }
 }
 

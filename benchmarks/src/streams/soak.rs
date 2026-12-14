@@ -16,6 +16,7 @@ use std::{
 const TICKS: u64 = 50;
 const PERIOD: Duration = Duration::from_millis(1000 / TICKS);
 
+pub(super) mod audit;
 pub(super) mod comparison;
 
 #[derive(Args)]
@@ -476,7 +477,7 @@ struct Run {
     windows: Vec<Window>,
 }
 
-fn load(dir: &Path, paced: bool) -> Result<Run> {
+fn load(dir: &Path) -> Result<Run> {
     let report: Report =
         serde_json::from_slice(&super::read_bounded(&dir.join("report.json"), 8192)?)?;
     let bytes = super::read_bounded(&dir.join("windows.jsonl"), 2 * 1024 * 1024)?;
@@ -490,9 +491,8 @@ fn load(dir: &Path, paced: bool) -> Result<Run> {
     ensure!(
         rate <= 100_000
             && rate.is_multiple_of(TICKS)
-            && (rate > 0) == paced
             && (1..=86400).contains(&seconds)
-            && (paced || seconds <= 60)
+            && (rate > 0 || seconds <= 60)
             && (1..=86400).contains(&report.window_seconds)
             && seconds.div_ceil(report.window_seconds) <= 1440
             && report.period_ms == PERIOD.as_millis() as u64
@@ -554,11 +554,10 @@ fn load(dir: &Path, paced: bool) -> Result<Run> {
     Ok(Run { report, windows })
 }
 
-pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
-    let run = load(dir, paced)?;
+pub(super) fn verify_unpaced(dir: &Path) -> Result<()> {
     ensure!(
-        !paced || run.report.total.until_s >= 7200,
-        "expected a multi-hour paced run"
+        load(dir)?.report.target_rows_per_second == 0,
+        "expected an unpaced run"
     );
     Ok(())
 }
