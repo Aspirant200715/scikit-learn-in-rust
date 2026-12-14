@@ -1,4 +1,10 @@
-//! Parallel tree ensembles, weighted voting and stacking with out-of-fold predictions.
+//! Tree ensembles and stacking with out-of-fold predictions.
+mod bagging;
+pub use bagging::{
+    BaggingClassifier, BaggingOptions, BaggingRegressor, FittedBaggingClassifier,
+    FittedBaggingRegressor,
+};
+
 mod histogram;
 pub use histogram::{
     FittedHistGradientBoostingClassifier, FittedHistGradientBoostingRegressor, HistBoostedTrees,
