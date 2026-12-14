@@ -61,7 +61,52 @@ pub(super) fn load(job: &Job, source: &Dataset) -> Result<Split> {
 mod tests {
     use super::*;
     use crate::real::{Prepared, Targets, write_train};
+    use flate2::{Compression, write::GzEncoder};
     use sklearn_bench::{Case, Request};
+    use std::io::Write;
+
+    #[test]
+    fn compressed_idx_rejects_every_truncation_and_corrupt_trailers() -> Result<()> {
+        fn gzip(bytes: &[u8]) -> Result<Vec<u8>> {
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+            encoder.write_all(bytes)?;
+            Ok(encoder.finish()?)
+        }
+        let mut images = vec![0, 0, 8, 3, 0, 0, 0, 1, 0, 0, 0, 28, 0, 0, 0, 28];
+        images.resize(16 + PIXELS, 42);
+        let labels = [0, 0, 8, 1, 0, 0, 0, 1, 7];
+        for end in 0..images.len() {
+            assert!(decode(&images[..end], &labels[..], 1, 1).is_err());
+        }
+        for end in 0..labels.len() {
+            assert!(decode(&images[..], &labels[..end], 1, 1).is_err());
+        }
+        let x = gzip(&images)?;
+        let y = gzip(&labels)?;
+        let parse =
+            |x: &[u8], y: &[u8]| decode(MultiGzDecoder::new(x), MultiGzDecoder::new(y), 1, 1);
+        assert!(parse(&x, &y).is_ok());
+        for end in 0..x.len() {
+            assert!(parse(&x[..end], &y).is_err(), "image cut at {end}");
+        }
+        for end in 0..y.len() {
+            assert!(parse(&x, &y[..end]).is_err(), "label cut at {end}");
+        }
+        for i in x.len() - 8..x.len() {
+            let mut bad = x.clone();
+            bad[i] ^= 1;
+            assert!(parse(&bad, &y).is_err(), "image trailer byte {i}");
+        }
+        for i in y.len() - 8..y.len() {
+            let mut bad = y.clone();
+            bad[i] ^= 1;
+            assert!(parse(&x, &bad).is_err(), "label trailer byte {i}");
+        }
+        let mut extra_member = x.clone();
+        extra_member.extend(gzip(&[0])?);
+        assert!(parse(&extra_member, &y).is_err());
+        Ok(())
+    }
 
     #[test]
     fn knn_keeps_the_last_query_and_counts_mistakes_by_true_class() -> Result<()> {
