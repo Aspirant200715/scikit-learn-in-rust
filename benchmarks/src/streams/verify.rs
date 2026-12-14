@@ -74,9 +74,16 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             path.display()
         );
     }
-    soak::verify(&root.join("paced"), true)?;
+    let comparison = soak::comparison::archive(root)?;
+    let saved = serde_json::from_slice(&read_bounded(
+        &root.join("load-comparison.json"),
+        32 * 1024,
+    )?)?;
+    ensure!(agrees(&comparison, &saved), "stale load comparison");
     soak::verify(&root.join("unpaced"), false)?;
-    println!("Verified all three forecast streams, drift windows and both load reports");
+    println!(
+        "Verified all three forecast streams, drift windows, three load reports and matched windows"
+    );
     Ok(())
 }
 

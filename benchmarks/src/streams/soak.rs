@@ -16,6 +16,8 @@ use std::{
 const TICKS: u64 = 50;
 const PERIOD: Duration = Duration::from_millis(1000 / TICKS);
 
+pub(super) mod comparison;
+
 #[derive(Args)]
 pub(super) struct Settings {
     /// Duration after warm-up, 1–86400 seconds. Unpaced runs are limited to 60 s.
@@ -469,7 +471,12 @@ pub(super) fn preview(bytes: &[u8], rate: u64) -> Result<serde_json::Value> {
 
 // Per-window percentiles cannot be averaged to recover pooled percentiles.
 // Check the observed maxima, sums, elapsed time, rates and weighted RMSE.
-pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
+struct Run {
+    report: Report,
+    windows: Vec<Window>,
+}
+
+fn load(dir: &Path, paced: bool) -> Result<Run> {
     let report: Report =
         serde_json::from_slice(&super::read_bounded(&dir.join("report.json"), 8192)?)?;
     let bytes = super::read_bounded(&dir.join("windows.jsonl"), 2 * 1024 * 1024)?;
@@ -485,11 +492,7 @@ pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
             && rate.is_multiple_of(TICKS)
             && (rate > 0) == paced
             && (1..=86400).contains(&seconds)
-            && (if paced {
-                seconds >= 7200
-            } else {
-                seconds <= 60
-            })
+            && (paced || seconds <= 60)
             && (1..=86400).contains(&report.window_seconds)
             && seconds.div_ceil(report.window_seconds) <= 1440
             && report.period_ms == PERIOD.as_millis() as u64
@@ -499,7 +502,7 @@ pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
             && report.learning_rate == RATE
             && report.baseline_bytes > 0
             && !report.system.is_empty()
-            && report.start_ms > 0
+            && (1..=4_102_444_800_000).contains(&report.start_ms)
             && report.end_ms > report.start_ms
             && report.end_ms.abs_diff(report.start_ms) >= seconds * 999
             && total.elapsed_ns >= seconds * 1_000_000_000
@@ -521,6 +524,7 @@ pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
         ]
     };
     let mut end = 0;
+    let mut windows = vec![];
     for line in std::str::from_utf8(&bytes)?.lines() {
         let w: Window = serde_json::from_str(line)?;
         ensure!(
@@ -537,6 +541,7 @@ pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
         sse += w.online_rmse.unwrap_or(0.).powi(2) * w.completed as f64;
         end = w.end_bytes;
         from = w.until_s;
+        windows.push(w);
     }
     ensure!(
         from == seconds
@@ -545,6 +550,15 @@ pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
             && end == total.end_bytes
             && ((sse / total.completed as f64).sqrt() - total.online_rmse.unwrap()).abs() < 1e-9,
         "load totals disagree with recorded windows"
+    );
+    Ok(Run { report, windows })
+}
+
+pub(super) fn verify(dir: &Path, paced: bool) -> Result<()> {
+    let run = load(dir, paced)?;
+    ensure!(
+        !paced || run.report.total.until_s >= 7200,
+        "expected a multi-hour paced run"
     );
     Ok(())
 }

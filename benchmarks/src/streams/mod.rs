@@ -37,6 +37,14 @@ enum Command {
         #[arg(long)]
         require_equivalent: bool,
     },
+    /// Compare two paced runs, matching whole windows when their schedules overlap.
+    CompareLoad {
+        baseline: PathBuf,
+        candidate: PathBuf,
+        /// Save the checked totals and matched-window summary to a new file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Sample NOAA, Fintraffic and Oslo City Bike once per minute (NOAA every third minute).
     Capture {
         /// Collection window in minutes (1–1440). One poll per source for a one-minute window.
@@ -89,6 +97,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             candidate,
             require_equivalent,
         } => bench::compare(&baseline, &candidate, require_equivalent),
+        Command::CompareLoad {
+            baseline,
+            candidate,
+            output,
+        } => soak::comparison::run(&baseline, &candidate, output.as_deref()),
         Command::Capture { minutes, output } => capture(minutes, &output),
         Command::Replay {
             directory,
