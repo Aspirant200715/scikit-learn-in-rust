@@ -215,4 +215,12 @@ theorem class_counts_merge (a b : List (Nat × Nat)) (k : Nat) :
        (classCounts a k).2.2 + (classCounts b k).2.2) := by
   simp [classCounts, List.countP_append]
 
+-- ROC AUC counts one win per positive/negative pair, half for a tie.
+-- With scores reversed, the pairs below and above swap; ties stay tied.
+-- Clearing halves, the two contributions sum to twice the number of pairs.
+theorem auc_reverse_block (positives below tied above : Nat) :
+    positives * (2 * below + tied) + positives * (2 * above + tied) =
+      2 * positives * (below + tied + above) := by
+  grind
+
 end Baselines

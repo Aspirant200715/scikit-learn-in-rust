@@ -1,5 +1,5 @@
 use sklearn_rust::{
-    array,
+    Labels, Vector, array,
     metrics::native::{self, ClassificationStats},
 };
 
@@ -31,6 +31,30 @@ fn uneven_chunks_and_shards_match_whole_vector_scores() {
             native::f1_score(&actual, &predicted, label)
         );
     }
+}
+
+#[test]
+fn auc_matches_all_pairs_including_ties_signed_zeros_and_reversed_rankings() {
+    let labels = array![3, 8, 8, 3, 8, 3, 3];
+    let scores = array![0., -0., 0.5, 0.5, 2., 1., -1.];
+    let mut wins = 0.;
+    for (&a, &x) in labels.iter().zip(&scores) {
+        for (&b, &y) in labels.iter().zip(&scores) {
+            if a > b {
+                wins += f64::from(x > y) + 0.5 * f64::from(x == y);
+            }
+        }
+    }
+    let auc = native::roc_auc_score(&labels, &scores).unwrap();
+    assert_eq!(auc, wins / 12.);
+    assert_eq!(
+        auc + native::roc_auc_score(&labels, &(-&scores)).unwrap(),
+        1.
+    );
+    assert_eq!(native::roc_auc_score(&labels, &Vector::zeros(7)), Ok(0.5));
+    assert!(native::roc_auc_score(&Labels::zeros(7), &scores).is_err());
+    assert!(native::roc_auc_score(&array![0, 1, 2], &array![0., 1., 2.]).is_err());
+    assert!(native::roc_auc_score(&array![0, 1], &array![f64::NAN, 0.]).is_err());
 }
 
 #[test]
