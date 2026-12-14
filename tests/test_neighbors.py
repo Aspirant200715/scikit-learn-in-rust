@@ -47,6 +47,23 @@ def test_duplicate_zero_distance_edges_are_explicit():
         index.radius_neighbors(radius=-.5)
 
 
+@pytest.mark.parametrize("width", [3, 17])
+def test_radius_neighbors_includes_exact_boundary(width):
+    # Keep the query at the origin so subtraction preserves the one-ULP gaps.
+    x = np.zeros((330, width))
+    x[:, 0] = np.arange(len(x)) + 2.
+    x[:3, 0] = [np.nextafter(1., 2.), 1., np.nextafter(1., 0.)]
+    query = np.zeros((1, width))
+    model = rust.NearestNeighbors(radius=1.).fit(x)
+    ref = neighbors.NearestNeighbors(radius=1., algorithm="brute").fit(x)
+
+    distances, ids = model.radius_neighbors(query, sort_results=True)
+    expected, expected_ids = ref.radius_neighbors(query, sort_results=True)
+    assert_array_equal(ids[0], [2, 1])
+    assert_array_equal(ids[0], expected_ids[0])
+    assert_array_equal(distances[0], expected[0])
+
+
 @pytest.mark.parametrize("name", ["KNeighborsTransformer", "RadiusNeighborsTransformer"])
 @pytest.mark.parametrize("mode", ["distance", "connectivity"])
 def test_graph_transformers(name, mode):
