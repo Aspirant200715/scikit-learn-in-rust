@@ -161,7 +161,11 @@ impl AdaBoostOptions {
             errors: Vec::new(),
         };
         let (cutoff, offset) = match objective {
-            Objective::Samme(k) => (1. - 1. / k as f64, ((k - 1) as f64).ln()),
+            // Compute the ratio directly: 1 - 1/3 rounds above 2/3.
+            Objective::Samme(k) => {
+                let others = (k - 1) as f64;
+                (others / k as f64, others.max(1.).ln())
+            }
             Objective::R2 => (0.5, 0.),
         };
         let mut total = 0.;
@@ -410,6 +414,7 @@ mod tests {
         let clf = AdaBoostClassifier::new();
         let y = array![8, 3];
         assert!(clf.fit(&x, &y).is_err());
+        assert!(clf.fit(&Matrix::ones((3, 1)), &array![8, 3, 5]).is_err());
         let m = clf.fit_with_sample_weight(&x, &y, &array![1., 0.])?;
         assert_eq!(m.estimator_weights(), [1.]);
         assert_eq!(m.estimator_errors(), [0.]);
