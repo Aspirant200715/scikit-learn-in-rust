@@ -44,7 +44,15 @@ pub struct SequentialFeatureSelector {
 }
 
 #[cfg(feature = "full")]
-pub use ferrolearn_preprocess::{ScoreFunc, feature_selection as backend};
+pub use ferrolearn_preprocess::ScoreFunc;
+
+/// Previous FerroLearn selectors, including those defined outside its
+/// `feature_selection` module.
+#[cfg(feature = "full")]
+pub mod backend {
+    pub use ferrolearn_preprocess::feature_selection::*;
+    pub use ferrolearn_preprocess::{RFE, RFECV, SequentialFeatureSelector};
+}
 
 /// Keep features whose population variance is strictly above the threshold.
 pub struct VarianceThreshold(pub f64);
