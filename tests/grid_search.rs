@@ -4,7 +4,7 @@ use sklearn_rust::{
     impute::Strategy,
     linear_model::Ridge,
     model_selection::{
-        Direction, SelectRows, Split, grid_search, group_k_fold, stratified_k_fold,
+        Direction, GridSearchCV, SelectRows, Split, group_k_fold, stratified_k_fold,
         time_series_split,
     },
     pipeline::Pipeline,
@@ -41,17 +41,9 @@ fn scores_selection_ties_and_refit() {
         Ok(y.sum() / y.len() as f64 + offset)
     };
     let predict = |value: &f64, x: &Array2<f64>| Ok(Vector::from_elem(x.nrows(), *value));
-    let result = grid_search(
-        &x,
-        &y,
-        &splits,
-        &[0., 1., 0.],
-        Direction::Minimize,
-        fit,
-        predict,
-        mse,
-    )
-    .unwrap();
+    let result = GridSearchCV::new(vec![0., 1., 0.], Direction::Minimize, splits.clone())
+        .fit(&x, &y, fit, predict, mse)
+        .unwrap();
     assert_eq!(result.candidates[0].fold_scores, vec![4.25, 4.25]);
     assert_eq!(result.candidates[1].fold_scores, vec![9.25, 1.25]);
     assert_eq!(result.best_index, 0);
@@ -60,17 +52,9 @@ fn scores_selection_ties_and_refit() {
         array![2.5, 2.5]
     );
     assert_eq!(*calls.borrow(), vec![2, 2, 2, 2, 2, 2, 4]);
-    let max = grid_search(
-        &x,
-        &y,
-        &splits,
-        &[0., 1.],
-        Direction::Maximize,
-        fit,
-        predict,
-        mse,
-    )
-    .unwrap();
+    let max = GridSearchCV::new(vec![0., 1.], Direction::Maximize, splits)
+        .fit(&x, &y, fit, predict, mse)
+        .unwrap();
     assert_eq!(max.best_index, 1);
 }
 
@@ -123,17 +107,15 @@ fn seeded_split_invariants_and_invalid_inputs() {
         2
     ];
     assert!(
-        grid_search(
-            &x,
-            &y,
-            &bad,
-            &[0.],
-            Direction::Minimize,
-            |_: &f64, _: &Array2<f64>, _: &Vector| Ok(()),
-            |_: &(), _: &Array2<f64>| Ok(()),
-            |_: &Vector, _: &()| Ok(0.)
-        )
-        .is_err()
+        GridSearchCV::new(vec![0.], Direction::Minimize, bad)
+            .fit(
+                &x,
+                &y,
+                |_: &f64, _: &Array2<f64>, _: &Vector| Ok(()),
+                |_: &(), _: &Array2<f64>| Ok(()),
+                |_: &Vector, _: &()| Ok(0.)
+            )
+            .is_err()
     );
 }
 
@@ -174,17 +156,15 @@ fn mixed_pipeline_fits_only_training_rows() {
             Output::Dense,
         )
     };
-    let result = grid_search(
-        &x,
-        &y,
-        &splits,
-        &[1.],
-        Direction::Minimize,
-        |alpha, x, y| Pipeline::new(make(), Ridge::new(*alpha)).fit(x, y),
-        |model, x| model.predict(x),
-        mse,
-    )
-    .unwrap();
+    let result = GridSearchCV::new(vec![1.], Direction::Minimize, splits.clone())
+        .fit(
+            &x,
+            &y,
+            |alpha, x, y| Pipeline::new(make(), Ridge::new(*alpha)).fit(x, y),
+            |model, x| model.predict(x),
+            mse,
+        )
+        .unwrap();
     // Ridge(alpha=1) predicts the intercept 2 for the missing row.
     assert!((result.candidates[0].fold_scores[0] - 64.).abs() < 1e-9);
     let pred = result.best_estimator.predict(&x).unwrap();
@@ -210,16 +190,14 @@ fn mixed_pipeline_fits_only_training_rows() {
         )
     };
     assert!(
-        grid_search(
-            &x,
-            &y,
-            &splits,
-            &[1.],
-            Direction::Minimize,
-            |alpha, x, y| Pipeline::new(strict(), Ridge::new(*alpha)).fit(x, y),
-            |model, x| model.predict(x),
-            mse
-        )
-        .is_err()
+        GridSearchCV::new(vec![1.], Direction::Minimize, splits)
+            .fit(
+                &x,
+                &y,
+                |alpha, x, y| Pipeline::new(strict(), Ridge::new(*alpha)).fit(x, y),
+                |model, x| model.predict(x),
+                mse
+            )
+            .is_err()
     );
 }

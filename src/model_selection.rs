@@ -10,6 +10,8 @@ use crate::{Array1, Array2, Axis, Labels, Result, compose::MixedData, mt19937::M
 /// The upstream backend remains accessible when the `full` feature is enabled.
 #[cfg(feature = "full")]
 pub use ferrolearn_model_sel as backend;
+#[cfg(feature = "full")]
+pub use ferrolearn_model_sel::*;
 
 /// Training and validation row indices, in input order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -185,68 +187,83 @@ fn validate_splits(n: usize, splits: &[Split]) -> Result<()> {
     Ok(())
 }
 
-/// Evaluate configurations in order. Fit, predict and scorer errors are returned
-/// immediately. The fit closure must create a fresh model on every invocation.
-pub fn grid_search<X, Y, P, F, O>(
-    x: &X,
-    y: &Y,
-    splits: &[Split],
-    candidates: &[P],
-    direction: Direction,
-    fit: impl Fn(&P, &X, &Y) -> Result<F>,
-    predict: impl Fn(&F, &X) -> Result<O>,
-    score: impl Fn(&Y, &O) -> Result<f64>,
-) -> Result<GridSearchResult<F>>
-where
-    X: SelectRows,
-    Y: SelectRows,
-{
-    if x.nrows() != y.nrows() || candidates.is_empty() {
-        return Err("expected aligned rows and nonempty candidates");
+/// Ordered configurations and cross-validation splits for a grid search.
+pub struct GridSearchCV<P> {
+    pub candidates: Vec<P>,
+    pub direction: Direction,
+    pub splits: Vec<Split>,
+}
+
+impl<P> GridSearchCV<P> {
+    pub fn new(candidates: Vec<P>, direction: Direction, splits: Vec<Split>) -> Self {
+        Self {
+            candidates,
+            direction,
+            splits,
+        }
     }
-    validate_splits(x.nrows(), splits)?;
-    let mut results = Vec::with_capacity(candidates.len());
-    let mut best_index = 0;
-    for (index, candidate) in candidates.iter().enumerate() {
-        let mut fold_scores = Vec::with_capacity(splits.len());
-        for split in splits {
-            let train_x = x.select_rows(&split.train)?;
-            let train_y = y.select_rows(&split.train)?;
-            let model = fit(candidate, &train_x, &train_y)?;
-            let test_x = x.select_rows(&split.test)?;
-            let test_y = y.select_rows(&split.test)?;
-            let value = score(&test_y, &predict(&model, &test_x)?)?;
-            if !value.is_finite() {
-                return Err("scorer must return a finite value");
+
+    /// Evaluate configurations in order, then refit the best on all rows.
+    /// Errors propagate immediately. `fit` must create a fresh model each time.
+    pub fn fit<X, Y, F, O>(
+        &self,
+        x: &X,
+        y: &Y,
+        fit: impl Fn(&P, &X, &Y) -> Result<F>,
+        predict: impl Fn(&F, &X) -> Result<O>,
+        score: impl Fn(&Y, &O) -> Result<f64>,
+    ) -> Result<GridSearchResult<F>>
+    where
+        X: SelectRows,
+        Y: SelectRows,
+    {
+        if x.nrows() != y.nrows() || self.candidates.is_empty() {
+            return Err("expected aligned rows and nonempty candidates");
+        }
+        validate_splits(x.nrows(), &self.splits)?;
+        let mut results = Vec::with_capacity(self.candidates.len());
+        let mut best_index = 0;
+        for (index, candidate) in self.candidates.iter().enumerate() {
+            let mut fold_scores = Vec::with_capacity(self.splits.len());
+            for split in &self.splits {
+                let train_x = x.select_rows(&split.train)?;
+                let train_y = y.select_rows(&split.train)?;
+                let model = fit(candidate, &train_x, &train_y)?;
+                let test_x = x.select_rows(&split.test)?;
+                let test_y = y.select_rows(&split.test)?;
+                let value = score(&test_y, &predict(&model, &test_x)?)?;
+                if !value.is_finite() {
+                    return Err("scorer must return a finite value");
+                }
+                fold_scores.push(value);
             }
-            fold_scores.push(value);
-        }
-        // Dividing before summing avoids overflow for many large finite scores.
-        let mean_score: f64 = fold_scores
-            .iter()
-            .map(|v| v / fold_scores.len() as f64)
-            .sum();
-        if !mean_score.is_finite() {
-            return Err("mean score must be finite");
-        }
-        if index > 0 {
-            let best: &CandidateResult = &results[best_index];
-            if match direction {
-                Direction::Minimize => mean_score < best.mean_score,
-                Direction::Maximize => mean_score > best.mean_score,
-            } {
-                best_index = index;
+            // Dividing before summing avoids overflow for many large finite scores.
+            let mean_score: f64 = fold_scores
+                .iter()
+                .map(|v| v / fold_scores.len() as f64)
+                .sum();
+            if !mean_score.is_finite() {
+                return Err("mean score must be finite");
             }
+            if index > 0 {
+                let best: &CandidateResult = &results[best_index];
+                if match self.direction {
+                    Direction::Minimize => mean_score < best.mean_score,
+                    Direction::Maximize => mean_score > best.mean_score,
+                } {
+                    best_index = index;
+                }
+            }
+            results.push(CandidateResult {
+                fold_scores,
+                mean_score,
+            });
         }
-        results.push(CandidateResult {
-            fold_scores,
-            mean_score,
-        });
+        let best_estimator = fit(&self.candidates[best_index], x, y)?;
+        Ok(GridSearchResult {
+            candidates: results,
+            best_index,
+            best_estimator,
+        })
     }
-    let best_estimator = fit(&candidates[best_index], x, y)?;
-    Ok(GridSearchResult {
-        candidates: results,
-        best_index,
-        best_estimator,
-    })
 }

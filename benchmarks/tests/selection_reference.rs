@@ -11,7 +11,7 @@ use sklearn_rust::{
     compose::{Column, ColumnTransformer, MixedData, Output},
     impute::Strategy,
     linear_model::Ridge,
-    model_selection::{Direction, Split, grid_search},
+    model_selection::{Direction, GridSearchCV, Split},
     pipeline::Pipeline,
     preprocessing::DropCategory,
 };
@@ -163,23 +163,22 @@ fn mixed_grid_search_matches_sklearn() -> Result<()> {
             },
         ];
         let alphas = [0.1, 1., 10.];
-        let result = native(grid_search(
-            &x,
-            &y,
-            &splits,
-            &alphas,
-            Direction::Maximize,
-            |alpha, x, y| Pipeline::new(native_columns(), Ridge::new(*alpha)).fit(x, y),
-            |model, x| model.predict(x),
-            |y: &Vector, pred: &Vector| {
-                Ok(-y
-                    .iter()
-                    .zip(pred)
-                    .map(|(a, b)| (a - b).powi(2))
-                    .sum::<f64>()
-                    / y.len() as f64)
-            },
-        ))?;
+        let result = native(
+            GridSearchCV::new(alphas.to_vec(), Direction::Maximize, splits.clone()).fit(
+                &x,
+                &y,
+                |alpha, x, y| Pipeline::new(native_columns(), Ridge::new(*alpha)).fit(x, y),
+                |model, x| model.predict(x),
+                |y: &Vector, pred: &Vector| {
+                    Ok(-y
+                        .iter()
+                        .zip(pred)
+                        .map(|(a, b)| (a - b).powi(2))
+                        .sum::<f64>()
+                        / y.len() as f64)
+                },
+            ),
+        )?;
         let kwargs = PyDict::new(py);
         let params = PyDict::new(py);
         params.set_item("ridge__alpha", alphas.to_vec())?;

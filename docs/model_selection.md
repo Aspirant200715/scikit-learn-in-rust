@@ -1,7 +1,7 @@
 # Native cross-validation and grid search
 
 `sklearn_rust::model_selection` provides seeded stratified and grouped folds,
-expanding time splits, and `grid_search`. See `examples/grid_search.rs`.
+expanding time splits, and `GridSearchCV`. See `examples/grid_search.rs`.
 Candidates are ordered configuration values; fit, predict and scoring closures
 can call any native estimator, including `Pipeline::fit` and the returned
 pipeline's `predict`. Fit must construct a fresh estimator on every call and
