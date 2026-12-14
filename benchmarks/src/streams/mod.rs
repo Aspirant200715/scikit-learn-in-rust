@@ -1,0 +1,177 @@
+//! Explicit live collection, deterministic replay and offline streaming experiments.
+use anyhow::{Context, Result, ensure};
+use clap::Parser;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{BufWriter, Read, Write},
+    path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant, SystemTime},
+};
+
+mod feeds;
+mod forecast;
+mod replay;
+use feeds::{FEEDS, Failure, Feed, Reading};
+use forecast::{Forecast, Track};
+
+const MAX_MINUTES: u32 = 1440;
+
+#[derive(Parser)]
+#[command(
+    name = "cargo xtask streams",
+    about = "Next-reading experiments. Only capture uses the network."
+)]
+enum Command {
+    /// Sample NOAA, Fintraffic and Oslo City Bike once per minute (NOAA every third minute).
+    Capture {
+        /// Collection window in minutes (1–1440). One poll per source for a one-minute window.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=1440))]
+        minutes: u32,
+        /// A new directory for the event log, SHA-256 manifest and results.
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Check a saved stream and reproduce each prediction without network access.
+    Replay { directory: PathBuf },
+}
+
+pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
+    match Command::parse_from(args) {
+        Command::Capture { minutes, output } => capture(minutes, &output),
+        Command::Replay { directory } => {
+            let summary = replay::evaluate(&directory)?;
+            println!("{}", serde_json::to_string_pretty(&summary)?);
+            Ok(())
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    version: u32,
+    system: String,
+    minutes: u32,
+    start_ms: i64,
+    end_ms: i64,
+    polls: usize,
+    sha256: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Poll {
+    minute: u32,
+    feed: Feed,
+    received_ms: i64,
+    fetch_us: u64,
+    reading: Result<Reading, Failure>,
+    forecast: Option<Forecast>,
+    rss_bytes: u64,
+}
+
+fn now_ms() -> Result<i64> {
+    Ok(SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)?
+        .as_millis()
+        .try_into()?)
+}
+
+fn rss() -> Result<u64> {
+    Ok(memory_stats::memory_stats()
+        .context("RSS unavailable")?
+        .physical_mem as u64)
+}
+
+fn write_new(path: &Path, value: &impl Serialize) -> Result<()> {
+    let mut file = BufWriter::new(File::create_new(path)?);
+    serde_json::to_writer_pretty(&mut file, value)?;
+    writeln!(file)?;
+    file.flush()?;
+    Ok(())
+}
+
+fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= limit,
+        "{} exceeds size limit",
+        path.display()
+    );
+    Ok(bytes)
+}
+
+fn capture(minutes: u32, out: &Path) -> Result<()> {
+    let system = crate::report::system()?;
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::create_dir(out).context("choose a new output directory")?;
+    let mut log = BufWriter::new(File::create_new(out.join("events.jsonl"))?);
+    let mut tracks = FEEDS.map(|_| Track::default());
+    let mut polls = 0;
+    let start_ms = now_ms()?;
+    let start = Instant::now();
+    // Some monotonic clocks stop during system sleep. A resumed laptop must
+    // still respect the requested wall-clock collection window.
+    let elapsed = || -> Result<Duration> {
+        let wall = Duration::from_millis((now_ms()? - start_ms).max(0) as u64);
+        Ok(start.elapsed().max(wall))
+    };
+    for minute in 0..minutes {
+        let due = Duration::from_secs(60 * u64::from(minute));
+        // Don't send catch-up bursts if the client is suspended or a request stalls.
+        thread::sleep(due.saturating_sub(elapsed()?));
+        if elapsed()? > due + Duration::from_secs(30) {
+            continue;
+        }
+        for (track, feed) in tracks.iter_mut().zip(FEEDS) {
+            if !feed.due(minute) {
+                continue;
+            }
+            let fetch = Instant::now();
+            let reading = feed.fetch();
+            let fetch_us = fetch.elapsed().as_micros() as u64;
+            let received_ms = now_ms()?;
+            let step = track.observe(feed, reading, received_ms, now_ms)?;
+            let poll = Poll {
+                minute,
+                feed,
+                received_ms,
+                fetch_us,
+                reading,
+                forecast: step.forecast,
+                rss_bytes: rss()?,
+            };
+            serde_json::to_writer(&mut log, &poll)?;
+            writeln!(log)?;
+            log.flush()?;
+            polls += 1;
+            if minute == 0 || minute.is_multiple_of(60) {
+                eprintln!(
+                    "minute {minute} · {feed:?} · {:?} · {reading:?}",
+                    step.status
+                );
+            }
+        }
+    }
+    let manifest = Manifest {
+        version: 1,
+        system,
+        minutes,
+        start_ms,
+        end_ms: now_ms()?,
+        polls,
+        sha256: replay::digest(&replay::events(out)?),
+    };
+    write_new(&out.join("manifest.json"), &manifest)?;
+    let report = replay::evaluate(out)?;
+    write_new(&out.join("report.json"), &report)?;
+    println!("Verified {polls} polls · {}", out.display());
+    ensure!(
+        report.iter().all(|r| r.accepted > 0),
+        "one or more sources had no usable data; see report.json"
+    );
+    Ok(())
+}
