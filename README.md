@@ -284,7 +284,9 @@ matching scikit-learn. The one-class model returns +1 for a nonnegative
 
 With `average` enabled, Rust keeps the last and averaged intercepts
 separate across classifier batches. This can differ from scikit-learn
-1.10 when a subsequent `partial_fit` overwrites a multiclass average.
+1.10 when a subsequent `partial_fit` reuses a stale binary intercept or
+overwrites a multiclass average. The [binary example](tests/stochastic.rs)
+checks the intercept against eight explicit logistic updates.
 The [reference tests](tests/test_stochastic.py) also check the mean of
 the individual unaveraged updates.
 

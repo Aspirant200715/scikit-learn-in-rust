@@ -7,6 +7,37 @@ use sklearn_rust::{
 };
 
 #[test]
+fn binary_intercept_average_is_independent_of_partial_fit_boundaries() -> Result<()> {
+    let cfg = SGDClassifier {
+        loss: SgdLoss::LogLoss,
+        options: SgdOptions {
+            average: Some(1),
+            learning_rate: SgdRate::Constant(0.01),
+            shuffle: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // For all-positive labels and zero features only the bias moves.
+    let mut bias = 0_f64;
+    let mut total = 0.;
+    for _ in 0..8 {
+        bias += 0.01 / (1. + bias.exp());
+        total += bias;
+    }
+    for n in [1, 4, 8] {
+        let x = Matrix::zeros((n, 1));
+        let y = Labels::ones(n);
+        let mut model = cfg.partial_fit(&x, &y, &[0, 1], None)?;
+        for _ in 1..8 / n {
+            model.partial_fit(&x, &y, None)?;
+        }
+        assert!((model.intercepts()[0] - total / 8.).abs() < 1e-14);
+    }
+    Ok(())
+}
+
+#[test]
 fn sparse_lazy_decay_and_average_match_eager_weight_updates() -> Result<()> {
     let x = Matrix::from_shape_fn((139, 7), |(i, j)| {
         if (i + 2 * j) % 4 == 0 {
