@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101417">
+  <meta name="description" content="Browse traceable source, test, theorem and benchmark evidence for scikit-learn-in-rust estimators.">
+  <title>Evidence · Scikit-learn in Rust</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#results">Skip to estimator evidence</a>
+  <header class="wrap">
+    <a class="brand" href="../index.html"><span aria-hidden="true">◉</span> Scikit-learn in Rust</a>
+    <a class="back" href="../index.html">Playbook <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <p class="eyebrow"><i></i> Evidence, not inference</p>
+      <h1 id="title">What is <em>checked?</em></h1>
+      <p class="intro">Trace estimator paths to their checked-in implementation, tests, Lean declarations and measured local reports. A link is provenance—not a claim that tests passed or a theorem proves an implementation.</p>
+    </section>
+    <section class="summary" aria-label="Inventory evidence summary">
+      <div><strong id="total">—</strong><span>inventory paths</span></div>
+      <div><strong id="imported">—</strong><span>evidence records imported</span></div>
+      <div><strong id="unknown">—</strong><span>unknown mappings</span></div>
+      <div><strong id="untested">—</strong><span>mapped, no result</span></div>
+      <div><strong id="passed">—</strong><span>explicit passes</span></div>
+      <div><strong id="failed">—</strong><span>explicit failures</span></div>
+    </section>
+    <section class="guide" aria-label="Status definitions">
+      <p><b>Unknown</b> No curated evidence mapping is imported.</p>
+      <p><b>Untested</b> A mapping exists, but no explicit check result is recorded.</p>
+      <p><b>Passed / failed</b> Requires a dated check record with version, samples, options, command and raw report. Benchmark measurements alone never set either status.</p>
+    </section>
+    <section id="results" aria-labelledby="list-title">
+      <div class="list-heading">
+        <div><p class="eyebrow">207 paths · searchable</p><h2 id="list-title">Estimator evidence</h2></div>
+      </div>
+      <form class="filters" role="search" onsubmit="return false">
+        <label class="sr-only" for="search">Filter by estimator or module</label>
+        <input id="search" type="search" placeholder="Search estimators…" autocomplete="off">
+        <label class="sr-only" for="status">Filter by evidence status</label>
+        <select id="status">
+          <option value="">All statuses</option>
+          <option value="unknown">Unknown</option>
+          <option value="untested">Untested</option>
+          <option value="passed">Passed</option>
+          <option value="failed">Failed</option>
+        </select>
+        <label class="sr-only" for="module">Filter by module</label>
+        <select id="module"><option value="">All modules</option></select>
+      </form>
+      <p id="matches" role="status" aria-live="polite"></p>
+      <div id="cards" class="cards"></div>
+    </section>
+    <footer>
+      <p>Evidence is curated explicitly and checked offline.</p>
+      <p><code>cargo xtask reliability</code> checks references and generated data.<br><code>cargo xtask reliability --write</code> refreshes it.</p>
+      <a href="README.md">Input format and limits ↗</a>
+    </footer>
+  </main>
+</body>
+</html>

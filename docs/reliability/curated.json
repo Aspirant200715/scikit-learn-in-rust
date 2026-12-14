@@ -1,0 +1,53 @@
+{
+  "estimators": [
+    {
+      "module": "cluster",
+      "name": "KMeans",
+      "source": ["src/cluster/centroid.rs"],
+      "tests": ["tests/cluster.rs"],
+      "benchmarks": [{"case": "kmeans"}]
+    },
+    {
+      "module": "ensemble",
+      "name": "RandomForestRegressor",
+      "source": ["src/tree/forest.rs"],
+      "tests": ["tests/forest.rs"],
+      "benchmarks": [{"case": "forest"}]
+    },
+    {
+      "module": "linear_model",
+      "name": "LogisticRegression",
+      "source": ["src/linear_model/logistic.rs"],
+      "tests": ["tests/classify.rs"],
+      "benchmarks": [{"case": "logistic"}]
+    },
+    {
+      "module": "linear_model",
+      "name": "Ridge",
+      "source": ["src/linear_model.rs"],
+      "tests": ["tests/ridge.rs"],
+      "benchmarks": [{"case": "ridge"}]
+    },
+    {
+      "module": "neighbors",
+      "name": "KNeighborsClassifier",
+      "source": ["src/neighbors/exact.rs"],
+      "tests": ["tests/neighbors.rs"],
+      "benchmarks": [{"case": "digits"}]
+    },
+    {
+      "module": "neighbors",
+      "name": "KernelDensity",
+      "source": ["src/neighbors.rs"],
+      "tests": ["tests/neighbors.rs"],
+      "benchmarks": [{"case": "kde"}]
+    },
+    {
+      "module": "preprocessing",
+      "name": "StandardScaler",
+      "source": ["src/preprocessing.rs"],
+      "tests": ["tests/checkpoints.rs"],
+      "benchmarks": [{"case": "scale"}]
+    }
+  ]
+}
