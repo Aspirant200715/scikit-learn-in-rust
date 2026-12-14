@@ -37,6 +37,7 @@ pub mod metrics;
 mod mt19937;
 pub mod naive_bayes;
 pub mod neighbors;
+mod parallel;
 pub mod preprocessing;
 pub mod random_projection;
 pub mod semi_supervised;

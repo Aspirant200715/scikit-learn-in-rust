@@ -1,8 +1,8 @@
 //! Select L1 and L2 penalties using weighted, contiguous K-fold validation.
 use super::{CoordinateFit, ElasticNet, MultiTaskFit, Solver, solver::weights};
+use crate::parallel::for_each_bounded;
 use crate::{Axis, Matrix, Result, Vector, csr::Features, metrics::pairwise::Basis};
 use ndarray::ArrayView2;
-use rayon::prelude::*;
 use std::ops::{Deref, Range};
 
 /// Fixed candidates are evaluated largest first. Automatic grids run
@@ -249,20 +249,25 @@ impl Validation<'_> {
         }
         // Collect by fold index. Neither the reductions nor tie breaking
         // depend on completion order.
-        let width = cfg.parallel_folds.min(k);
-        for start in (0..k).step_by(width) {
-            let results = (start..(start + width).min(k))
-                .into_par_iter()
-                .map(|f| self.fold(f, &paths))
-                .collect::<Result<Vec<_>>>()?;
-            for (offset, scores) in results.into_iter().enumerate() {
+        let mut errors: Vec<_> = paths
+            .iter_mut()
+            .map(|p| std::mem::take(&mut p.mse))
+            .collect();
+        for_each_bounded(
+            k,
+            cfg.parallel_folds,
+            |f| self.fold(f, &paths),
+            |f, scores| {
                 let mut scores = scores.into_iter();
-                for path in &mut paths {
-                    for v in path.mse.column_mut(start + offset) {
+                for mse in &mut errors {
+                    for v in mse.column_mut(f) {
                         *v = scores.next().unwrap();
                     }
                 }
-            }
+            },
+        )?;
+        for (path, mse) in paths.iter_mut().zip(errors) {
+            path.mse = mse;
         }
         let mut best = (f64::INFINITY, 0., 0.);
         for path in &paths {
