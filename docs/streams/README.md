@@ -1,0 +1,267 @@
+# Can you beat the last reading?
+
+[Interactive lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/) ·
+[Rust code](../../benchmarks/src/streams/) · [Tracker #40](https://github.com/dmoliveira/scikit-learn-in-rust/issues/40)
+
+Three different experiments use the same native `SGDRegressor`. We recorded
+predictions while public observations arrived, changed one known relationship
+in a synthetic stream, and timed a synthetic workload in separate processes.
+The browser shows a fixed archive. No public feed is called by the page, tests,
+default benchmarks or offline replay.
+
+## Iterate in seconds
+
+```sh
+cargo xtask streams bench --output target/before.json
+cargo xtask streams bench --compare target/before.json --eta 0.1
+cargo xtask streams compare docs/streams/before.json docs/streams/after.json --require-equivalent
+cargo xtask streams pairs docs/streams/paired.json
+cargo xtask streams holdout
+```
+
+`bench` times fresh calls on the same small development sample; `compare`
+reads saved trials. See [the measured SGD optimization](../../benchmarks/fixtures/README.md)
+for the tradeoff between throughput and tail latency. Use `--capture docs/streams/capture`
+to benchmark this entire overnight recording instead. The development
+sample is a prefix of the recording, not a separate test set.
+
+**Would the rate you choose now still help later?** The [chronological
+check](holdout.json) selects between 0.05 and 0.10 per feed using only
+answers received in the first 54 scheduled minutes. Lower MAE wins; ties
+or no scores keep 0.05. The cutoff is the last receipt or forecast issue
+in that prefix. Only forecasts issued strictly after the cutoff count in
+the later comparison. Pending forecasts can still train once resolved.
+Carry the state from the start, including the frozen model for each rate.
+The 0.10 forecasts are offline alternatives using the original issue times.
+The [rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/49)
+was fixed before inspecting later scores. Reusing those later scores to
+pick new settings would turn them into development data too.
+
+## Reproduce the evidence
+
+From a checkout with stable Rust, run:
+
+```sh
+cargo xtask streams verify
+cargo xtask streams replay docs/streams/capture
+cargo xtask streams view docs/streams/capture --output target/replay.html
+cargo xtask streams drift
+cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
+```
+
+`verify` checks the SHA-256 of [events.jsonl](capture/events.jsonl) against the
+[manifest](capture/manifest.json), validates poll order and reconstructs
+all three models using the recorded issue times. It compares all issued
+predictions, [matched targets](timeline.json), [scores](capture/report.json)
+and [drift windows](drift.json) to the saved results (absolute tolerance
+`1e-9` for model outputs). Counts and integral clocks must match exactly.
+`replay` prints the summary. Add `--timeline target/targets.json` to export
+the scored rows separately. Replaying the log **preserves** the original
+service times. Checksums detect changed bytes; they don't authenticate a provider.
+
+Open `target/replay.html` directly in a browser. `view` rebuilds scores and
+matched targets from the verified event log, embeds the replay, synthetic
+shift and credits, and uses system fonts. No web server or network is needed.
+The file contains observation and timing data; keep it with your recording.
+An unscored feed shows warm-up counts instead of a zero error.
+
+The load verifier checks all three window log digests, ordered quantiles, deadlines,
+elapsed time, throughput, totals, peaks and sample-weighted RMSE. The published
+windows don't retain individual calls, so they cannot independently reconstruct
+the pooled latency quantiles. The archive check runs in the Rust benchmark tests.
+
+```sh
+cargo xtask reference stream_reference
+lake build
+```
+
+The [Rust reference tests](../../benchmarks/tests/stream_reference.rs) use
+`uv` and PyO3 to call pinned scikit-learn 1.10.0. This optional check can
+download dependencies. It compares the online and frozen predictions at
+each step, with independent feature construction, delayed-label handling and
+scoring for the archived feeds. [Lean 4.36](../../proofs/Streaming.lean)
+checks that folding the prefix is independent of future labels
+(`forecast_prefix`), the squared-error difference from persistence
+(`forecast_excess`), and the exact response of an unpenalized SGD update
+with intercept at rate 1/20 (`online_sgd_response`). `forecast_partition`
+separates early, crossing and later predictions. `prefix_selection` checks
+the MAE decision on equal-length prefixes. `scheduled_accounting` partitions
+offered rows into on-time, late and dropped. These are mathematical identities.
+The Rust tests exercise the implementation and clock ordering.
+
+## What counts as a forecast?
+
+1. **Receive** the reading at time `received_ms` after fetching, decoding and
+   parsing. Check source identity, units, bounds, flags and timestamp.
+   A repeated value is valid when the source timestamp advances. Stale, future,
+   duplicate, out-of-order, malformed or unavailable readings never train.
+2. **Resolve** an earlier prediction only when its target timestamp
+   `1000 × event_s` is strictly later than the stored `issued_ms`.
+   A nonpositive lead is counted separately and skipped. On a gap, discard
+   pending predictions and reset the last change to zero. Keep the weights.
+3. **Score** online SGD, frozen SGD and persistence against the same target
+   when all three predictions existed at issuance. Then **learn** the
+   observed change from the original features. Snapshot the weights after
+   12 eligible updates. A forecast pending at the end has no label.
+4. **Issue** the next forecast: current level + predicted change. Before
+   the first update, predict zero change. Each feed has its own learner.
+   Its inputs are level and last change divided by the fixed scales below,
+   each clipped to `[-1, 1]`. The first change is zero. Targets are in
+   original units. The solver uses squared loss, a fitted intercept, constant
+   rate `0.05`, one row per `partial_fit`, no shuffling and no penalty.
+
+| Source | Poll every | Max age | Target | Level / change scales |
+|---|---:|---:|---|---:|
+| New York · °C | 3 min | 18 min | Third subsequent six-minute tick | 50 / 1 |
+| Espoo · vehicles/h | 1 min | 5 min | Next accepted reading within 180 s | 6,000 / 120 |
+| Oslo · bikes | 1 min | 2 min | Next accepted snapshot within 180 s | 10,000 / 10 |
+
+Lead is **target time minus forecast issue time**. Source age is **arrival
+minus source time**. The weather forecast spans 18 minutes of *source time*;
+publication delay shortens the useful lead. Network outages and missing
+observations affect actual intervals. A skipped schedule slot, a failed
+request, a rejected observation, a gap reset and a nonpositive lead describe
+different events. No interpolation is used. Host and provider clocks can differ.
+
+## One known change
+
+`Signal` draws independent uniform `u, v` in `[-1, 1)` and noise in
+`[-0.02, 0.02)` with the locked Rust RNG, seed 42. The label is
+`0.25 + 2u − 0.5v + noise` through row 1,024. Replace `+2u` with `−2u`
+for the following 1,024 rows. Freeze after 512 labels. Predict before each
+update and compute RMSE in non-overlapping 64-row blocks.
+
+| Rows | Online | Frozen | Last target |
+|---|---:|---:|---:|
+| 961–1,024 · before | 0.0116 | 0.0120 | 1.4822 |
+| 1,025–1,088 · shock | 1.4947 | 2.1638 | 1.4871 |
+| 1,345–1,408 · recovery | 0.0123 | 2.3967 | 1.7957 |
+| 1,985–2,048 · end | 0.0109 | 2.1781 | 1.6688 |
+
+Recovery means two consecutive post-change blocks at or below `0.04` online
+RMSE. This run needed 384 new labels. Persistence was slightly better than
+online SGD in the first block after the change. This threshold is a diagnostic
+for a known shift, not a general-purpose detector or a claim about the sensors.
+
+## Load and memory
+
+The three runs used single-threaded Rust processing loops with `RAYON_NUM_THREADS=1`.
+The [original paced](paced/report.json), [optimized paced](optimized/report.json)
+and [unpaced](unpaced/report.json) reports
+record build, host, clock bounds and settings. Warm up for 512 rows, then
+continue the seeded stream, reversing the coefficient every 1,024 processed
+rows. A completed row includes one trained prediction and one update.
+Throughput uses actual elapsed time including generation, scoring,
+instrumentation and scheduled waits. This is a small **two-feature** model.
+The runs are not isolated CPU benchmarks.
+
+- **Paced:** offer 20 rows together every 20 ms. Measure response from group
+  due time through each update. A row completing at or beyond 20 ms is late.
+  Skip an entire group if already a period behind at its start. No unbounded
+  queue or synthetic latency for dropped rows. The generator advances only
+  for completed rows. Five-minute windows: [original](paced/windows.jsonl) ·
+  [optimized](optimized/windows.jsonl).
+- **Unpaced:** run as quickly as possible with no sleep, deadline or response
+  clock. [Five-second windows](unpaced/windows.jsonl). A 30-second throughput
+  observation cannot establish sustained capacity.
+- **Latency:** the load harness uses fixed-size histograms (exact through 63 ns,
+  then 32 bins per power of two) merged by sample count. Each p50/p95/p99 is
+  the nearest-rank bin ceiling, at most 3.125% above the sample and capped
+  at the measured maximum. Clocks include timer overhead. For sparse *live*
+  observations we retain the actual per-call durations and use nearest ranks
+  directly. The fetch clock also covers HTTPS, gzip and parsing.
+- **Memory:** sampled process resident bytes after warm-up, roughly once per
+  second and at window boundaries. Peaks may miss short spikes. A flat trace
+  in this workload would not prove absence of leaks. Neither network buffers
+  nor archived replay data are part of the load process.
+
+### Faster updates and the scheduler
+
+```sh
+cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
+```
+
+The [comparison](load-comparison.json) keeps each run’s pooled p99 separate
+from the **median of window p99s** during the overlap. The original process
+started earlier. To limit time-of-day differences, use full windows wholly
+inside the shared schedule, then pair the closest starts within half a window,
+without reuse. Times are nominal, anchored at each process’s UTC start.
+If the end clock differs from the schedule by more than a second, skip
+matching. Never split counts or reconstruct a percentile from averages.
+
+On-time fraction is `(completed − late) / (completed + dropped)`. Windows
+with no completions count toward misses but have no latency samples. The
+two processes ran concurrently alongside collection, builds and other
+work. Window boundaries differ and drops can put the generators at different
+rows. A difference in response time cannot be attributed to the solver alone.
+
+## Run fresh experiments
+
+Each command requires a new output path. Only `capture` contacts public APIs.
+It accepts 1–1,440 minutes and polls at minute zero through `minutes − 1`.
+For a quick feed check choose `--minutes 1`; that records no scored forecast.
+HTTPS requests have a 12-second timeout, no redirects, and 512 KiB limits
+before and after gzip decoding. Late schedule slots are skipped. Avoid
+running multiple collectors against the same endpoints.
+
+```sh
+cargo xtask streams capture --minutes 600 --output target/streams/new
+cargo xtask streams replay target/streams/new --timeline target/streams/targets.json
+cargo xtask streams soak --seconds 32400 --rate 1000 --window-seconds 300 --output target/streams/paced
+cargo xtask streams soak --seconds 21600 --rate 1000 --window-seconds 300 --output target/streams/optimized
+cargo xtask streams soak --seconds 30 --rate 0 --window-seconds 5 --output target/streams/unpaced
+```
+
+The capture used [baa128d](https://github.com/dmoliveira/scikit-learn-in-rust/commit/baa128dc540b16f4f37dada699cbdd3fbe91e47f);
+the original load and shift experiments used [5311456](https://github.com/dmoliveira/scikit-learn-in-rust/commit/5311456b9d18103e070cedcb23cfdacd20f1b5a6).
+The second paced run used [dddb25a](https://github.com/dmoliveira/scikit-learn-in-rust/commit/dddb25a279bdacafb395dd0060cb04df2d5ad9ca)
+with the ordered SGD optimization. Launch paced runs in separate terminals
+for an overlap, or use the same commands with shorter durations (e.g.
+`--seconds 15 --window-seconds 5`) to check the harness.
+Use the current checkout for timeline export and offline verification.
+
+### Check a partial run
+
+Once both processes have written a complete interval, use a new output
+directory to check the available data without interrupting collection:
+
+```sh
+cargo xtask streams preview --capture target/streams/new --paced target/streams/paced --rate 1000 --output target/streams/preview
+cargo xtask streams view target/streams/preview --output target/preview.html
+cargo xtask streams holdout target/streams/preview --output target/streams/preview/holdout.json
+SKLEARN_STREAM_PREVIEW=target/streams/preview cargo xtask reference stream_reference
+```
+
+The preview reads through the last completed capture minute and the last
+flushed load window independently. `report.json` includes counts during
+warm-up, with no error estimate until all three methods share a target.
+`timeline.json` contains the matched targets. `preview.json` records hashes
+of these prefixes, measured throughput, misses and the **worst individual
+window p99**. The counts can change with more
+observations. Run the optional `holdout` command only once there are later
+targets. The reference check includes both rates and the split when that
+file exists. Only a completed run supplies the final manifests and pooled percentiles.
+
+## Source credits and transformations
+
+These data retain their own terms. The project supplies the selection,
+aggregation, timestamps, forecasts and evaluation. No provider endorsement is implied.
+
+- **NOAA / National Ocean Service / CO-OPS**:
+  [The Battery, NY, station 8518750](https://tidesandcurrents.noaa.gov/stationhome.html?id=8518750).
+  Selected preliminary air temperature with clean flags, metric units and GMT.
+  US Government public-domain material, supplied as is; these are not official
+  forecasts or quality-assured observations. [NOAA disclaimer](https://tidesandcurrents.noaa.gov/disclaimers.html).
+- **Source: Fintraffic / [digitraffic.fi](https://www.digitraffic.fi/en/terms-of-service/)**,
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  Sampled [station 20002, Espoo Hirvisuo](https://tie.digitraffic.fi/api/tms/v1/stations/20002/data),
+  selecting sensor 5116 (direction 1 towards Turku), converting its measurement
+  timestamp to UTC and retaining rolling five-minute flow in vehicles/hour.
+  Overlapping measurement windows share vehicles. This is not the number of
+  vehicles that passed during the next hour.
+- Contains data under the [Norwegian Licence for Open Government Data 2.0](https://data.norge.no/nlod/no/2.0)
+  distributed by [Oslo City Bike](https://oslobysykkel.no/en/open-data/realtime).
+  Summed `num_bikes_available` over installed stations in each GBFS
+  `station_status` snapshot. `last_updated` is the feed clock. A fresh
+  snapshot can contain unchanged station counts. Changes can reflect station
+  availability or fleet movements as well as trips.

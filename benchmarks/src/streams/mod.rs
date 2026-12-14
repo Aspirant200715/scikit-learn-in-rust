@@ -17,6 +17,7 @@ mod forecast;
 mod replay;
 mod soak;
 mod verify;
+mod view;
 use feeds::{FEEDS, Failure, Feed, Reading};
 use forecast::{Forecast, Track};
 
@@ -76,6 +77,13 @@ enum Command {
         /// Also export comparable forecasts and their targets to a new JSON file.
         #[arg(long)]
         timeline: Option<PathBuf>,
+    },
+    /// Build a self-contained local HTML lesson from a verified capture or preview.
+    View {
+        directory: PathBuf,
+        /// A new HTML file. Open it directly in a browser; no server required.
+        #[arg(long)]
+        output: PathBuf,
     },
     /// Validate the saved forecasts, drift results and load accounting offline.
     Verify {
@@ -138,6 +146,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             Ok(())
         }
         Command::Verify { directory } => verify::archive(&directory),
+        Command::View { directory, output } => view::export(&directory, &output),
         Command::Preview {
             capture,
             paced,

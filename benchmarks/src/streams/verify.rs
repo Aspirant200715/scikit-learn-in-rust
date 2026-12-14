@@ -119,5 +119,18 @@ fn snapshot_stops_before_incomplete_minutes_and_windows() -> Result<()> {
     assert_eq!(report["load"]["dropped"], 1000);
     assert_eq!(fs::read_to_string(source.join("events.jsonl"))?, events);
     assert!(!dest.join("manifest.json").exists());
+
+    // A partial export rechecks both logs and never uses a stale chart.
+    let file = source.join("offline.html");
+    fs::write(dest.join("timeline.json"), b"stale chart")?;
+    super::view::export(&dest, &file)?;
+    let html = fs::read_to_string(&file)?;
+    assert!(html.contains("Partial stream snapshot") && !html.contains("stale chart"));
+    assert!(html.contains("\"dropped\":1000") && !html.contains("<script src="));
+    assert!(super::view::export(&dest, &file).is_err());
+    fs::write(dest.join("windows.jsonl"), b"")?;
+    let bad = source.join("bad.html");
+    let err = super::view::export(&dest, &bad).unwrap_err();
+    assert!(err.to_string().contains("SHA-256") && !bad.exists());
     Ok(())
 }

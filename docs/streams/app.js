@@ -1,0 +1,313 @@
+'use strict';
+
+// All forecasts, matched targets and experiment windows are computed by Rust.
+// The browser only selects, formats and plots rows from the checked archive.
+const el = id => document.getElementById(id);
+const text = (id, value) => { el(id).textContent = value; };
+const number = (x, digits = 0) => x.toLocaleString('en-US', {
+  minimumFractionDigits: digits, maximumFractionDigits: digits
+});
+const seconds = ms => `${number(ms / 1000, 2)} s`;
+const mib = bytes => number(bytes / 2 ** 20, 2);
+const stamp = ms => new Date(ms).toISOString().replace('T', ' ').slice(0, 19);
+const clock = ms => new Date(ms).toISOString().slice(11, 23);
+const methods = {online: 'Online', frozen: 'Frozen', persistence: 'Last reading'};
+const colors = ['var(--orange)', 'var(--mint)', 'var(--muted)'];
+
+async function load(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw Error(`${path}: ${res.status}`);
+  if (path.endsWith('.jsonl')) return (await res.text()).trim().split('\n').map(line => JSON.parse(line));
+  return res.json();
+}
+
+function row(id, cells, selected = false) {
+  const tr = document.createElement('tr');
+  if (selected) tr.className = 'selected';
+  for (const [i, value] of cells.entries()) {
+    const cell = document.createElement(i ? 'td' : 'th');
+    if (!i) cell.scope = 'row';
+    cell.textContent = value;
+    tr.append(cell);
+  }
+  el(id).append(tr);
+}
+
+function chart(id, xs, series, {label, cursor, flip, log = false, maxGap = Infinity}) {
+  const svg = el(id);
+  const width = svg.clientWidth, height = svg.clientHeight;
+  const left = 68, right = width - 12, top = 24, bottom = height - 30;
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.replaceChildren();
+  function add(tag, attrs, value) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, attr] of Object.entries(attrs)) node.setAttribute(key, attr);
+    if (value != null) node.textContent = value;
+    svg.append(node);
+  }
+  const x = t => left + (right - left) * (t - xs[0]) / (xs.at(-1) - xs[0] || 1);
+  const values = series.flat().filter(Number.isFinite);
+  if (!values.length) {
+    add('text', {x: left, y: height / 2}, 'No completed samples');
+    return;
+  }
+  const scale = v => log ? Math.log10(v) : v;
+  const min = Math.min(...values.map(scale)), max = Math.max(...values.map(scale));
+  const pad = (max - min) * .08 || Math.max(.01, Math.abs(max) * .02);
+  const lo = id === 'history' ? Math.max(0, min - pad) : min - pad, hi = max + pad;
+  const y = v => top + (bottom - top) * (hi - scale(v)) / (hi - lo);
+  const ticks = log ? [.01, .03, .1, .3, 1, 3] : Array.from({length: 5}, (_, i) => lo + (hi - lo) * i / 4);
+  for (const v of ticks) {
+    if (scale(v) < lo || scale(v) > hi) continue;
+    add('line', {x1:left, x2:right, y1:y(v), y2:y(v), class:'grid'});
+    const digits = (hi - lo) < .01 ? 5 : (hi - lo) < 1 ? 3 : (hi - lo) < 20 ? 2 : 0;
+    add('text', {x:left - 7, y:y(v) + 4, 'text-anchor':'end'}, log ? v : Number(v.toFixed(digits)));
+  }
+  const mid = Math.floor(xs.length / 2);
+  const indices = xs.length === 1 ? [0] : width > 430 && xs.length > 2 ? [0, mid, xs.length - 1] : [0, xs.length - 1];
+  for (const i of indices) {
+    const anchor = i === 0 ? 'start' : i === xs.length - 1 ? 'end' : 'middle';
+    add('text', {x:x(xs[i]), y:height - 5, 'text-anchor':anchor}, label(xs[i]));
+  }
+  if (flip != null) {
+    const pos = x(flip);
+    add('line', {x1:pos,x2:pos,y1:top,y2:bottom,stroke:colors[1],'stroke-dasharray':'2 3'});
+    add('text', {x:pos + 5, y:15, class:'flag'}, 'Rule flips');
+  }
+  for (const [k, data] of series.entries()) {
+    let path = '';
+    data.forEach((v, i) => {
+      if (!Number.isFinite(v)) return;
+      const connected = i > 0 && Number.isFinite(data[i - 1]) && xs[i] - xs[i - 1] <= maxGap;
+      path += `${connected ? 'L' : 'M'}${x(xs[i])},${y(v)}`;
+      if (xs.length < 40 || !connected) {
+        add('circle', {cx:x(xs[i]), cy:y(v), r:2.4, fill:colors[k]});
+      }
+    });
+    add('path', {d:path, fill:'none', stroke:colors[k], 'stroke-width':2, 'stroke-linejoin':'round',
+      'stroke-dasharray':['none', '7 4', '2 4'][k]});
+  }
+  if (cursor != null) {
+    const pos = x(xs[cursor]);
+    add('line', {x1:pos,x2:pos,y1:top,y2:bottom,stroke:'var(--text)',opacity:.6});
+    series.forEach((data, k) => add('circle', {cx:pos,cy:y(data[cursor]),r:5 - k,
+      stroke:colors[k], 'stroke-width':2.5, fill:'var(--bg)'}));
+  }
+}
+
+function replay(reports, timeline, holdout) {
+  const slider = el('target');
+  let track, report, timer;
+  function render() {
+    if (!track.length) {
+      chart('trace', [], [], {});
+      return;
+    }
+    const i = Number(slider.value) - 1, p = track[i], method = el('method').value;
+    const start = Math.max(0, Math.min(i - 12, track.length - 25));
+    const visible = track.slice(start, start + 25);
+    chart('trace', visible.map(r => r.event_s), [visible.map(r => r[method]), visible.map(r => r.observed)], {
+      cursor:i - start, label:s => clock(s * 1000).slice(0, 5), maxGap:report.feed === 'weather' ? 360 : 180
+    });
+    text('position', `${i + 1} / ${track.length}`);
+    text('issued', clock(p.issued_ms));
+    text('measured', clock(p.event_s * 1000));
+    text('received', clock(p.received_ms));
+    const digits = report.feed === 'weather' ? 3 : 2;
+    const lead = p.event_s * 1000 - p.issued_ms;
+    const miss = Math.abs(p[method] - p.observed);
+    text('lead', `${stamp(p.event_s * 1000).slice(0, 10)} UTC · ${seconds(lead)} of lead time. ${methods[method]} predicted ${number(p[method], digits)}; observed ${number(p.observed, digits)} ${report.unit}. Absolute miss: ${number(miss, digits)} ${report.unit}.`);
+    slider.setAttribute('aria-valuetext', `${i + 1} of ${track.length}. ${el('lead').textContent}`);
+    el('scores').replaceChildren();
+    for (const [key, name] of Object.entries(methods)) {
+      const e = report.errors[key];
+      row('scores', [name, number(p[key], digits), number(e.mae, digits), number(e.rmse, digits)], method === key);
+    }
+  }
+  function pause() {
+    clearInterval(timer);
+    timer = null;
+    text('play', 'Play');
+  }
+  function select() {
+    pause();
+    report = reports.find(r => r.feed === el('feed').value);
+    track = timeline[report.feed];
+    slider.max = Math.max(1, track.length);
+    slider.value = 1;
+    el('play').disabled = slider.disabled = track.length < 2;
+    el('method').disabled = !track.length;
+    const {scheduled, skipped, accepted, outcomes, updates, scored, errors, unit} = report;
+    text('scope', `${scored} shared targets · ${unit}`);
+    const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
+      .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
+    text('quality', `${scheduled} scheduled polls, ${skipped} skipped, ${accepted} accepted. Other outcomes: ${rejected}. ${report.reset_gaps} gap resets, ${report.late_targets} targets already measured at issue time, ${updates} updates. Scoring starts when a frozen forecast is also available. Pending forecasts at the end have no score.`);
+    const age = report.source_age_ms ? `At arrival, accepted readings had a median age of ${seconds(report.source_age_ms.p50)}.` : 'No accepted readings.';
+    text('age', age + (report.lead_ms ? ` Median lead for shared targets: ${seconds(report.lead_ms.p50)}. They are different clocks.` : ''));
+    el('calls').replaceChildren();
+    for (const [name, q] of [['Fetch · ms', report.fetch_us], ['Predict · µs', report.predict_ns], ['Update · µs', report.update_ns]]) {
+      row('calls', q ? [name, q.samples, ...[q.p50, q.p95, q.p99].map(t => number(t / 1000, 2))] : [name, 0, '—', '—', '—']);
+    }
+    render();
+    if (!scored) {
+      el('scores').replaceChildren();
+      for (const id of ['issued', 'measured', 'received', 'position']) text(id, '—');
+      text('lead', `${accepted} accepted readings · ${updates} updates · no shared targets yet.`);
+      slider.removeAttribute('aria-valuetext');
+      text('comparison', 'A score needs an answer to a forecast made after warm-up, with positive lead time. A missing score is not a zero error.');
+      return;
+    }
+    const diff = errors.online.mae - errors.persistence.mae;
+    const delta = Math.abs(diff).toPrecision(3);
+    const result = Math.abs(diff) < 1e-9 ? 'matched the last reading' :
+      `was ${delta} ${unit} ${diff < 0 ? 'lower' : 'higher'} than repeating the last reading`;
+    text('comparison', `Across ${scored} targets, online mean absolute error ${result}. Compare the frozen model to see what changed after warm-up.`);
+    if (!holdout) return;
+    el('split-panel').hidden = false;
+    const split = holdout.feeds[report.feed];
+    const {prefix_targets, crossing_targets, later_targets, rates, selected_eta, later} = split;
+    text('selection', `The first ${holdout.prefix_minutes} minutes supplied ${prefix_targets} shared targets. ${prefix_targets ? 'Lower MAE wins, with ties going to 0.05.' : 'With no scores we kept 0.05.'} We chose ${selected_eta.toFixed(2)}. ${crossing_targets} pending forecasts crossed the split. They could still train the model but counted in neither score.`);
+    text('later', `Later forecasts only · ${later_targets} targets · ${unit}`);
+    el('holdout').replaceChildren();
+    for (const [i, eta] of rates.entries()) {
+      const mark = eta === selected_eta ? ' ✓' : '';
+      row('holdout', [eta.toFixed(2) + mark, split.prefix_mae[i] == null ? '—' : number(split.prefix_mae[i], 4),
+        number(later.online[i].mae, 4), number(later.online[i].rmse, 4)], eta === selected_eta);
+    }
+    row('holdout', ['Last reading', '—', number(later.persistence.mae, 4), number(later.persistence.rmse, 4)]);
+  }
+  el('play').onclick = () => {
+    if (timer) return pause();
+    if (slider.value === slider.max) slider.value = 1;
+    render();
+    text('play', 'Pause');
+    timer = setInterval(() => {
+      slider.stepUp();
+      render();
+      if (slider.value === slider.max) pause();
+    }, 650);
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+  slider.oninput = () => { pause(); render(); };
+  el('feed').onchange = select;
+  el('method').onchange = render;
+  select();
+  return render;
+}
+
+function drift(report) {
+  const {windows, window: size, shift_after: flip, threshold, recovered_after: recovery} = report;
+  const slider = el('block');
+  const shock = windows.findIndex(w => w.first_row > flip);
+  function render() {
+    const i = Number(slider.value) - 1, w = windows[i];
+    chart('shift', windows.map(v => v.first_row + size - 1),
+      Object.keys(methods).map(m => windows.map(v => v[`${m}_rmse`])), {
+        cursor:i, label:x => `Row ${x}`, log:true, flip
+      });
+    text('rows', `${w.first_row}–${w.first_row + size - 1}`);
+    text('errors', Object.entries(methods).map(([key, name]) => `${name}: ${number(w[`${key}_rmse`], 4)}`).join('  ·  '));
+    slider.setAttribute('aria-valuetext', `Rows ${el('rows').textContent}. ${el('errors').textContent}`);
+  }
+  slider.max = windows.length;
+  slider.oninput = render;
+  el('flip').onclick = () => { slider.value = shock + 1; render(); };
+  const before = number(windows[shock - 1].online_rmse, 4), after = number(windows[shock].online_rmse, 4);
+  text('recovery', `The online model’s RMSE jumped from ${before} to ${after}. Recovery means two consecutive post-change blocks at or below ${threshold}. ${recovery == null ? 'It did not recover during this run.' : `It reached that mark after ${recovery} new labels.`}`);
+  el('flip').click();
+  return render;
+}
+
+function loadTest(runs) {
+  const metrics = {
+    memory: w => w.end_bytes / 2 ** 20,
+    throughput: w => w.rows_per_second,
+    predict: w => w.predict_ns?.p99 / 1000,
+    update: w => w.update_ns?.p99 / 1000,
+    response: w => w.response_ns?.p99 / 1e6,
+    misses: w => w.late + w.dropped
+  };
+  function render() {
+    const which = el('run').value, metric = el('metric').value;
+    const {windows} = runs[which];
+    chart('history', windows.map(w => w.until_s), [windows.map(metrics[metric])], {
+      label:t => which !== 'unpaced' ? `${number(t / 60)} min` : `${t} s`
+    });
+  }
+  function select() {
+    const which = el('run').value, paced = which !== 'unpaced';
+    const {report, windows} = runs[which];
+    const {total:t, baseline_bytes:base, window_seconds:span} = report;
+    const metric = el('metric');
+    for (const opt of metric.options) opt.disabled = !paced && ['response', 'misses'].includes(opt.value);
+    if (metric.selectedOptions[0].disabled) metric.value = 'memory';
+    text('interval', `${windows.length} × ${span >= 60 ? `${span / 60} min` : `${span} s`} · window ends`);
+    text('throughput', `${number(t.completed)} rows in ${number(t.elapsed_ns / 1e9, 3)} s · ${number(t.rows_per_second, 2)} rows/s including generation, scoring, timing and any scheduled waits.`);
+    text('memory', `RSS: ${mib(base)} MiB after warm-up → ${mib(t.end_bytes)} MiB at the end. Peak sampled: ${mib(t.peak_bytes)} MiB across ${number(t.rss_samples)} samples. Sampling can miss short spikes.`);
+    text('deadlines', paced ?
+      `20 rows were due every ${report.period_ms} ms. ${number(t.late)} completed at or after the next deadline. ${number(t.dropped)} more were dropped because their group was already a full period late. Dropped rows have no latency.` :
+      'There is no deadline in this run. The processing loop works as fast as it can. Its rate is specific to this two-feature workload and machine.');
+    text('system', `${report.system} · ${stamp(report.start_ms)} to ${stamp(report.end_ms)} UTC. Background work can affect these times.`);
+    el('latencies').replaceChildren();
+    for (const [name, q, div] of [['Predict µs',t.predict_ns,1e3], ['Update µs',t.update_ns,1e3], ['Response ms',t.response_ns,1e6]]) {
+      if (q) row('latencies', [name, ...[q.p50, q.p95, q.p99, q.max].map(v => number(v / div, 3))]);
+    }
+    el('windows').replaceChildren();
+    const latency = v => Number.isFinite(v) ? number(v, 3) : '—';
+    for (const w of windows) {
+      row('windows', [w.until_s, number(w.rows_per_second, 2), paced ? w.late : '—', paced ? w.dropped : '—',
+        latency(metrics.predict(w)), latency(metrics.update(w)), latency(metrics.response(w)), mib(w.peak_bytes), mib(w.end_bytes)]);
+    }
+    render();
+  }
+  el('run').onchange = select;
+  el('metric').onchange = render;
+  select();
+  return render;
+}
+
+function compareLoad({matched}) {
+  const {pairs, shared_ms_per_pair, baseline, candidate} = matched;
+  text('shared', `Compare ${pairs} pairs of five-minute windows from the hours when both processes were running. Each pair shares ${number(shared_ms_per_pair / 1000, 1)} seconds. The two clocks started at different times.`);
+  for (const [name, run] of [['Original', baseline], ['Optimized', candidate]]) {
+    const t = run.window_p99;
+    row('paired', [name, number(t.predict.median_ns / 1000, 3), number(t.update.median_ns / 1000, 3),
+      number(t.response.median_ns / 1e6, 3), `${number(100 * run.on_time_fraction, 3)}%`]);
+  }
+}
+
+async function main() {
+  if (el('recording')) {
+    const data = JSON.parse(el('recording').textContent);
+    const renderers = [replay(data.reports, data.timeline), drift(data.shift)];
+    window.addEventListener('resize', () => renderers.forEach(draw => draw()));
+    text('status', `${data.minutes} scheduled minutes · ${number(data.polls)} polls · first to last receipt ${stamp(data.first_ms)} to ${stamp(data.last_ms)} UTC`);
+    const w = data.load;
+    if (w) {
+      const p99 = w.worst_window_p99_ns;
+      const tail = p99.update == null ? 'No completed calls.' : `Worst window p99: prediction ${number(p99.predict/1000, 3)} µs, update ${number(p99.update/1000, 3)} µs, scheduled response ${number(p99.response/1e6, 3)} ms.`;
+      text('snapshot-load', `Separate synthetic load · ${w.windows} complete windows · ${number(w.rows_per_second, 2)} rows/s · ${number(w.late)} late · ${number(w.dropped)} dropped · ${mib(w.peak_bytes)} MiB peak sampled RSS. ${tail} These are partial measurements.`);
+    }
+    document.body.dataset.ready = 'true';
+    return;
+  }
+  const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
+    optimized, optimizedWindows, comparison, holdout] = await Promise.all([
+    'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
+    'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
+    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json'
+  ].map(load));
+  compareLoad(comparison);
+  const renderers = [replay(reports, timeline, holdout), drift(shift), loadTest({
+    paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
+    optimized:{report:optimized, windows:optimizedWindows}
+  })];
+  window.addEventListener('resize', () => renderers.forEach(draw => draw()));
+  text('status', `${number(meta.polls)} polls · ${stamp(meta.start_ms)} to ${stamp(meta.end_ms)} UTC`);
+  document.body.dataset.ready = 'true';
+}
+
+main().catch(error => {
+  text('status', `Could not load the recorded experiment: ${error.message}. The files are linked below.`);
+  document.body.dataset.ready = 'false';
+});

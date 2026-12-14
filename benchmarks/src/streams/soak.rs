@@ -424,8 +424,8 @@ impl Window {
 
 pub(super) fn preview(bytes: &[u8], rate: u64) -> Result<serde_json::Value> {
     ensure!(
-        rate > 0 && rate.is_multiple_of(TICKS),
-        "expected a positive paced rate in multiples of 50"
+        (TICKS..=100_000).contains(&rate) && rate.is_multiple_of(TICKS),
+        "expected a paced rate from 50 to 100000 in multiples of 50"
     );
     let mut windows = vec![];
     let mut until = 0;

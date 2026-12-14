@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101417">
+  <meta name="description" content="Replay weather, traffic and bike forecasts, follow an online model through a sudden change, and inspect hours of latency measurements in Rust.">
+  <title>Can you beat the last reading? · Scikit-learn in Rust</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#replay">Skip to the replay</a>
+  <header>
+    <nav class="wrap" aria-label="Streaming lesson">
+      <a class="brand" href="../"><span>↖</span> Scikit-learn in Rust</a>
+      <a href="#replay">Replay</a><a href="#drift">Drift</a><a href="#load">Load</a><a href="#repeat">Reproduce</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div class="tag">Field notes / Online learning</div>
+      <h1>Can you beat the<br><em>last reading?</em></h1>
+      <p>A road sensor just reported 192 vehicles per hour. Your simplest forecast is 192 again. Try to beat it with a model that learns from every new answer.</p>
+      <p id="status" role="status">Loading the recorded experiment…</p>
+      <noscript><p>Enable JavaScript to play the charts, or <a href="README.md">read the experiment notes</a>.</p></noscript>
+    </div>
+
+    <!-- offline lesson -->
+    <section id="replay" aria-labelledby="replay-title">
+      <div class="tag">01 / Public observations · archived replay</div>
+      <h2 id="replay-title">Make a prediction. <em>Then</em> look.</h2>
+      <p>At each step the orange forecast was already on record before the target time. Drag the slider to see when the answer arrived. This page reads saved results and never contacts the sensors.</p>
+      <div class="panel">
+        <div class="controls">
+          <label>Source
+            <select id="feed">
+              <option value="traffic">Espoo · road traffic</option>
+              <option value="weather">New York · air temperature</option>
+              <option value="bikes">Oslo · available bikes</option>
+            </select>
+          </label>
+          <label>Forecast
+            <select id="method">
+              <option value="online">Online SGD</option>
+              <option value="frozen">Frozen SGD</option>
+              <option value="persistence">Last reading</option>
+            </select>
+          </label>
+          <span class="key"><b>Forecast</b> <i>Observed</i></span>
+        </div>
+        <svg id="trace" role="img" aria-label="Forecast and observation around the selected target, in UTC"></svg>
+        <div class="player">
+          <button id="play" type="button" aria-controls="target" disabled>Play</button>
+          <input id="target" type="range" aria-label="Scored target" min="1" max="1" value="1" disabled>
+          <output id="position" for="target"></output>
+        </div>
+        <div class="clocks">
+          <div>Forecast issued<strong id="issued"></strong></div>
+          <div>Target measured<strong id="measured"></strong></div>
+          <div>Answer received<strong id="received"></strong></div>
+        </div>
+        <p class="note" id="lead"></p>
+      </div>
+      <div class="split">
+        <div>
+          <h3>Was learning worth it?</h3>
+          <p id="comparison"></p>
+          <p>The <b>online</b> model predicts a change from the latest value. It sees two features: that value and its last change. The <b>frozen</b> model uses the same inputs but keeps its weights after 12 updates. <b>Last reading</b> always predicts zero change.</p>
+        </div>
+        <div>
+          <table>
+            <caption id="scope">Shared targets only</caption>
+            <thead><tr><th>Method</th><th>Here</th><th>MAE</th><th>RMSE</th></tr></thead>
+            <tbody id="scores"></tbody>
+          </table>
+          <p class="note">“Here” is one forecast. MAE averages absolute misses over all shared targets. RMSE gives large misses more weight. Lower is better for both.</p>
+        </div>
+      </div>
+      <details id="split-panel" hidden>
+        <summary>Would a different learning rate help later?</summary>
+        <p>We replayed two possible learning rates on the same stream. A higher rate gives the newest error more influence. Choose using only early answers, then test on forecasts issued after that choice. Both models keep learning.</p>
+        <p id="selection"></p>
+        <table>
+          <caption id="later"></caption>
+          <thead><tr><th>Rate</th><th>Early MAE</th><th>Later MAE</th><th>Later RMSE</th></tr></thead>
+          <tbody id="holdout"></tbody>
+        </table>
+        <p class="note">✓ marks the choice made on early data. Are the later errors consistent with that choice? Switch the source above to try another feed.</p>
+      </details>
+      <details>
+        <summary>What was skipped? How fresh were the readings?</summary>
+        <p id="quality"></p>
+        <p id="age"></p>
+        <table>
+          <caption>Capture timings · original calls</caption>
+          <thead><tr><th>Step</th><th>Calls</th><th>p50</th><th>p95</th><th>p99</th></tr></thead>
+          <tbody id="calls"></tbody>
+        </table>
+        <p class="note">Fetch includes the request, decompression and parsing. Estimator clocks cover only the trained online prediction or one update. A replay preserves these clocks.</p>
+      </details>
+      <details>
+        <summary>How does a delayed answer train the model?</summary>
+        <p>Save the features, last value and forecast together. When the target arrives, score the saved forecast first. Then train on the observed change, using the saved features. A forecast issued at or after its target time never scores or trains.</p>
+        <p>Temperature arrives several minutes late, so we predict three six-minute ticks ahead. The other targets are the next accepted readings, at variable intervals. A missing temperature tick or a gap over three minutes in the other streams clears pending forecasts, keeping learned weights.</p>
+        <p>Let <code>c</code> be the observed change and <code>d</code> the predicted change. Compared with repeating the last value, the extra squared error is <code>(d − c)² − c² = d(d − 2c)</code>. Predicting the right direction can still lose if you overshoot by too much.</p>
+      </details>
+    </section>
+
+    <section id="drift" aria-labelledby="drift-title">
+      <div class="tag">02 / Controlled experiment · synthetic data</div>
+      <h2 id="drift-title">What if the rule <em>flips?</em></h2>
+      <p>Keep drawing the same kinds of inputs. After row 1,024, change the first coefficient from +2 to −2. This is <b>concept drift</b>: the same features now imply a different answer. The learner gets no warning.</p>
+      <div class="panel">
+        <div class="controls">
+          <span class="key"><b>Online</b> <i>Frozen</i> <span>Last value</span></span>
+          <span class="note">RMSE · log scale · 64 rows per point</span>
+        </div>
+        <svg id="shift" role="img" aria-label="Error by block before and after the coefficient change"></svg>
+        <div class="player">
+          <button id="flip" type="button">To shift</button>
+          <input id="block" type="range" aria-label="Error window" min="1" max="1" value="1">
+          <output id="rows" for="block"></output>
+        </div>
+        <p id="errors"></p>
+      </div>
+      <p id="recovery"></p>
+      <p>The frozen weights come from the first 512 labels. Here each input is independent, so repeating the last target is a weak baseline. One seeded reversal shows how this learner adapts. It does not establish that any real feed changed its rule.</p>
+    </section>
+
+    <!-- end offline lesson -->
+    <section id="load" aria-labelledby="load-title">
+      <div class="tag">03 / Synthetic load · no network</div>
+      <h2 id="load-title">Fast calls, <em>late answers?</em></h2>
+      <p>At a fixed pace, time starts when work is due. The process may still be asleep. Compare that delay with the time inside the estimator. Switch to the short unpaced run to see how the same loop behaves without a schedule.</p>
+      <div class="panel">
+        <div class="controls">
+          <label>Run
+            <select id="run"><option value="paced">Original · 9 hours</option><option value="optimized">Optimized · 6 hours</option><option value="unpaced">Unpaced · 30 seconds</option></select>
+          </label>
+          <label>By window
+            <select id="metric">
+              <option value="memory">Resident memory · MiB</option>
+              <option value="throughput">Throughput · rows/s</option>
+              <option value="update">Update p99 · µs</option>
+              <option value="predict">Predict p99 · µs</option>
+              <option value="response">Response p99 · ms</option>
+              <option value="misses">Late + dropped · rows</option>
+            </select>
+          </label>
+          <span class="note" id="interval"></span>
+        </div>
+        <svg id="history" role="img" aria-label="Selected metric by measurement window"></svg>
+        <p id="throughput"></p>
+        <p class="note" id="memory"></p>
+      </div>
+      <div class="split">
+        <div>
+          <h3>Count the misses, too.</h3>
+          <p id="deadlines"></p>
+          <p class="note">p99 is the upper edge of the bin containing the 99th percentile, capped at the observed maximum. The maximum is exact. Times include clock overhead. Very short calls approach the timer’s resolution.</p>
+        </div>
+        <div>
+          <table>
+            <caption>Completed rows · pooled latencies</caption>
+            <thead><tr><th>Clock</th><th>p50</th><th>p95</th><th>p99</th><th>Max</th></tr></thead>
+            <tbody id="latencies"></tbody>
+          </table>
+          <p class="note">Prediction and update are in microseconds. Response includes scheduling, waiting behind earlier rows and both calls, in milliseconds.</p>
+        </div>
+      </div>
+      <details>
+        <summary>Inspect every time window</summary>
+        <div class="scroll" tabindex="0" role="region" aria-label="Window measurements">
+          <table>
+            <caption>Window ends in seconds · RSS sampled about once per second</caption>
+            <thead><tr><th>End</th><th>Rows/s</th><th>Late</th><th>Dropped</th><th>Predict p99 µs</th><th>Update p99 µs</th><th>Response p99 ms</th><th>Peak MiB</th><th>End MiB</th></tr></thead>
+            <tbody id="windows"></tbody>
+          </table>
+        </div>
+      </details>
+      <p class="note" id="system"></p>
+      <h3>Did the faster update help?</h3>
+      <p id="shared"></p>
+      <table>
+        <caption>Median of window p99s · on-time share of all offered rows</caption>
+        <thead><tr><th>Build</th><th>Predict µs</th><th>Update µs</th><th>Response ms</th><th>On time</th></tr></thead>
+        <tbody id="paired"></tbody>
+      </table>
+      <p class="note">The optimized version skips random shuffling work on ordered updates. Both processes shared a machine with other work. A quicker update can still finish late if the process wakes up late. <a href="load-comparison.json">Inspect matched windows and whole runs</a>.</p>
+    </section>
+
+    <section id="repeat" aria-labelledby="repeat-title">
+      <div class="tag">04 / Reproduce it</div>
+      <h2 id="repeat-title">Try it in <em>Rust.</em></h2>
+      <p>Want a quick experiment? Save a baseline on the first 54 minutes, then double the learning rate. Does faster recovery also improve traffic and bike forecasts?</p>
+      <pre><code>cargo xtask streams bench --output target/before.json
+cargo xtask streams bench --eta 0.1 --compare target/before.json</code></pre>
+      <details>
+        <summary>What happened when we optimized the update?</summary>
+        <p>Ordered rows never change places, so we skipped preparing the random generator for shuffling. Across 11 trials the sensor loop went from 768,819 to 1,392,114 accepted readings/s. Update p99 fell from 1,567 to 335 ns, while prediction p99 rose from 42 to 125 ns. The forecast scores and drift windows matched exactly.</p>
+        <p>These short trials use fresh model timings and repeat the same data. <a href="before.json">Before</a> · <a href="after.json">After</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/fixtures/README.md">Method and commits ↗</a></p>
+        <p>Does the order of the runs matter? We alternated A then B with B then A. The median sensor throughput ratio was 0.999× with the <a href="control.json">same binary twice</a> and 9.336× in <a href="paired.json">eight pairs of different builds</a>. Both experiments favored the optimization, but the size of the gain varied. These are measurements on a shared host.</p>
+        <pre><code>cargo xtask streams compare docs/streams/before.json docs/streams/after.json --require-equivalent
+cargo xtask streams pairs docs/streams/paired.json</code></pre>
+      </details>
+      <p>From a checkout, verify the saved experiment, replay every issued prediction or run the seeded reversal. These commands use no live feeds.</p>
+      <pre><code>cargo xtask streams verify
+cargo xtask streams replay docs/streams/capture
+cargo xtask streams view docs/streams/capture --output target/replay.html
+cargo xtask streams holdout
+cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
+cargo xtask streams drift</code></pre>
+      <p>The <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/stream_reference.rs">reference test</a> uses scikit-learn 1.10.0 through PyO3. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/proofs/Streaming.lean">Lean</a> checks the training prefix and exact error and update identities. The proofs don’t cover Rust code or floating-point rounding.</p>
+      <pre><code>cargo xtask reference stream_reference
+lake build</code></pre>
+      <details>
+        <summary>Collect fresh data or repeat the timed runs</summary>
+        <p>Only <code>capture</code> calls public APIs. Use a new directory for each run. Choose one minute to test the feeds; short captures may have no scores. Each load run uses one Rust processing loop and synthetic data.</p>
+        <pre><code>cargo xtask streams capture --minutes 600 --output target/streams/new
+cargo xtask streams soak --seconds 32400 --rate 1000 --window-seconds 300 --output target/streams/paced
+cargo xtask streams soak --seconds 21600 --rate 1000 --window-seconds 300 --output target/streams/optimized
+cargo xtask streams soak --seconds 30 --rate 0 --window-seconds 5 --output target/streams/unpaced</code></pre>
+      </details>
+      <!-- source credits -->
+      <h3>Data and credits</h3>
+      <ul>
+        <li><a href="https://tidesandcurrents.noaa.gov/stationhome.html?id=8518750">NOAA / NOS / CO-OPS</a> · The Battery, station 8518750. We selected six-minute air temperature in °C. Preliminary US public-domain observations, supplied as is. <a href="https://tidesandcurrents.noaa.gov/disclaimers.html">NOAA disclaimer</a>. These forecasts are our own.</li>
+        <li>Source: <a href="https://www.digitraffic.fi/en/terms-of-service/">Fintraffic / digitraffic.fi</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We sampled <a href="https://tie.digitraffic.fi/api/tms/v1/stations/20002/data">Espoo station 20002</a>, sensor 5116 towards Turku. This is a rolling five-minute flow expressed in vehicles/hour. Overlapping windows share much of their data.</li>
+        <li>Contains data under the <a href="https://data.norge.no/nlod/no/2.0">Norwegian Licence for Open Government Data 2.0</a> distributed by <a href="https://oslobysykkel.no/en/open-data">Oslo City Bike</a>. We summed available bikes at installed stations per GBFS snapshot. The timestamp belongs to the feed; totals do not measure trips or rider demand.</li>
+      </ul>
+      <!-- end source credits -->
+      <p>One overnight sample, one machine. Provider outages, quiet hours and the choice of horizon all affect these results. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md">Read the full method and limitations ↗</a></p>
+      <div class="files">
+        <b>Capture</b>
+        <a href="capture/manifest.json">Manifest</a><a href="capture/events.jsonl" download>Events ↓</a><a href="capture/report.json">Scores</a><a href="timeline.json">Matched targets</a><a href="holdout.json">Later scores</a><a href="drift.json">Synthetic shift</a>
+      </div>
+      <div class="files">
+        <b>Load</b>
+        <a href="paced/report.json">Original</a><a href="paced/windows.jsonl" download>Original windows ↓</a><a href="optimized/report.json">Optimized</a><a href="optimized/windows.jsonl" download>Optimized windows ↓</a><a href="unpaced/report.json">Unpaced</a><a href="unpaced/windows.jsonl" download>Unpaced windows ↓</a>
+      </div>
+    </section>
+    <footer>
+      <p>Experimental, open-source software for scientific learning.<br>Built by the community with AI assistance.</p>
+      <a href="../reliability/">Estimator evidence</a>
+      <a href="https://buy.stripe.com/8x200i8bSgVe3Vl3g8bfO00">Support via Stripe ↗</a>
+    </footer>
+  </main>
+</body>
+</html>

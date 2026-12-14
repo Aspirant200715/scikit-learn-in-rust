@@ -304,7 +304,7 @@ pub(super) fn parse(
     Ok(polls)
 }
 
-fn summarize(minutes: u32, polls: &[Poll]) -> Result<Vec<Summary>> {
+pub(super) fn summarize(minutes: u32, polls: &[Poll]) -> Result<Vec<Summary>> {
     FEEDS
         .into_iter()
         .map(|f| evaluate_feed(f, minutes, polls, RATE))
