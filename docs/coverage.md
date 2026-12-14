@@ -40,5 +40,6 @@ select the previous FerroLearn implementation, e.g.
 `sklearn_rust::svm::backend::SVC`. For composition use `pipeline::backend::Pipeline`,
 `pipeline::BackendFeatureUnion`, `compose::backend::ColumnTransformer` or
 `compose::BackendTransformedTargetRegressor`. Use `metrics::native` for a
-consistent score signature with either feature set. Gaussian processes
-currently use `full` at their original module paths.
+consistent score signature with either feature set. `GaussianProcessRegressor`
+is native; `GaussianProcessClassifier` still requires `full`. For both Gaussian
+process estimators, the old types live under `gaussian_process::backend`.

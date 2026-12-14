@@ -1820,11 +1820,13 @@
     {
       "module": "gaussian_process",
       "name": "GaussianProcessRegressor",
-      "implementation": "ferrolearn",
+      "implementation": "core",
       "python": false,
       "status": "unknown",
       "imported": false,
-      "source": [],
+      "source": [
+        "src/gaussian_process.rs"
+      ],
       "tests": [],
       "theorems": [],
       "checks": [],

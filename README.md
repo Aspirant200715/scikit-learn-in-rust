@@ -1059,8 +1059,8 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 205 | Linear models, clustering, histogram boosting, support vector machines, neural networks, mixtures, typed pipelines and model selection |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 2 | Gaussian process classifier and regressor |
+| Rust core in this repository | 206 | Linear models, clustering, histogram boosting, support vector machines, neural networks, mixtures, Gaussian process regression, typed pipelines and model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 1 | Gaussian process classifier |
 
 Start with [mixed columns and cross-validation](docs/model_selection.md),
 [saving and reloading a fitted workflow](docs/native-workflow.md), or
