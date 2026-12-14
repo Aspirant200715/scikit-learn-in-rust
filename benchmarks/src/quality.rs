@@ -18,6 +18,8 @@ pub struct Score {
 pub struct Comparison {
     pub name: &'static str,
     pub value: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub test_counts: Option<Vec<usize>>,
 }
 
 // Pair counts are invariant to permutations of the four zone IDs.
@@ -63,6 +65,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     );
     let n = job.test as f64;
     let metrics = match job.case {
+        Case::Poker => anyhow::bail!("Poker Hand requires batched scoring"),
         Case::Ridge | Case::Forest | Case::Bike => {
             let p = Vector::from_vec(pred.to_vec());
             vec![
@@ -182,7 +185,14 @@ pub fn compare(
 ) -> Result<(Vec<Score>, Comparison)> {
     let generated;
     let (truth, dummy) = if let Some(data) = prepared {
-        (&data.truth, Some(score(job, &data.truth, &data.dummy)?))
+        match &data.targets {
+            crate::real::Targets::Poker { majority } => {
+                return crate::real::poker::compare(&data.dir, job.test, *majority);
+            }
+            crate::real::Targets::Dense { truth, dummy } => {
+                (truth, Some(score(job, truth, dummy)?))
+            }
+        }
     } else {
         generated = job.split(false)?.1;
         (&generated, None)
@@ -216,7 +226,14 @@ pub fn compare(
         ),
         _ => ("Max absolute gap", diff.fold(0., f64::max)),
     };
-    Ok((scores, Comparison { name, value }))
+    Ok((
+        scores,
+        Comparison {
+            name,
+            value,
+            test_counts: None,
+        },
+    ))
 }
 
 #[cfg(test)]

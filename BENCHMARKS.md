@@ -116,6 +116,32 @@ and holiday. Exclude IDs, realized weather and the counts `casual` and
 `registered`: **their sum is the target**. Compare RMSE, MAE and R² to the
 2011 mean. A random split would hide changes in ridership over time.
 
+#### Poker Hand: evaluate a million predictions in small batches
+
+```sh
+cargo xtask dataset fetch poker
+cargo xtask benchmark poker --repeats 3
+```
+
+[Poker Hand](https://doi.org/10.24432/C5KW38) by Robert Cattral and Franz
+Oppacher (UCI, CC BY 4.0) has 25,010 training hands and 1,000,000 test
+hands. A depth-12 decision tree sees the original five suit/rank pairs.
+The loader rejects impossible cards, duplicates and out-of-range labels.
+The two trees can break equal-gain ties differently.
+
+Inference time sums the 123 prediction calls per pass (122 × 8,192 rows
+plus 576). File I/O, conversion and scoring are outside the clock. Sampled
+RSS covers the whole pass, including batch buffers. Temporary files use
+about 82 MiB. [ClassificationStats](src/metrics/classification_stats.rs)
+combines per-class counts before computing global scores; [Lean checks
+count addition](proofs/Baselines.lean). Never average batch F1s.
+
+Check the class counts alongside accuracy: the two commonest hands make up
+over 92% of the test set, while only three examples belong to class 9.
+Splitting on one card at a time makes it difficult to learn relationships
+across positions. Macro F1 gives each class equal weight, exposing this
+limitation even when the two trees agree on most predictions.
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.

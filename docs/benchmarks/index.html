@@ -127,7 +127,7 @@
       <div id="shape" class="hint"></div>
       <p id="ratio"></p>
       <table aria-label="Performance by engine">
-        <thead><tr><th>Per batch</th><th>Rust</th><th>Python</th></tr></thead>
+        <thead><tr><th>Per full pass</th><th>Rust</th><th>Python</th></tr></thead>
         <tbody id="performance"></tbody>
       </table>
       <h3>Held-out quality</h3>
@@ -228,6 +228,8 @@ function display(report) {
       if (s.dummy!=null) add(tr,"td",s.dummy.toFixed(5));
     }
     el("agreement").textContent=c.comparison.name+": "+Number(c.comparison.value.toPrecision(5));
+    if (c.comparison.test_counts)
+      add(el("agreement"),"p","Test counts by class: "+c.comparison.test_counts.map((n,i)=>`${i}: ${integer(n)}`).join(" · "));
   }
   function render() {
     const [name,phase,key,unit]=fields[metric];

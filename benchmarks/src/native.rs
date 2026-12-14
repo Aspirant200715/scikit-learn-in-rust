@@ -7,6 +7,7 @@ use sklearn_rust::{
     linear_model::{LogisticRegression, Ridge, SGDClassifier, SgdLoss, SgdOptions, SgdRate},
     neighbors::{KNeighborsClassifier, KernelDensity},
     preprocessing::StandardScaler,
+    tree::DecisionTreeClassifier,
 };
 
 fn bench<T, M, O>(
@@ -34,6 +35,36 @@ fn bench<T, M, O>(
 pub fn run(request: &Request) -> Result<Worker> {
     let (x, y) = request.split(true)?;
     match request.job.case {
+        Case::Poker => {
+            let job = &request.job;
+            let y = y.mapv_into_any(|v| v as usize);
+            let (fit, tree) = measure(job.train, job.repeats, || {
+                DecisionTreeClassifier::new()
+                    .with_max_depth(Some(12))
+                    .with_random_state(job.seed.into())
+                    .fit(&x, &y)
+                    .map_err(Error::msg)
+            })?;
+            drop((x, y));
+            let inference = sklearn_bench::predict_batches(
+                request,
+                "rust",
+                std::convert::identity,
+                |batch| tree.predict(batch).map_err(Error::msg),
+                |labels| {
+                    Ok(labels
+                        .into_iter()
+                        .map(u8::try_from)
+                        .collect::<Result<_, _>>()?)
+                },
+            )?;
+            Ok(Worker {
+                fit,
+                inference,
+                predictions: Vec::new(),
+                versions: None,
+            })
+        }
         Case::Ridge | Case::Bike => bench(
             request,
             (x, y),

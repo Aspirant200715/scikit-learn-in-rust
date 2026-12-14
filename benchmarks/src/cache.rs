@@ -64,7 +64,25 @@ pub const BIKE: Dataset = Dataset {
     }],
 };
 
-const CATALOG: &[Dataset] = &[COVERTYPE, ADULT, BIKE];
+pub const POKER: Dataset = Dataset {
+    id: "poker",
+    shape: "1,025,010 hands × 10 predictors",
+    source: "https://archive.ics.uci.edu/dataset/158/poker+hand",
+    files: &[
+        Asset {
+            url: "https://archive.ics.uci.edu/ml/machine-learning-databases/poker/poker-hand-training-true.data",
+            bytes: 613_694,
+            sha256: "37becdf87d5f8cbf2b91d6471e965a25b86cb4a6d878c0f94a4025969fca464f",
+        },
+        Asset {
+            url: "https://archive.ics.uci.edu/ml/machine-learning-databases/poker/poker-hand-testing.data",
+            bytes: 24_538_333,
+            sha256: "3cd75958e19dd321ed5ca3f7f154c0f6aad544aab9f37731ac545b5f66b232c7",
+        },
+    ],
+};
+
+const CATALOG: &[Dataset] = &[COVERTYPE, ADULT, BIKE, POKER];
 const CACHE: &str = "target/datasets";
 
 impl Asset {

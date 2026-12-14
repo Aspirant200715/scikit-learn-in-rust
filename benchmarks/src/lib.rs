@@ -12,6 +12,8 @@ use std::{
 
 mod data;
 pub use data::{Case, Job, Request};
+mod stream;
+pub use stream::{BATCH_ROWS, predict_batches};
 
 // Cargo's target cache can prune package resources while retaining parts
 // of a virtual environment. Keep the reference installation separate.
@@ -88,15 +90,28 @@ fn profile<T>(run: &impl Fn() -> Result<T>) -> Result<(usize, usize)> {
 /// Profile the first call. Time fresh calls without the sampler, dropping the
 /// previous result *before* the next clock starts. Keep only the final result.
 pub fn measure<T>(rows: usize, repeats: usize, run: impl Fn() -> Result<T>) -> Result<(Phase, T)> {
-    ensure!(repeats > 0, "need at least one trial");
-    let (baseline, peak) = profile(&run)?;
-    let mut trials_ms = Vec::with_capacity(repeats);
-    let mut last = None;
-    for _ in 0..repeats {
-        drop(last.take());
+    measure_passes(rows, repeats, |_| {
         let start = Instant::now();
         let result = black_box(run()?);
-        let elapsed = start.elapsed().as_secs_f64() * 1e3;
+        Ok((start.elapsed(), result))
+    })
+}
+
+/// Each pass returns the time in estimator calls only. The warm-up samples
+/// RSS across the whole pass, including input buffers and any retained state.
+pub fn measure_passes<T>(
+    rows: usize,
+    repeats: usize,
+    pass: impl Fn(bool) -> Result<(Duration, T)>,
+) -> Result<(Phase, T)> {
+    ensure!(repeats > 0, "need at least one trial");
+    let (baseline, peak) = profile(&|| pass(false))?;
+    let mut trials_ms = Vec::with_capacity(repeats);
+    let mut last = None;
+    for i in 0..repeats {
+        drop(last.take());
+        let (duration, result) = pass(i + 1 == repeats)?;
+        let elapsed = duration.as_secs_f64() * 1e3;
         ensure!(elapsed > 0., "elapsed time below clock resolution");
         trials_ms.push(elapsed);
         last = Some(result);

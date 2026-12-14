@@ -1,5 +1,5 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
-use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset};
+use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, POKER};
 use anyhow::{Error, Result, ensure};
 use flate2::read::GzDecoder;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
@@ -17,20 +17,33 @@ use tempfile::TempDir;
 
 mod adult;
 mod bike;
+pub mod poker;
 
 pub fn source(case: Case) -> Option<&'static Dataset> {
     match case {
         Case::Covertype => Some(&COVERTYPE),
         Case::Adult => Some(&ADULT),
         Case::Bike => Some(&BIKE),
+        Case::Poker => Some(&POKER),
         _ => None,
     }
 }
 
 pub struct Prepared {
     pub dir: TempDir,
-    pub truth: Vector,
-    pub dummy: Vec<f64>,
+    pub targets: Targets,
+}
+
+pub enum Targets {
+    Dense { truth: Vector, dummy: Vec<f64> },
+    Poker { majority: usize },
+}
+
+fn write_train(dir: &TempDir, x: &Matrix, y: &Vector) -> Result<()> {
+    let mut train = File::create(dir.path().join("train"))?;
+    train.write_all(bytemuck::cast_slice(x.as_slice().unwrap()))?;
+    train.write_all(bytemuck::cast_slice(y.as_slice().unwrap()))?;
+    Ok(())
 }
 
 struct Split {
@@ -76,17 +89,19 @@ impl Split {
         // Same host, same native-endian f64 layout. The temp directory stays
         // alive through both workers, then disappears even on a worker error.
         let dir = tempfile::tempdir_in("target")?;
-        let mut train = File::create(dir.path().join("train"))?;
-        train.write_all(bytemuck::cast_slice(x.as_slice().unwrap()))?;
-        train.write_all(bytemuck::cast_slice(y.as_slice().unwrap()))?;
+        write_train(&dir, &x, &y)?;
         File::create(dir.path().join("test"))?
             .write_all(bytemuck::cast_slice(test.as_slice().unwrap()))?;
-        Ok(Prepared { dir, truth, dummy })
+        Ok(Prepared {
+            dir,
+            targets: Targets::Dense { truth, dummy },
+        })
     }
 }
 
 pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
     let split = match job.case {
+        Case::Poker => return Ok(Some(poker::prepare(job, POKER.open(0)?, POKER.open(1)?)?)),
         Case::Adult => adult::load(ADULT.open(0)?, ADULT.open(1)?)?,
         Case::Bike => {
             let mut archive = zip::ZipArchive::new(BIKE.open(0)?)?;

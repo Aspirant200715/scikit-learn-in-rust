@@ -41,6 +41,11 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             "linear_model"
         }
         Case::Digits => "neighbors",
+        Case::Poker => {
+            kwargs.set_item("max_depth", 12)?;
+            kwargs.set_item("random_state", job.seed)?;
+            "tree"
+        }
         Case::Covertype => {
             kwargs.set_item("loss", "log_loss")?;
             kwargs.set_item("learning_rate", "constant")?;
@@ -78,7 +83,7 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let (x, y) = request.split(true)?;
     let mut inputs = vec![x.into_pyarray(py).into_any()];
     match job.case {
-        Case::Digits | Case::Logistic | Case::Covertype | Case::Adult => {
+        Case::Digits | Case::Logistic | Case::Covertype | Case::Adult | Case::Poker => {
             inputs.push(y.mapv_into_any(|v| v as usize).into_pyarray(py).into_any())
         }
         Case::Ridge | Case::Forest | Case::Bike => inputs.push(y.into_pyarray(py).into_any()),
@@ -91,6 +96,21 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             .call_method1("fit", &inputs)?)
     })?;
     drop(inputs);
+    if job.case == Case::Poker {
+        let inference = sklearn_bench::predict_batches(
+            request,
+            "python",
+            |x| x.into_pyarray(py),
+            |batch| Ok(model.call_method1("predict", (batch,))?),
+            |labels| Ok(labels.call_method0("tolist")?.extract()?),
+        )?;
+        return Ok(Worker {
+            fit,
+            inference,
+            predictions: Vec::new(),
+            versions: Some(versions),
+        });
+    }
     let test = request.split(false)?.0.into_pyarray(py);
     let method = match job.case {
         Case::Scale => "transform",

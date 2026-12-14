@@ -19,6 +19,7 @@ pub enum Case {
     Covertype,
     Adult,
     Bike,
+    Poker,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -155,6 +156,14 @@ impl Case {
                 8_734,
                 68,
             ),
+            Self::Poker => (
+                "UCI Poker Hand",
+                "DecisionTreeClassifier",
+                "Gini, depth ≤ 12, 8,192-row prediction batches",
+                25_010,
+                1_000_000,
+                10,
+            ),
         }
     }
 
@@ -231,7 +240,9 @@ impl Job {
                         + 60. * f64::from(r[4] > 0.5)
                         + 9. * normal(&mut rng)
                 }
-                Case::Digits | Case::Covertype | Case::Adult | Case::Bike => unreachable!(),
+                Case::Digits | Case::Covertype | Case::Adult | Case::Bike | Case::Poker => {
+                    unreachable!()
+                }
             }
         }
         // Discard synthetic ground truth before profiling unsupervised fits.

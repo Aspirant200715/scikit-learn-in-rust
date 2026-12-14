@@ -80,7 +80,7 @@ fn markdown(report: &Report) -> Result<String> {
         first.repeats,
         if report.quick { " · quick run" } else { "" }
     );
-    md.push_str("Times are milliseconds per batch. RAM is sampled peak process RSS in MiB, including the runtime and inputs. Each phase has a separate baseline. Ratios are Python time / Rust time; above 1 favors Rust.\n\n");
+    md.push_str("Times are milliseconds per full pass. RAM is sampled peak process RSS in MiB, including the runtime and inputs. Each phase has a separate baseline. Ratios are Python time / Rust time; above 1 favors Rust.\n\n");
     md.push_str("| Experiment | Train / test × features | Engine | Fit ms | Test ms | Fit RAM | Test RAM | Test rows/s |\n|---|---|---|---:|---:|---:|---:|---:|\n");
     for e in &report.experiments {
         for (engine, m) in [("Rust", &e.rust), ("Python", &e.python)] {
@@ -114,6 +114,11 @@ fn markdown(report: &Report) -> Result<String> {
     }
     let baseline = report.experiments.iter().any(|e| e.dataset.is_some());
     md.push_str("\n## Held-out quality\n\n");
+    for e in &report.experiments {
+        if let Some(counts) = &e.comparison.test_counts {
+            writeln!(md, "Test counts by class (starting at 0): {counts:?}\n")?;
+        }
+    }
     if baseline {
         md.push_str(
             "| Model | Metric | Rust | Python | Train-only dummy |\n|---|---|---:|---:|---:|\n",
