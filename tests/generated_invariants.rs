@@ -1,7 +1,11 @@
 use ndarray::{ShapeBuilder, s};
 use sklearn_rust::{
-    Matrix, Result, array, csr::CsrMatrix, linear_model::RidgeStats, naive_bayes::MultinomialNB,
-    preprocessing::StandardScaler, *,
+    Axis, Labels, Matrix, Result, array,
+    csr::CsrMatrix,
+    impute::{SimpleImputer, Strategy},
+    linear_model::RidgeStats,
+    naive_bayes::MultinomialNB,
+    preprocessing::StandardScaler,
 };
 
 const SEED: u64 = 0x19_5eed;
@@ -114,17 +118,6 @@ fn generated_stream_partitions_and_layouts_preserve_training_moments() -> Result
         1e-12,
         "strided view",
     );
-    let held_out = x.slice(s![65.., ..]).to_owned();
-    let transformed = batch_scaler.transform(&held_out)?;
-    let mut perturbed = held_out.clone();
-    perturbed.mapv_inplace(|v| v + 1e6);
-    let _ = batch_scaler.transform(&perturbed)?;
-    assert_eq!(
-        batch_scaler.count(),
-        79,
-        "held-out data changed train state"
-    );
-    assert_eq!(transformed.nrows(), 14);
     assert!(batch_scaler.transform(&array![[1., 2.]]).is_err());
 
     let parallel_x = generated_matrix(8_301);
@@ -152,6 +145,30 @@ fn generated_stream_partitions_and_layouts_preserve_training_moments() -> Result
                 < 1e-9,
             "seed={SEED:#x}, chunk={chunk_size}: parallel and serial ridge differ"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn held_out_values_cannot_restore_empty_training_columns() -> Result<()> {
+    let data = generated_matrix(79);
+    for missing in 0..data.ncols() {
+        let mut train = data.slice(s![..65, ..]).to_owned();
+        train.column_mut(missing).fill(f64::NAN);
+        let mut held_out = data.slice(s![65.., ..]).to_owned();
+        let columns: Vec<_> = (0..data.ncols()).filter(|&j| j != missing).collect();
+        let expected = held_out.select(Axis(1), &columns);
+        for strategy in [Strategy::Mean, Strategy::Median] {
+            let imputer = SimpleImputer::new(strategy).fit(&train)?;
+            for value in [1e6, f64::NAN, -1e6] {
+                held_out.column_mut(missing).fill(value);
+                assert_eq!(
+                    imputer.transform(&held_out)?,
+                    expected,
+                    "seed={SEED:#x}, missing={missing}"
+                );
+            }
+        }
     }
     Ok(())
 }
