@@ -168,4 +168,26 @@ theorem smo_change (a b t kaa kab kbb p q : Int) :
   dsimp
   grind
 
+-- One coordinate of (I + S K S) z = S K b, S = sqrt(W) diagonal.
+-- Here q = (K S z)ᵢ and t = (K b)ᵢ. Substituting a = b - S z
+-- recovers the Newton equation (I + W K) a = b without inverting K.
+theorem laplace_newton_row (b s z q t : Int) (solve : z + s*q = s*t) :
+    (b - s*z) + s^2*(t-q) = b := by
+  have := congrArg (fun v => s*v) solve
+  grind
+
+-- For training covariance L Lᵀ and cross covariance k, let v solve
+-- L v = k and w = Lᵀ u. Completing the joint covariance's quadratic
+-- form at (u,z) isolates the conditional variance prior - vᵀ v.
+theorem gp_variance_square (wv : List (Int × Int)) (prior z : Int) :
+    (wv.map (fun (w,v) => w^2 + 2*z*w*v)).sum + prior*z^2 =
+    (wv.map (fun (w,v) => (w+z*v)^2)).sum +
+      (prior - (wv.map (fun (_,v) => v^2)).sum)*z^2 := by
+  induction wv with
+  | nil => simp
+  | cons p rest ih =>
+    rcases p with ⟨w,v⟩
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
 end Kernels

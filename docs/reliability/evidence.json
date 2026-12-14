@@ -1,9 +1,9 @@
 {
   "inventory_count": 207,
-  "imported_count": 51,
-  "unknown_count": 156,
+  "imported_count": 53,
+  "unknown_count": 154,
   "untested_count": 6,
-  "passed_count": 45,
+  "passed_count": 47,
   "failed_count": 0,
   "estimators": [
     {
@@ -1807,14 +1807,45 @@
     {
       "module": "gaussian_process",
       "name": "GaussianProcessClassifier",
-      "implementation": "ferrolearn",
+      "implementation": "core",
       "python": false,
-      "status": "unknown",
-      "imported": false,
-      "source": [],
-      "tests": [],
-      "theorems": [],
-      "checks": [],
+      "status": "passed",
+      "imported": true,
+      "source": [
+        "src/gaussian_process/classifier.rs"
+      ],
+      "tests": [
+        "benchmarks/tests/gp_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/Kernels.lean",
+          "name": "laplace_newton_row",
+          "scope": "Given the scaled linear solve, the coefficient update satisfies one row of the Newton equation. This does not establish convergence."
+        }
+      ],
+      "checks": [
+        {
+          "test": "binary_laplace",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 9,
+          "options": "Binary logistic Laplace, fixed 2.3 × RBF(0.85, 1.4) + white noise 0.07. Check labels, probabilities, latent moments and evidence on a fixture with five queries.",
+          "command": "cargo xtask reference gp_reference",
+          "report": "docs/reliability/runs/gp-reference-2026-12-15.txt"
+        },
+        {
+          "test": "multiclass_one_vs_rest",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 9,
+          "options": "Three one-vs-rest logistic Laplace tasks, fixed 2.3 × RBF(0.85, 1.4) + white noise 0.07. Check class order, probabilities and latent moments for five queries.",
+          "command": "cargo xtask reference gp_reference",
+          "report": "docs/reliability/runs/gp-reference-2026-12-15.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -1822,14 +1853,44 @@
       "name": "GaussianProcessRegressor",
       "implementation": "core",
       "python": false,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "imported": true,
       "source": [
         "src/gaussian_process.rs"
       ],
-      "tests": [],
-      "theorems": [],
-      "checks": [],
+      "tests": [
+        "tests/gaussian_process.rs",
+        "benchmarks/tests/gp_reference.rs"
+      ],
+      "theorems": [
+        {
+          "path": "proofs/Kernels.lean",
+          "name": "gp_variance_square",
+          "scope": "Completing the joint covariance square isolates the conditional variance term, assuming the triangular solve."
+        }
+      ],
+      "checks": [
+        {
+          "test": "normalized_regression_with_ard_and_white_noise",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 9,
+          "options": "Normalized targets, fixed 2.3 × RBF(0.85, 1.4) + white noise 0.07, alpha 0.025. Compare mean and covariance on five held-out rows.",
+          "command": "cargo xtask reference gp_reference",
+          "report": "docs/reliability/runs/gp-reference-2026-12-15.txt"
+        },
+        {
+          "test": "optimized_rbf_regression",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 8,
+          "options": "Optimize one RBF scale starting at 1 inside [0.2, 3], alpha 0.03. Compare means and standard deviations on five held-out rows to 1e-5.",
+          "command": "cargo xtask reference gp_reference",
+          "report": "docs/reliability/runs/gp-reference-2026-12-15.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
