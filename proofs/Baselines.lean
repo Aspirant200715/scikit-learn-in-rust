@@ -101,6 +101,25 @@ theorem histogram_newton_bound (g h penalty p q : Int) :
   have := square_nonneg (g*q + (h+penalty)*p)
   grind
 
+-- For positive regularized child Hessians a,b the parent denominator
+-- is a+b-λ, not a+b. Clearing all three denominators in the split gain
+-- exposes the penalty that can make a proposed split unprofitable.
+theorem histogram_split_gain (a b l r penalty : Int) :
+    (a+b-penalty)*(b*l*l + a*r*r) - a*b*(l+r)*(l+r) =
+      (b*l-a*r)*(b*l-a*r) - penalty*(b*l*l + a*r*r) := by
+  grind
+
+-- A pair of rows has one active column per tree, in disjoint blocks.
+-- Reading the second row at the first row's active indices counts
+-- exactly the trees in which they share a leaf.
+theorem shared_leaf_count (leaves : List (Nat × Nat)) :
+    (leaves.map (fun p => if p.1 = p.2 then 1 else 0)).sum =
+      leaves.countP (fun p => decide (p.1 = p.2)) := by
+  induction leaves with
+  | nil => simp
+  | cons p ps ih =>
+    by_cases h : p.1 = p.2 <;> simp [h, ih, Nat.add_comm]
+
 -- Pair the smallest target with the largest, and so on. Any median m
 -- lies in every resulting interval, including for an even number of rows.
 def pairCost (p : Int × Int) (c : Int) : Nat :=

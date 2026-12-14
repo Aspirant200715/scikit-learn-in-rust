@@ -16,7 +16,7 @@ for regression and softmax for classification. Glorot uniform initialization
 uses MT19937; logistic hidden activation uses the smaller logistic bound.
 Biases are initialized uniformly as well and are not regularized.
 
-Each epoch explicitly shuffles row indices, then processes chunks of at most
+With `shuffle=true` each epoch shuffles row indices, then processes chunks of at most
 `batch_size`; the last chunk may be shorter. Each batch gradient averages its
 data loss and adds `alpha / batch_size` times the weights. The recorded epoch
 loss is the full-data mean plus `alpha * sum(weights²) / (2 * n_samples)`.
@@ -38,3 +38,33 @@ Numerical parity is not promised: this implementation only provides constant
 minibatch SGD, no momentum, Adam, LBFGS, early validation split, sample weights,
 multilabel classification or multi-output regression. In particular, its
 binary classifier has two softmax outputs rather than one logistic output.
+
+## Can we avoid another copy of all the pixels?
+
+Run `cargo xtask reference rbm_reference` for three small comparisons,
+including the persistent Bernoulli RBM. For full images, follow the
+[download guide](../BENCHMARKS.md) and run:
+
+```sh
+cargo xtask benchmark mnist-mlp --repeats 3
+cargo xtask benchmark fashion-mnist-mlp --repeats 3
+```
+
+Both engines used seed 42, 32 ReLU units, 128-row batches, constant
+learning rate 0.05, L2 0.0001, zero momentum, three ordered epochs and
+one thread. The fixed epoch cap can produce a convergence warning. Each
+fit saw 60,000 rows of 784 normalized pixels. All 10,000 predicted labels
+per dataset agreed with scikit-learn 1.10.0 on this run.
+
+| Data | Accuracy | Macro F1 | Fit ms, Rust / scikit-learn | Prediction ms | Fit peak MiB | Extra fit MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| MNIST | 0.922 | 0.92096 | 806 / 190 | 14.09 / 3.83 | 372.67 / 478.59 | 6.16 / 7.86 |
+| Fashion-MNIST | 0.829 | 0.82768 | 685 / 194 | 17.51 / 3.99 | 372.36 / 477.66 | 5.84 / 7.67 |
+
+The first Rust version cloned the full input and computed unused gradients
+to record each epoch's loss. The pixel copy alone cost 359 MiB. Borrowing
+ordered row slices and evaluating the final weights one batch at a time
+reduced measured extra fit RSS from 409 MiB to about 6 MiB. Targets are
+still stored as a dense class indicator matrix. These are local M5 Pro
+measurements with profiled warm-ups; expect different timings on other
+machines or when changing the optimizer or batch order.

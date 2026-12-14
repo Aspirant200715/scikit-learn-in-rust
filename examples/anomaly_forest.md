@@ -22,6 +22,13 @@ Its uniformly chosen random splits are not scikit-learn's random-target
 ExtraTrees fitting procedure. Both algorithms use Rust's seeded RNG, so neither
 is expected to reproduce scikit-learn's exact trees or numeric outputs.
 
+Why is the dot product of two encoded rows a similarity measure? Each
+tree's block contributes one if both points reach the same leaf and zero
+otherwise. [`shared_leaf_count`](../proofs/Baselines.lean) checks that
+count given the two leaf IDs per tree. [Rust tests](../tests/anomaly_forest.rs)
+check the actual CSR offsets, paths and contamination ties. The proof does
+not cover sampling, the path-length approximation or anomaly quality.
+
 ## Bundled digits reference
 
 The ignored Rust/PyO3 reference test can be reproduced in the repository's

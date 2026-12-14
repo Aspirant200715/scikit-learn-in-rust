@@ -1,5 +1,4 @@
-//! Support vector machines on dense and compressed sparse rows.
-//! Inspect the fitted solver status when using a small iteration budget.
+#![doc = include_str!("../docs/svm.md")]
 use crate::{Labels, Result, Vector, csr::Features};
 
 #[cfg(feature = "full")]
