@@ -7,19 +7,3 @@ pub use ferrolearn_kernel as gaussian_process;
 #[doc(inline)]
 pub use ferrolearn_sparse as sparse;
 
-pub mod calibration {
-    pub use ferrolearn_model_sel::{CalibratedClassifierCV, CalibrationMethod};
-}
-pub mod mixture {
-    pub use ferrolearn_cluster::{
-        BayesianCovType, BayesianGaussianMixture, CovarianceType, GaussianMixture,
-    };
-}
-pub mod multiclass {
-    pub use ferrolearn_model_sel::{OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier};
-}
-pub mod multioutput {
-    pub use ferrolearn_model_sel::{
-        ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
-    };
-}

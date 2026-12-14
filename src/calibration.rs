@@ -10,7 +10,7 @@ use crate::{
 };
 
 #[cfg(feature = "full")]
-pub use crate::catalog::calibration as backend;
+pub use ferrolearn_model_sel as backend;
 
 /// Independent one-vs-rest calibration curves.
 #[derive(Clone, Copy, Debug, Default)]
