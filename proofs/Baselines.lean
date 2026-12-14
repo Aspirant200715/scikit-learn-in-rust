@@ -92,6 +92,15 @@ theorem residual_shrinkage (n s q p d : Int) (hn : 0 < n)
     Int.mul_nonneg (Int.mul_nonneg (by omega) (Int.mul_nonneg lo (by omega))) (square_nonneg s)
   omega
 
+-- Histogram Newton leaf: G and H are gradient and Hessian sums, λ is
+-- the L2 penalty. For D = H + λ > 0 the quadratic 2Gv + Dv² is minimized
+-- by v = -G/D with value -G²/D (the negative split score). Clear D and
+-- the squared denominator of any competing rational step p/q.
+theorem histogram_newton_bound (g h penalty p q : Int) :
+    -(g*g)*q*q ≤ (h+penalty)*(2*g*p*q + (h+penalty)*p*p) := by
+  have := square_nonneg (g*q + (h+penalty)*p)
+  grind
+
 -- Pair the smallest target with the largest, and so on. Any median m
 -- lies in every resulting interval, including for an even number of rows.
 def pairCost (p : Int × Int) (c : Int) : Nat :=
