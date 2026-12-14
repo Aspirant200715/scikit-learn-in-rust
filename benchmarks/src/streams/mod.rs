@@ -82,7 +82,7 @@ enum Command {
         #[arg(long, required_unless_present = "read", conflicts_with = "read")]
         output: Option<PathBuf>,
         /// Use five-minute trials (160 minutes total) instead of 15 seconds.
-        #[arg(long, requires = "output")]
+        #[arg(long, conflicts_with = "read")]
         long: bool,
         /// Inspect an existing experiment without waiting.
         #[arg(long)]
