@@ -593,6 +593,16 @@
           "status": "passed",
           "test": "sgd_binary_probabilities_and_extreme_margins",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference solver_reference",
+          "date": "2026-12-14",
+          "options": "Binary and three-class log loss; 1/6/1-row batches, shuffled and ordered, seed 173. Check margins and learning clock after each batch.",
+          "report": "docs/reliability/runs/sgd-2026-12-14.txt",
+          "samples": 8,
+          "status": "passed",
+          "test": "sgd_mixed_singletons_and_shuffled_batches",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "linear_model",
@@ -606,6 +616,25 @@
           "path": "proofs/Coordinate.lean",
           "scope": "Colliding signed feature contributions combine linearly in a hash bucket."
         }
+      ]
+    },
+    {
+      "checks": [
+        {
+          "command": "cargo xtask reference solver_reference",
+          "date": "2026-12-14",
+          "options": "Novelty detection, nu 0.5; 1/6/1-row batches, shuffled and ordered, seed 173. Check decision scores and learning clock after each batch.",
+          "report": "docs/reliability/runs/sgd-2026-12-14.txt",
+          "samples": 8,
+          "status": "passed",
+          "test": "sgd_mixed_singletons_and_shuffled_batches",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
+      "module": "linear_model",
+      "name": "SGDOneClassSVM",
+      "tests": [
+        "benchmarks/tests/solver_reference.rs"
       ]
     },
     {
@@ -625,6 +654,16 @@
           "status": "passed",
           "test": "weighted_sgd_epochs_and_patience",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference solver_reference",
+          "date": "2026-12-14",
+          "options": "Squared error; 1/6/1-row batches, shuffled and ordered, seed 173. Check predictions and learning clock after each batch.",
+          "report": "docs/reliability/runs/sgd-2026-12-14.txt",
+          "samples": 8,
+          "status": "passed",
+          "test": "sgd_mixed_singletons_and_shuffled_batches",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "linear_model",
@@ -637,6 +676,21 @@
           "name": "rating_residual",
           "path": "proofs/Baselines.lean",
           "scope": "Restoring the training mean preserves the signed rating error."
+        },
+        {
+          "name": "forecast_prefix",
+          "path": "proofs/Streaming.lean",
+          "scope": "Changing the future suffix leaves a prediction computed from the training prefix unchanged."
+        },
+        {
+          "name": "forecast_excess",
+          "path": "proofs/Streaming.lean",
+          "scope": "Exact squared-error difference between a change forecast and the last reading."
+        },
+        {
+          "name": "online_sgd_response",
+          "path": "proofs/Streaming.lean",
+          "scope": "An unpenalized squared-loss step with intercept and rate 1/20 changes another prediction by a scaled augmented dot product."
         }
       ]
     },

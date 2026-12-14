@@ -1,9 +1,9 @@
 {
   "inventory_count": 207,
-  "imported_count": 51,
-  "unknown_count": 156,
+  "imported_count": 52,
+  "unknown_count": 155,
   "untested_count": 6,
-  "passed_count": 45,
+  "passed_count": 46,
   "failed_count": 0,
   "estimators": [
     {
@@ -3071,6 +3071,16 @@
           "options": "Unpenalized log loss, no intercept, rate 2, one ordered epoch.",
           "command": "cargo xtask reference solver_reference",
           "report": "docs/reliability/runs/reference-2026-12-14.txt"
+        },
+        {
+          "test": "sgd_mixed_singletons_and_shuffled_batches",
+          "status": "passed",
+          "date": "2026-12-14",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 8,
+          "options": "Binary and three-class log loss; 1/6/1-row batches, shuffled and ordered, seed 173. Check margins and learning clock after each batch.",
+          "command": "cargo xtask reference solver_reference",
+          "report": "docs/reliability/runs/sgd-2026-12-14.txt"
         }
       ],
       "benchmarks": [
@@ -4806,14 +4816,27 @@
       "name": "SGDOneClassSVM",
       "implementation": "core",
       "python": true,
-      "status": "unknown",
-      "imported": false,
+      "status": "passed",
+      "imported": true,
       "source": [
         "src/linear_model/stochastic.rs"
       ],
-      "tests": [],
+      "tests": [
+        "benchmarks/tests/solver_reference.rs"
+      ],
       "theorems": [],
-      "checks": [],
+      "checks": [
+        {
+          "test": "sgd_mixed_singletons_and_shuffled_batches",
+          "status": "passed",
+          "date": "2026-12-14",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 8,
+          "options": "Novelty detection, nu 0.5; 1/6/1-row batches, shuffled and ordered, seed 173. Check decision scores and learning clock after each batch.",
+          "command": "cargo xtask reference solver_reference",
+          "report": "docs/reliability/runs/sgd-2026-12-14.txt"
+        }
+      ],
       "benchmarks": []
     },
     {
@@ -4834,6 +4857,21 @@
           "path": "proofs/Baselines.lean",
           "name": "rating_residual",
           "scope": "Restoring the training mean preserves the signed rating error."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "forecast_prefix",
+          "scope": "Changing the future suffix leaves a prediction computed from the training prefix unchanged."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "forecast_excess",
+          "scope": "Exact squared-error difference between a change forecast and the last reading."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "online_sgd_response",
+          "scope": "An unpenalized squared-loss step with intercept and rate 1/20 changes another prediction by a scaled augmented dot product."
         }
       ],
       "checks": [
@@ -4846,6 +4884,16 @@
           "options": "Sample weight 1.5, alpha 1, rate 0.125, no intercept; fixed epochs and patience.",
           "command": "cargo xtask reference solver_reference",
           "report": "docs/reliability/runs/reference-2026-12-14.txt"
+        },
+        {
+          "test": "sgd_mixed_singletons_and_shuffled_batches",
+          "status": "passed",
+          "date": "2026-12-14",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 8,
+          "options": "Squared error; 1/6/1-row batches, shuffled and ordered, seed 173. Check predictions and learning clock after each batch.",
+          "command": "cargo xtask reference solver_reference",
+          "report": "docs/reliability/runs/sgd-2026-12-14.txt"
         }
       ],
       "benchmarks": [
