@@ -90,6 +90,16 @@ theorem variance_correction (a b x y : Int) (ha : 0 ≤ a) (hb : 0 ≤ b) :
   rw [Int.mul_assoc]
   exact Int.mul_nonneg (Int.mul_nonneg ha hb) (square_nonneg _)
 
+-- Lloyd's in-place reassignment records whether any (old, new) label pair
+-- differs. Reducing those flags detects the same fixed point as retaining
+-- both label vectors and comparing them after the pass.
+theorem labels_stable (pairs : List (Nat × Nat)) :
+    pairs.any (fun p => p.1 != p.2) = false ↔
+      pairs.map Prod.fst = pairs.map Prod.snd := by
+  induction pairs with
+  | nil => simp
+  | cons pair pairs ih => simp [ih]
+
 -- In one coordinate, replacing a center by the sample mean cannot increase SSE.
 def sse (n total squares center : Int) :=
   squares - 2*center*total + n*center*center

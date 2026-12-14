@@ -1,6 +1,6 @@
 //! Weighted mini-batch updates. `fit` samples row indices with replacement;
 //! `partial_fit` uses the supplied batch once, applying weights directly.
-use super::centroid::{Batch, CentroidInit, cdf, draw, restarts, shift, transform};
+use super::centroid::{Batch, CentroidInit, cdf, draw, nearest_labels, restarts, shift, transform};
 use crate::{Labels, Matrix, Result, Vector, csr::Features, mt19937::Mt19937};
 
 /// Online k-means. Provide at least `n_clusters` rows in the first batch.
@@ -372,7 +372,7 @@ impl MiniBatchClusters {
         Ok((assignments.inertia, moved))
     }
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
-        Ok(Batch::new(x.into(), None)?.assign(&self.centers)?.labels())
+        nearest_labels(x.into(), &self.centers)
     }
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         transform(x.into(), &self.centers)

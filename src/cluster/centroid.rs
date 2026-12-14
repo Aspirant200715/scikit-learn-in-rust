@@ -218,31 +218,40 @@ impl<'a> Batch<'a> {
     }
 
     pub fn assign(self, centers: &Matrix) -> Result<Assignments> {
+        let mut assigned = Assignments {
+            rows: vec![(0, 0.); self.len()],
+            inertia: 0.,
+        };
+        self.reassign(centers, &mut assigned)?;
+        Ok(assigned)
+    }
+
+    // Compare labels before overwriting them. Lloyd needs only one row
+    // buffer, even when it takes many steps to reach a stable partition.
+    fn reassign(self, centers: &Matrix, assigned: &mut Assignments) -> Result<bool> {
         let metric = Distances::new(self.x, centers)?;
-        let rows: Vec<_> = (0..self.len())
-            .into_par_iter()
+        let changed = assigned
+            .rows
+            .par_iter_mut()
             .with_min_len(512)
-            .map(|i| {
-                let id = self.row(i);
-                let mut best = (0, f64::INFINITY);
-                for j in 0..centers.nrows() {
-                    let d = metric.squared(id, j);
-                    if d < best.1 {
-                        best = (j, d);
-                    }
-                }
-                best
+            .enumerate()
+            .map(|(i, pair)| {
+                let old = pair.0;
+                *pair = metric.nearest(self.row(i));
+                pair.0 != old
             })
-            .collect();
-        let inertia: f64 = rows
+            // Do not short-circuit: every distance is needed for the update.
+            .reduce(|| false, |a, b| a | b);
+        assigned.inertia = assigned
+            .rows
             .iter()
             .enumerate()
             .map(|(i, &(_, d))| self.weight(i) * d)
             .sum();
-        if !inertia.is_finite() {
+        if !assigned.inertia.is_finite() {
             return Err("inertia overflow; rescale X or weights");
         }
-        Ok(Assignments { rows, inertia })
+        Ok(changed)
     }
 
     /// One Lloyd run on either the full input or the current bisection.
@@ -254,19 +263,16 @@ impl<'a> Batch<'a> {
     ) -> Result<(Matrix, Assignments, usize)> {
         let mut assigned = self.assign(&centers)?;
         let mut iterations = 0;
-        let mut previous = Labels::from_elem(self.len(), usize::MAX);
+        let mut changed = true;
         while iterations < max_iter {
             iterations += 1;
-            if assigned.rows.iter().zip(&previous).all(|(a, &b)| a.0 == b) {
+            if !changed {
                 break;
-            }
-            for (v, pair) in previous.iter_mut().zip(&assigned.rows) {
-                *v = pair.0;
             }
             let (next, _) = self.update(&centers, &assigned, None)?;
             let moved = shift(&centers, &next);
             centers = next;
-            assigned = self.assign(&centers)?;
+            changed = self.reassign(&centers, &mut assigned)?;
             if moved <= threshold {
                 break;
             }
@@ -363,6 +369,14 @@ impl Assignments {
     }
 }
 
+fn closest(distances: impl Iterator<Item = f64>) -> (usize, f64) {
+    distances
+        .enumerate()
+        .fold((0, f64::INFINITY), |best, next| {
+            if next.1 < best.1 { next } else { best }
+        })
+}
+
 // Cache the energy of each dense center. A CSR distance then needs only
 // the stored input coordinates, without a dense temporary per sample.
 pub(super) struct Distances<'a> {
@@ -384,6 +398,41 @@ impl<'a> Distances<'a> {
         };
         Ok(Self { x, centers, energy })
     }
+    fn nearest(&self, i: usize) -> (usize, f64) {
+        if let Features::Dense(x) = self.x
+            && let Some(data) = x.as_slice()
+            && let Some(centers) = self.centers.as_slice()
+        {
+            let p = x.ncols();
+            let row = &data[i * p..(i + 1) * p];
+            // For spatial data, load the query coordinates once. Subtract
+            // directly rather than cancelling squared norms at large offsets.
+            return match row {
+                [x] => closest(centers.iter().map(|a| (x - a).powi(2))),
+                [x, y] => closest(
+                    centers
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|[a, b]| (x - a).powi(2) + (y - b).powi(2)),
+                ),
+                [x, y, z] => closest(
+                    centers
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|[a, b, c]| (x - a).powi(2) + (y - b).powi(2) + (z - c).powi(2)),
+                ),
+                _ => closest(
+                    centers
+                        .chunks_exact(p)
+                        .map(|center| row.iter().zip(center).map(|(a, b)| (a - b).powi(2)).sum()),
+                ),
+            };
+        }
+        closest((0..self.centers.nrows()).map(|j| self.squared(i, j)))
+    }
+
     pub fn squared(&self, i: usize, j: usize) -> f64 {
         let center = self.centers.row(j);
         match self.x {
@@ -411,6 +460,32 @@ impl<'a> Distances<'a> {
     }
 }
 
+// Prediction needs no per-row distance storage. Keep the inertia overflow
+// check with a bounded number of partial sums merged in input order.
+pub(super) fn nearest_labels(x: Features<'_>, centers: &Matrix) -> Result<Labels> {
+    x.validate(|_| true)?;
+    let metric = Distances::new(x, centers)?;
+    let mut labels = vec![0; x.shape().0];
+    let size = 1024.max(labels.len().div_ceil(64));
+    let sums: Vec<f64> = labels
+        .par_chunks_mut(size)
+        .enumerate()
+        .map(|(block, rows)| {
+            let mut total = 0.;
+            for (i, label) in rows.iter_mut().enumerate() {
+                let (j, d) = metric.nearest(block * size + i);
+                *label = j;
+                total += d;
+            }
+            total
+        })
+        .collect();
+    if !sums.into_iter().sum::<f64>().is_finite() {
+        return Err("inertia overflow; rescale X or weights");
+    }
+    Ok(Labels::from_vec(labels))
+}
+
 pub(super) fn transform(x: Features<'_>, centers: &Matrix) -> Result<Matrix> {
     x.validate(|_| true)?;
     let metric = Distances::new(x, centers)?;
@@ -430,7 +505,7 @@ pub(super) fn transform(x: Features<'_>, centers: &Matrix) -> Result<Matrix> {
 
 impl Clusters {
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
-        Ok(Batch::new(x.into(), None)?.assign(&self.centers)?.labels())
+        nearest_labels(x.into(), &self.centers)
     }
     /// Distance to every center in cluster-ID order.
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {

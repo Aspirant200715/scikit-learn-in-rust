@@ -69,6 +69,42 @@ fn separated_clouds_and_degenerate_rows() -> Result<()> {
 }
 
 #[test]
+fn lloyd_matches_strided_search_through_reassignments_and_ties() -> Result<()> {
+    for p in [1, 2, 3, 7] {
+        let x = Matrix::from_shape_fn((2049, p), |(i, j)| {
+            1e10 + ((i * (3 + j) + 11 * j) % 53) as f64
+        });
+        let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+        let init = CentroidInit::Centers(x.select(Axis(0), &[0, 1, 2]));
+        let weights = Vector::from_shape_fn(x.nrows(), |i| (i % 7) as f64);
+        for max_iter in [1, 100] {
+            let cfg = KMeans {
+                max_iter,
+                ..KMeans::new(3)
+            };
+            let fit = |data: &Matrix| cfg.fit_with_options(data, Some(&weights), &init, None, 0.);
+            let mut model = fit(&x)?;
+            let reference = fit(&strided)?;
+            assert_eq!(model.centers, reference.centers);
+            assert_eq!(model.iterations, reference.iterations);
+            assert_eq!(model.inertia, reference.inertia);
+            assert_eq!(model.labels, model.predict(&x)?);
+            assert_eq!(model.labels, model.predict(&strided)?);
+            assert_eq!(model.labels, reference.labels);
+            model.centers.row_mut(0).fill(1e10);
+            model.centers.row_mut(1).fill(1e10 + 2.);
+            model.centers.row_mut(2).fill(1e10 + 3.);
+            assert_eq!(
+                model.predict(&Matrix::from_elem((1, p), 1e10 + 1.))?,
+                array![0]
+            );
+            assert!(model.predict(&Matrix::from_elem((1, p), f64::MAX)).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn weighted_lloyd_repairs_empty_centers_and_scores_held_out_rows() -> Result<()> {
     let x = array![[0., 0.], [0., 2.], [8., 0.], [8., 2.], [100., 100.]];
     let weights = array![1., 3., 3., 1., 0.];

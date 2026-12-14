@@ -2,7 +2,7 @@
 //! centered scatter rather than subtracting two large uncentered moments.
 use super::{
     AgglomerativeClustering,
-    centroid::{Batch, transform},
+    centroid::{nearest_labels, transform},
 };
 use crate::{Labels, Matrix, Result, Vector, csr::Features, distance2};
 use std::sync::Arc;
@@ -222,7 +222,7 @@ impl Tree {
             row.assign(&entry.mean);
         }
         let latest = if cfg.compute_labels {
-            Some(Batch::new(x, None)?.assign(&centers)?.labels())
+            Some(nearest_labels(x, &centers)?)
         } else {
             None
         };
@@ -329,10 +329,7 @@ impl BirchClusters {
     }
     /// Map the nearest leaf center to its global group.
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
-        let assigned = Batch::new(x.into(), None)?.assign(&self.centers)?;
-        Ok(Labels::from_iter(
-            assigned.rows.into_iter().map(|(j, _)| self.groups[j]),
-        ))
+        Ok(nearest_labels(x.into(), &self.centers)?.mapv_into(|j| self.groups[j]))
     }
     /// Distances to every leaf center (before the optional global grouping).
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
