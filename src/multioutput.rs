@@ -33,6 +33,12 @@ pub mod backend {
     };
 }
 
+mod chain;
+pub use chain::{
+    ChainMethod, ChainOrder, ClassifierChain, ClassifierChainModel, RegressorChain,
+    RegressorChainModel,
+};
+
 /// Train a fresh single-target regressor.
 pub trait Regressor {
     type Model: RegressorModel;

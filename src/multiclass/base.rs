@@ -125,7 +125,7 @@ pub enum BinaryModel<M> {
 }
 
 impl<M: ClassifierModel> BinaryModel<M> {
-    pub(super) fn fit(base: &impl Classifier<Model = M>, x: &Matrix, y: &Labels) -> Result<Self> {
+    pub(crate) fn fit(base: &impl Classifier<Model = M>, x: &Matrix, y: &Labels) -> Result<Self> {
         if y.iter().all(|&v| v == y[0]) {
             Ok(Self::Constant(y[0] == 1))
         } else {
@@ -133,7 +133,7 @@ impl<M: ClassifierModel> BinaryModel<M> {
         }
     }
 
-    pub(super) fn response(&self, x: &Matrix, probability: bool) -> Result<Vector> {
+    pub(crate) fn response(&self, x: &Matrix, probability: bool) -> Result<Vector> {
         match self {
             Self::Constant(value) => {
                 let low = if probability { 0. } else { -1. };
