@@ -52,8 +52,8 @@ cargo test --locked -p xtask --test benchmarks -- --ignored
 
 For a new public snapshot, run `cargo xtask benchmark all --publish` on an
 otherwise idle machine. Review the generated tables, CSV and JSON under
-`docs/benchmarks/` and update the highlights in the README and
-[benchmark guide](BENCHMARKS.md). Staging uses this saved run, so CI and
+`docs/benchmarks/` and update the [benchmark guide](BENCHMARKS.md).
+Keep early performance results out of the main README. Staging uses this saved run, so CI and
 local previews show the same measurements.
 
 ## Preview the playbook

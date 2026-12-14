@@ -1,4 +1,6 @@
-//! Classical machine learning with typed fitted models and bounded-memory updates.
+//! An experimental Rust project for exploring classical machine learning.
+//! Explore the [interactive playbook](https://dmoliveira.github.io/scikit-learn-in-rust/)
+//! or try a fitted model on your own data:
 //! ```
 //! use sklearn_rust::{array, linear_model::Ridge};
 //! let x = array![[0.], [1.], [2.]];

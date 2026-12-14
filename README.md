@@ -1,7 +1,9 @@
-[![Scikit-learn in Rust · Streaming models, parallel kernels and NumPy](docs/banner.png)](https://dmoliveira.github.io/scikit-learn-in-rust/)
+[![Open the interactive machine learning playbook on GitHub Pages](docs/banner.png)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 
 # Scikit-learn in Rust 🦀
 
+[![Learn on GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Start%20learning-91e8d0?logo=github)](https://dmoliveira.github.io/scikit-learn-in-rust/)
+[![Status: Experimental](https://img.shields.io/badge/status-experimental-ff875a)](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog)
 [![Test](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml/badge.svg)](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/ci.yml)
 [![Playbook](https://github.com/dmoliveira/scikit-learn-in-rust/actions/workflows/pages.yml/badge.svg)](https://dmoliveira.github.io/scikit-learn-in-rust/)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-ff875a?logo=rust)](Cargo.toml)
@@ -9,17 +11,27 @@
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Support via Stripe](https://img.shields.io/badge/Support-Stripe-635bff?logo=stripe&logoColor=white)](https://buy.stripe.com/8x200i8bSgVe3Vl3g8bfO00)
 
-**Rust machine learning for datasets with millions of rows.** Train in
-batches, merge statistics from independent shards and call Rust from NumPy.
-The [million-row ridge example](examples/stream.rs) used **3.94 MiB peak RSS**
-on an Apple M5 Pro. [Measurements and limitations →](BENCHMARKS.md)
+**A personal, experimental Rust project for studying how machine learning works.**
+I’m reimplementing scikit-learn algorithms in Rust to understand the math,
+try different implementations and share what I learn. You can follow along
+or use the examples for your own experiments. APIs and numerical behavior
+are still evolving.
 
-**[📘 Open the playbook](https://dmoliveira.github.io/scikit-learn-in-rust/)** ·
-[Rust vs. Python benchmarks](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) ·
-[Visual notebooks](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks) ·
-[3D model lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models) ·
-[Interactive ridge lab](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) ·
-[PCA vs. SVD lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection) ·
+## 📘 [Start learning on GitHub Pages →](https://dmoliveira.github.io/scikit-learn-in-rust/)
+
+The free, interactive playbook runs in your browser. No installation or prior
+Rust experience required. Pick a question and change one thing at a time:
+
+| Try it in the browser | What to look for |
+|---|---|
+| [📓 Where should the shuttle stop?](https://dmoliveira.github.io/scikit-learn-in-rust/#book-kmeans) | Play the K-means notebook. Pause before the next step and guess where each center will move. |
+| [🌐 How does a model draw a boundary?](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn) | Rotate the 3D surface and change the number of neighbors. Which predictions change first? |
+| [📉 What does regularization cost?](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) | Increase the ridge penalty and watch the fitted line and residuals. |
+| [🧭 Why center the data?](https://dmoliveira.github.io/scikit-learn-in-rust/#projection) | Shift the points and compare PCA with truncated SVD. |
+| [🦀 How do I implement it?](https://dmoliveira.github.io/scikit-learn-in-rust/#playbook) | Switch between Rust and Python examples, then try changing the input locally. |
+
+[All visual notebooks](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks) ·
+[3D model gallery](https://dmoliveira.github.io/scikit-learn-in-rust/#models) ·
 [Estimator finder](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog) ·
 [Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/)
 
@@ -43,9 +55,12 @@ Each notebook has three steps, two saved figures and a short experiment.
 | [![Two density peaks](docs/figures/kde.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kde) | [![Sigmoid probability surface](docs/figures/logistic.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/logistic) | [![Counts within a radius](docs/figures/dbscan.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/dbscan) |
 
 Press **Play** to sweep a parameter, pause and rotate the surface, then
-save your view as a PNG or open
-the matching Rust and Python lesson. The Three.js lab also covers
-[ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge),
+save your view as a PNG or open the matching Rust and Python lesson.
+
+<details>
+<summary>Explore more models in the Three.js lab</summary>
+
+[Ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge),
 [leave-one-out error](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge-cv),
 [ridge classifier margins](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge-classifier),
 [logistic cross-validation](https://dmoliveira.github.io/scikit-learn-in-rust/#models/logistic-cv),
@@ -103,6 +118,8 @@ the matching Rust and Python lesson. The Three.js lab also covers
 [Poisson regression](https://dmoliveira.github.io/scikit-learn-in-rust/#models/poisson) and
 [sparse random projection](https://dmoliveira.github.io/scikit-learn-in-rust/#models/random-projection).
 
+</details>
+
 ## 🚀 Quick start
 
 With stable Rust installed:
@@ -127,28 +144,6 @@ fn main() -> sklearn_rust::Result<()> {
     Ok(())
 }
 ```
-
-## 📊 Rust vs. Python scikit-learn benchmarks
-
-Compare **training time, inference time, throughput, RAM in each phase and
-held-out quality** across seven experiments. Run them together from the
-checkout with Rust and [uv](https://docs.astral.sh/uv/):
-
-```sh
-cargo xtask benchmark all
-```
-
-Open `target/benchmarks/all/index.html` or
-[explore the published comparison →](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/)
-
-On one Apple M5 Pro run with one thread per engine, Rust transformed 50,000
-sensor rows in **0.50 ms** versus **1.00 ms** for Python. On handwritten
-digits, both scored **97.5% accuracy**. Python predicted the 360 images in
-**1.23 ms** versus **20.33 ms** for Rust. Sampled peak RAM during prediction
-was **121.19 MiB** for Python and **8.94 MiB** for Rust, including each runtime.
-
-[Datasets and method](BENCHMARKS.md) · [Results by use case](docs/benchmarks/README.md) ·
-[CSV](docs/benchmarks/report.csv) · [Raw trials](docs/benchmarks/report.json)
 
 ## 🛠️ Native commands
 
@@ -203,8 +198,6 @@ Run `cargo xtask --help` from the checkout. The tools live in a separate
 library independently of the tooling and Python extension.
 
 ```sh
-cargo xtask benchmark                 # Time native estimators in release mode
-cargo xtask benchmark all --quick     # Compare all seven cases on smaller inputs
 cargo xtask catalog                   # Compile the core and full Rust inventory
 cargo xtask notebooks                 # Run Rust cells and check their saved charts
 cargo xtask site                      # Build the playbook and Rust API
@@ -484,7 +477,8 @@ print(model.predict([[.15], [4]]))  # [ 1 -1]
 ```
 
 For training-set outliers use `fit_predict` with `novelty=False`. The
-[million-point example](examples/local_outliers.rs) used [59.75 MiB peak RSS](BENCHMARKS.md#a-million-local-density-estimates).
+[local density example](examples/local_outliers.rs) checks two new points
+against the same fitted neighborhood.
 Equal-distance neighbors are ordered by training row, which can affect scores
 when several neighbors tie for the last spot.
 
@@ -566,8 +560,8 @@ print(fit.predict([[1], [2]]).round(3))  # [ 0.17  -0.955]
 
 For larger datasets, use `Nystroem` to sample landmarks or fit an
 `RBFSampler` once and reuse its frequencies in every batch. The
-[million-row nonlinear example](examples/kernel_stream.rs) used
-[22.17 MiB peak RSS](BENCHMARKS.md#a-million-nonlinear-training-rows).
+[streaming example](examples/kernel_stream.rs) compares ridge on the
+original coordinates with ridge on random Fourier features.
 `PolynomialCountSketch`
 uses FFT convolution, and `AdditiveChi2Sampler` preserves CSR output for
 nonnegative histograms. `SkewedChi2Sampler` maps log-shifted features.
@@ -620,8 +614,8 @@ fn main() -> sklearn_rust::Result<()> {
 Use `partial_fit` to process each supplied batch once. `fit` instead draws
 weighted batches with replacement and monitors smoothed inertia. Set
 `compute_labels: false` to skip the final labeling pass. The
-[stream example](examples/cluster_stream.rs) clusters a million sparse
-documents in [9.05 MiB peak RSS](BENCHMARKS.md#clustering-a-million-sparse-rows).
+[stream example](examples/cluster_stream.rs) clusters sparse documents
+without retaining earlier batches.
 
 `BisectingKMeans` grows a tree by repeatedly splitting the group with the
 greatest inertia or the most rows. `predict` follows the two-way decision
@@ -667,10 +661,9 @@ repeats those means in the original feature order.
 `Birch` can compress a stream before clustering it. Set `n_clusters: None`
 and `compute_labels: false` while calling `partial_fit`, then call
 `finalize(Some(4))` to run Ward once on the leaf summaries. `threshold`
-limits each leaf entry's root-mean-square radius. In the
-[million-reading example](examples/birch_stream.rs) 80 summaries were
-enough to recover the four simulated sites at
-[2.86 MiB peak RSS](BENCHMARKS.md#a-million-sensor-readings-with-birch).
+limits each leaf entry's root-mean-square radius. Try changing it in the
+[sensor example](examples/birch_stream.rs) and counting how many leaf
+summaries BIRCH keeps.
 
 ### Density at several scales
 
@@ -754,8 +747,8 @@ by default. With `sparse_output=True` they return SciPy CSR matrices.
 sparse inputs directly. Discrete Bayes models use positive scalar smoothing.
 `CategoricalNB` accepts dense nonnegative integer codes.
 
-The [Rust example](examples/sparse_text.rs) trained on 100,000 documents
-with 50,003 terms at [26.47 MiB peak RSS](BENCHMARKS.md#a-wide-text-vocabulary).
+The [Rust example](examples/sparse_text.rs) turns documents into sparse
+TF-IDF rows and classifies new text with multinomial naive Bayes.
 
 ### Discover topics without labels
 
@@ -869,8 +862,8 @@ For CSR input or precomputed distances use `TsneInit::Random` or supply
 starting coordinates. Use `manifold::trustworthiness` to check how well
 neighbors survived the embedding. Compare neighborhoods across runs:
 t-SNE coordinates can rotate, reflect and settle at different local minima.
-The [sparse benchmark](BENCHMARKS.md#a-t-sne-map-of-sparse-rows) maps
-4,096 rows with a million possible columns and three stored entries per row.
+The [sparse t-SNE example](examples/sparse_tsne.rs) maps points on separate
+rings and measures how well their neighborhoods survive.
 
 Use `SparseRandomProjection::new(k)` to choose the width, or `Default::default()`
 to use the Johnson–Lindenstrauss bound. A fitted sparse map's `transform_sparse`
@@ -959,8 +952,8 @@ midpoints. [Weighted and wide-output checks →](tests/discretization.rs)
 `SplineTransformer` creates smooth features for a linear model. Use periodic
 splines for a clock or calendar. Each reading activates at most `degree + 1`
 basis functions. `transform_sparse` evaluates just those functions, without
-a square coefficient table. The [million-row example](BENCHMARKS.md#a-million-rows-of-sparse-preprocessing)
-used **71.63 MiB of CSR buffers** for 100,003 output columns.
+a square coefficient table. The [wide preprocessing example](examples/wide_preprocessing.rs)
+checks that each row of spline weights sums to one.
 Degree-one linear extrapolation uses each
 column's own boundary intervals. This matches independent one-column
 scikit-learn 1.10 fits; its multi-column loop changes the degree after
@@ -1095,6 +1088,6 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
 ## ❤️ Support
 
 [Donate via Stripe](https://buy.stripe.com/8x200i8bSgVe3Vl3g8bfO00) to support
-new lessons, benchmarks and maintenance. The library and playbook are free.
+new lessons, experiments and maintenance. The library and playbook are free.
 
 [MIT](LICENSE) · Independent project, unaffiliated with scikit-learn.
