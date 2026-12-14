@@ -24,6 +24,7 @@ pub(super) fn preview(capture: &Path, paced: &Path, rate: u64, output: &Path) ->
     fs::create_dir(output)?;
     fs::write(output.join("events.jsonl"), events)?;
     fs::write(output.join("windows.jsonl"), windows)?;
+    write_new(&output.join("timeline.json"), &replay::timeline(&reports))?;
     write_new(&output.join("report.json"), &reports)?;
     write_new(&output.join("preview.json"), &snapshot)?;
     println!("{}", serde_json::to_string_pretty(&snapshot)?);
