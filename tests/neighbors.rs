@@ -83,6 +83,34 @@ fn wide_query_panels_match_individual_searches_including_ties_and_extreme_norms(
 }
 
 #[test]
+fn image_panels_keep_scalar_rounding_and_check_the_last_partial_panel() -> Result<()> {
+    let pixels = 28 * 28;
+    let mut x = Matrix::from_shape_fn((33, pixels), |(i, j)| {
+        ((i * 31 + j * 7) % 256) as f64 / 255.
+    });
+    // The first two squared distances from zero differ by one ulp, but
+    // their square roots tie. The earlier row must win even at k = 1.
+    for i in 0..2 {
+        x.row_mut(i).fill(0.);
+        x[[i, 0]] = 1.;
+    }
+    x[[0, pixels - 1]] = 2_f64.powi(-26);
+    let mut q = Matrix::from_shape_fn((pixels, 15), |(j, i)| x[[i + 2, j]]).reversed_axes();
+    q.row_mut(14).fill(0.);
+    let index = NearestNeighbors::new().fit(&x)?;
+    let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+    let scalar = NearestNeighbors::new().fit_owned(strided)?;
+    for k in [1, 5] {
+        let graph = index.kneighbors(Some(&q), Some(k))?;
+        assert_eq!(graph, scalar.kneighbors(Some(&q), Some(k))?);
+        assert_eq!(graph[14][0], (0, 1.));
+    }
+    q.row_mut(14).fill(f64::MAX);
+    assert!(index.kneighbors(Some(&q), Some(1)).is_err());
+    Ok(())
+}
+
+#[test]
 fn wide_votes_match_single_queries_for_small_and_large_class_sets() -> Result<()> {
     let x = Matrix::from_shape_fn((113, 23), |(i, j)| ((i * (j + 11)) as f64).cos());
     let mut q = Matrix::from_shape_fn((19, 23), |(i, j)| ((i * j) as f64).sin());
