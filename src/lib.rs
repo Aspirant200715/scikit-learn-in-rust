@@ -46,6 +46,7 @@ pub mod pipeline;
 pub mod preprocessing;
 pub mod random_projection;
 pub mod semi_supervised;
+pub mod svm;
 pub mod tree;
 pub mod workflow;
 
