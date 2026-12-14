@@ -178,6 +178,11 @@ fn main() -> Result<()> {
         );
     }
     if let Some(dataset) = args.case.and_then(real::source) {
+        ensure!(
+            !args.quick || args.case == Some(Case::Covertype),
+            "{} uses a fixed split; omit --quick",
+            dataset.id
+        );
         dataset.verify()?;
     }
     let label = args
@@ -209,7 +214,7 @@ fn main() -> Result<()> {
             train = train.min(2048);
             test = test.min(256);
         }
-        let mut job = Job {
+        let job = Job {
             case,
             train,
             test,
@@ -218,7 +223,7 @@ fn main() -> Result<()> {
             threads: args.threads.get(),
             repeats: args.repeats.get(),
         };
-        let prepared = real::prepare(&mut job)?;
+        let prepared = real::prepare(&job)?;
         eprintln!(
             "{name} · {model} · {train} train / {test} test × {}",
             job.features

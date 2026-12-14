@@ -53,7 +53,7 @@ type Metric = (&'static str, bool, f64);
 fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     let width = match job.case {
         Case::Scale => job.features,
-        Case::Logistic => 2,
+        Case::Logistic | Case::Adult => 2,
         _ => 1,
     };
     ensure!(
@@ -83,7 +83,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
                 ),
             ]
         }
-        Case::Digits | Case::Logistic | Case::Covertype => {
+        Case::Digits | Case::Logistic | Case::Covertype | Case::Adult => {
             let y = truth.mapv(|v| v as usize);
             let mut scores = vec![];
             let classes = if job.case == Case::Covertype {
@@ -91,7 +91,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
             } else {
                 0..10
             };
-            let labels = if job.case == Case::Logistic {
+            let labels = if width == 2 {
                 let probabilities = pred.as_chunks::<2>().0;
                 let mut loss = 0.;
                 for (p, &class) in probabilities.iter().zip(&y) {
@@ -118,7 +118,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
                 metrics::accuracy_score(&y, &labels).map_err(Error::msg)?,
             ));
             let f1 = |class| metrics::f1_score(&y, &labels, class).map_err(Error::msg);
-            if job.case != Case::Logistic {
+            if width == 1 {
                 scores.push((
                     "Macro F1",
                     true,

@@ -17,6 +17,7 @@ pub enum Case {
     Kde,
     Forest,
     Covertype,
+    Adult,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -137,6 +138,14 @@ impl Case {
                 116_203,
                 54,
             ),
+            Self::Adult => (
+                "UCI Adult Income",
+                "LogisticRegression",
+                "L-BFGS, C = 1, tol = 1e-7, max_iter = 1000, predict_proba",
+                32_561,
+                16_281,
+                108,
+            ),
         }
     }
 
@@ -213,7 +222,7 @@ impl Job {
                         + 60. * f64::from(r[4] > 0.5)
                         + 9. * normal(&mut rng)
                 }
-                Case::Digits | Case::Covertype => unreachable!(),
+                Case::Digits | Case::Covertype | Case::Adult => unreachable!(),
             }
         }
         // Discard synthetic ground truth before profiling unsupervised fits.

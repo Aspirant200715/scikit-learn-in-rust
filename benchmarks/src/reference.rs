@@ -33,8 +33,11 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             kwargs.set_item("alpha", 1.)?;
             "linear_model"
         }
-        Case::Logistic => {
+        Case::Logistic | Case::Adult => {
             kwargs.set_item("tol", 1e-7)?;
+            if job.case == Case::Adult {
+                kwargs.set_item("max_iter", 1000)?;
+            }
             "linear_model"
         }
         Case::Digits => "neighbors",
@@ -75,7 +78,7 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let (x, y) = request.split(true)?;
     let mut inputs = vec![x.into_pyarray(py).into_any()];
     match job.case {
-        Case::Digits | Case::Logistic | Case::Covertype => {
+        Case::Digits | Case::Logistic | Case::Covertype | Case::Adult => {
             inputs.push(y.mapv_into_any(|v| v as usize).into_pyarray(py).into_any())
         }
         Case::Ridge | Case::Forest => inputs.push(y.into_pyarray(py).into_any()),
@@ -92,7 +95,7 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let method = match job.case {
         Case::Scale => "transform",
         Case::Kde => "score_samples",
-        Case::Logistic => "predict_proba",
+        Case::Logistic | Case::Adult => "predict_proba",
         _ => "predict",
     };
     let (inference, out) = measure(job.test, job.repeats, || {

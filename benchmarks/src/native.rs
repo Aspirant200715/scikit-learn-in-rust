@@ -41,10 +41,19 @@ pub fn run(request: &Request) -> Result<Worker> {
             |m, q| m.predict(q),
             |p| p.to_vec(),
         ),
-        Case::Logistic => bench(
+        Case::Logistic | Case::Adult => bench(
             request,
             (x, y.mapv_into_any(|v| v as usize)),
-            |(x, y)| LogisticRegression::new().with_tol(1e-7).fit(x, y),
+            |(x, y)| {
+                LogisticRegression::new()
+                    .with_tol(1e-7)
+                    .with_max_iter(if request.job.case == Case::Adult {
+                        1000
+                    } else {
+                        100
+                    })
+                    .fit(x, y)
+            },
             |m, q| m.predict_proba(q),
             |p| p.into_iter().collect(),
         ),

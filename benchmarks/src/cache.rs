@@ -35,7 +35,25 @@ pub const COVERTYPE: Dataset = Dataset {
     }],
 };
 
-const CATALOG: &[Dataset] = &[COVERTYPE];
+pub const ADULT: Dataset = Dataset {
+    id: "adult",
+    shape: "48,842 rows × 14 predictors",
+    source: "https://archive.ics.uci.edu/dataset/2/adult",
+    files: &[
+        Asset {
+            url: "https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.data",
+            bytes: 3_974_305,
+            sha256: "5b00264637dbfec36bdeaab5676b0b309ff9eb788d63554ca0a249491c86603d",
+        },
+        Asset {
+            url: "https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.test",
+            bytes: 2_003_153,
+            sha256: "a2a9044bc167a35b2361efbabec64e89d69ce82d9790d2980119aac5fd7e9c05",
+        },
+    ],
+};
+
+const CATALOG: &[Dataset] = &[COVERTYPE, ADULT];
 const CACHE: &str = "target/datasets";
 
 impl Asset {

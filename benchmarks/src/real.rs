@@ -1,5 +1,5 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
-use crate::cache::{COVERTYPE, Dataset};
+use crate::cache::{ADULT, COVERTYPE, Dataset};
 use anyhow::{Error, Result, ensure};
 use flate2::read::GzDecoder;
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
@@ -11,9 +11,12 @@ use std::{
 };
 use tempfile::TempDir;
 
+mod adult;
+
 pub fn source(case: Case) -> Option<&'static Dataset> {
     match case {
         Case::Covertype => Some(&COVERTYPE),
+        Case::Adult => Some(&ADULT),
         _ => None,
     }
 }
@@ -32,23 +35,30 @@ struct Split {
 }
 
 impl Split {
-    fn stage(self, job: &mut Job) -> Result<Prepared> {
+    fn stage(self, job: &Job) -> Result<Prepared> {
         let Self { x, y, test, truth } = self;
         ensure!(
-            x.nrows() == job.train
+            x.dim() == (job.train, job.features)
                 && y.len() == job.train
                 && test.dim() == (job.test, x.ncols())
                 && truth.len() == job.test,
             "wrong split dimensions"
         );
-        job.features = x.ncols();
         let labels = y.mapv(|v| v as usize);
         let baseline = DummyClassifier::fit(&x, &labels).map_err(Error::msg)?;
-        let dummy = baseline
-            .predict(&test)
-            .map_err(Error::msg)?
-            .mapv(|v| v as f64)
-            .to_vec();
+        let dummy = if job.case == Case::Adult {
+            baseline
+                .predict_proba(&test)
+                .map_err(Error::msg)?
+                .into_iter()
+                .collect()
+        } else {
+            baseline
+                .predict(&test)
+                .map_err(Error::msg)?
+                .mapv(|v| v as f64)
+                .to_vec()
+        };
         // Same host, same native-endian f64 layout. The temp directory stays
         // alive through both workers, then disappears even on a worker error.
         let dir = tempfile::tempdir_in("target")?;
@@ -61,8 +71,9 @@ impl Split {
     }
 }
 
-pub fn prepare(job: &mut Job) -> Result<Option<Prepared>> {
+pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
     let split = match job.case {
+        Case::Adult => adult::load(ADULT.open(0)?, ADULT.open(1)?)?,
         Case::Covertype => {
             let (_, _, _, pool, _, _) = job.case.spec();
             let mut split = covertype(

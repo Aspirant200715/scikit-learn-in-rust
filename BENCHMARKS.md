@@ -85,6 +85,22 @@ full Covertype) and keeps test labels outside both workers. The clocks and
 worker RSS exclude preparation. The comparison tests the estimators on
 identical inputs; it does not independently validate the preprocessing.
 
+#### Adult Income: what happens to missing and unseen categories?
+
+```sh
+cargo xtask dataset fetch adult
+cargo xtask benchmark adult --repeats 3
+```
+
+[Adult](https://doi.org/10.24432/C5XW20) by Barry Becker and Ronny Kohavi
+(UCI, CC BY 4.0) has an official 32,561/16,281 split. Fit a scaler on the
+six numeric predictors (including `fnlwgt` as an input, not a weight) and a
+one-hot encoder on eight categorical columns, both using only the training
+file. Keep `?` as its own category. An unseen category gives an all-zero
+block. The result has 108 columns. Compare logistic regression with constant
+training class probabilities. F1 uses `>50K` as positive. These labels
+describe a historical US census sample, not current or individual prospects.
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.
