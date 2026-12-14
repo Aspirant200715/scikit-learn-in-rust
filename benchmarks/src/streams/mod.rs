@@ -76,6 +76,15 @@ enum Command {
     },
     /// Recompute each completed load window's error from the seed, without waiting.
     CheckLoad { directory: PathBuf },
+    /// Compare one vs two sleeps at the same deadlines (8 minutes), or read saved trials.
+    Waits {
+        /// Run the experiment and save all trials in a new file.
+        #[arg(long, required_unless_present = "read", conflicts_with = "read")]
+        output: Option<PathBuf>,
+        /// Inspect an existing experiment without waiting.
+        #[arg(long)]
+        read: Option<PathBuf>,
+    },
     /// Sample NOAA, Fintraffic and Oslo City Bike once per minute (NOAA every third minute).
     Capture {
         /// Collection window in minutes (1–1440). One poll per source for a one-minute window.
@@ -156,6 +165,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             output,
         } => soak::comparison::run(&baseline, &candidate, output.as_deref()),
         Command::CheckLoad { directory } => soak::audit::run(&directory),
+        Command::Waits { output, read } => match read {
+            Some(path) => soak::waits::review(&path),
+            None => soak::waits::run(&output.unwrap()),
+        },
         Command::Capture { minutes, output } => capture(minutes, &output),
         Command::Replay {
             directory,

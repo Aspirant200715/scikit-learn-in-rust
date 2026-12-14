@@ -67,7 +67,7 @@ fn median(sorted: &[f64]) -> f64 {
     (sorted[(sorted.len() - 1) / 2] + sorted[sorted.len() / 2]) / 2.
 }
 
-fn quartiles(mut sample: Vec<f64>) -> [f64; 3] {
+pub(in crate::streams) fn quartiles(mut sample: Vec<f64>) -> [f64; 3] {
     sample.sort_unstable_by(f64::total_cmp);
     let (lower, upper) = sample.split_at(sample.len() / 2);
     [median(lower), median(&sample), median(upper)]

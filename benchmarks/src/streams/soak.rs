@@ -18,6 +18,7 @@ const PERIOD: Duration = Duration::from_millis(1000 / TICKS);
 
 pub(super) mod audit;
 pub(super) mod comparison;
+pub(super) mod waits;
 
 #[derive(Args)]
 pub(super) struct Settings {
@@ -223,7 +224,14 @@ impl Experiment {
         Ok(())
     }
 
-    fn window(&mut self, rate: u64, start: Instant, from: u64, until: u64) -> Result<Counters> {
+    fn window(
+        &mut self,
+        rate: u64,
+        start: Instant,
+        from: u64,
+        until: u64,
+        mut wait: impl FnMut(Instant),
+    ) -> Result<Counters> {
         let mut stats = Counters::default();
         stats.sample()?;
         let deadline = start + Duration::from_secs(until);
@@ -240,7 +248,7 @@ impl Experiment {
             let group = rate / TICKS;
             for tick in from * TICKS..until * TICKS {
                 let due = start + PERIOD * tick as u32;
-                wait_until(due);
+                wait(due);
                 if due.elapsed() >= PERIOD {
                     // Never grow a backlog. Unserved rows count against offered load.
                     stats.dropped += group;
@@ -254,7 +262,7 @@ impl Experiment {
                     next_sample = Instant::now() + Duration::from_secs(1);
                 }
             }
-            wait_until(deadline);
+            wait(deadline);
         }
         stats.sample()?;
         Ok(stats)
@@ -285,10 +293,12 @@ pub(super) fn fixed_rows(rate: f64, rows: usize) -> Result<(Duration, Histogram,
     Ok((elapsed, stats.predict, stats.update))
 }
 
-fn wait_until(due: Instant) {
+fn wait_until(due: Instant) -> bool {
     if let Some(rest) = due.checked_duration_since(Instant::now()) {
         thread::sleep(rest);
+        return true;
     }
+    false
 }
 
 pub(super) fn run(settings: Settings) -> Result<()> {
@@ -329,7 +339,9 @@ pub(super) fn run(settings: Settings) -> Result<()> {
     let mut last = start;
     for from in (0..seconds).step_by(window_seconds as usize) {
         let until = (from + window_seconds).min(seconds);
-        let stats = experiment.window(rate, start, from, until)?;
+        let stats = experiment.window(rate, start, from, until, |due| {
+            wait_until(due);
+        })?;
         let end = Instant::now();
         let window = stats.summary(until, end - last);
         last = end;

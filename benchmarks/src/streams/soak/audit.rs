@@ -6,7 +6,7 @@ use std::path::Path;
 
 const TOLERANCE: f64 = 1e-9;
 
-fn check_errors(windows: &[Window], total: &Window) -> Result<(f64, f64)> {
+pub(super) fn check_errors(windows: &[Window], total: &Window) -> Result<(f64, f64)> {
     // Bound the work even for a hand-edited unpaced report. This is the
     // largest offered row count supported by the paced harness.
     ensure!(
