@@ -4,6 +4,19 @@ import Std
    so distances can be represented by their ranks, with ties assigned equal ranks. -/
 namespace Neighbors
 
+-- The panel scan updates one accumulator for each query. Reading any lane
+-- gives the same left fold as scanning that query alone. This does not use
+-- associativity or rearrange additions, even for rounded arithmetic.
+theorem panel_distance {n : Nat} {α : Type} [Add α] [Mul α]
+    (deltas : List (Fin n → α)) (sums : Fin n → α) (lane : Fin n) :
+    (deltas.foldl (fun acc d i => acc i + d i * d i) sums) lane =
+      (deltas.map (fun d => d lane)).foldl (fun acc d => acc + d*d) (sums lane) := by
+  induction deltas generalizing sums with
+  | nil => rfl
+  | cons d ds ih =>
+    simp only [List.foldl_cons, List.map_cons]
+    exact ih (fun i => sums i + d i * d i)
+
 def before (query candidate : Nat × Nat) : Bool :=
   decide (candidate.1 < query.1 ∨
     (candidate.1 = query.1 ∧ candidate.2 < query.2))

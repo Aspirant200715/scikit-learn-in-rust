@@ -1068,7 +1068,7 @@ cargo run --locked --features full --example workflow
 For integrated models, import `Fit`, `Predict` or `Transform`. See the
 [Iris workflow](examples/workflow.rs) for a training-only scaler and held-out test set.
 The core k-nearest neighbors estimators use exact Euclidean search, keeping at
-most `2k` candidates per worker. With `full`, the original generic and tree-based
+most `2k` candidates per active query. With `full`, the original generic and tree-based
 estimators remain available via `sklearn_rust::neighbors::backend`.
 
 ## 🔬 Validation and next steps

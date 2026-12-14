@@ -5,6 +5,7 @@ use rayon::prelude::*;
 
 type Edge = (usize, f64);
 const LEAF: usize = 32;
+const LANES: usize = 8;
 
 /// Exact Euclidean queries. A median-split KD-tree prunes low-dimensional
 /// data; small or wide matrices use a scan with the same tie breaking.
@@ -144,6 +145,73 @@ impl Search<'_, '_> {
     }
 }
 
+// A wide scan can reuse each training value across several queries. Lay out
+// the queries by feature so the compiler can vectorize *across* queries,
+// preserving the scalar summation order within every squared distance.
+struct Panel {
+    columns: Vec<[f64; LANES]>,
+    edges: [Vec<Edge>; LANES],
+}
+
+impl Panel {
+    fn new(width: usize) -> Self {
+        Self {
+            columns: vec![[0.; LANES]; width],
+            edges: Default::default(),
+        }
+    }
+
+    fn scan(
+        &mut self,
+        train: &[f64],
+        queries: &Matrix,
+        start: usize,
+        exclude_self: bool,
+        k: usize,
+    ) -> Result<()> {
+        for lane in 0..LANES {
+            self.edges[lane].clear();
+            for (column, &x) in self.columns.iter_mut().zip(queries.row(start + lane)) {
+                column[lane] = x;
+            }
+        }
+        let mut upper = [f64::INFINITY; LANES];
+        for (i, row) in train.chunks_exact(self.columns.len()).enumerate() {
+            let mut squares = [0.; LANES];
+            for (&v, column) in row.iter().zip(&self.columns) {
+                for lane in 0..LANES {
+                    let delta = column[lane] - v;
+                    squares[lane] += delta * delta;
+                }
+            }
+            for lane in 0..LANES {
+                let sq = squares[lane];
+                if sq.is_normal() && sq > upper[lane] {
+                    continue;
+                }
+                if exclude_self && i == start + lane {
+                    continue;
+                }
+                let d = if sq.is_normal() {
+                    sq.sqrt()
+                } else {
+                    // The scalar path recovers underflowed or overflowed norms.
+                    euclidean(queries.row(start + lane), ArrayView1::from(row))
+                };
+                if !d.is_finite() {
+                    return Err("distance overflow; rescale input features");
+                }
+                if let Some(bound) = push_neighbor(&mut self.edges[lane], (i, d), k) {
+                    // A rounded square root can tie even if sq > bound².
+                    // Reject only beyond the next representable distance.
+                    upper[lane] = bound.next_up().powi(2);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Index {
     fn build(train: Matrix, defaults: NearestNeighbors, by_radius: bool) -> Result<Self> {
         if train.is_empty() {
@@ -241,7 +309,42 @@ impl Index {
         if let Some(x) = x {
             check(x, self.train.ncols())?;
         }
-        x.unwrap_or(&self.train)
+        let queries = x.unwrap_or(&self.train);
+        let (k, cutoff) = limits;
+        // Limit each worker to 32 KiB of query values and small top-k buffers.
+        // Radius, tree and strided training queries retain the scalar search.
+        if self.order.is_empty()
+            && (13..=512).contains(&queries.ncols())
+            && queries.nrows() >= LANES
+            && k <= 128
+            && cutoff == f64::INFINITY
+            && let Some(train) = self.train.as_slice()
+        {
+            let blocks = queries.nrows() / LANES;
+            let mut out = (0..blocks)
+                .into_par_iter()
+                .map_init(
+                    || Panel::new(queries.ncols()),
+                    |panel, block| {
+                        let result = panel.scan(train, queries, block * LANES, x.is_none(), k);
+                        std::array::from_fn::<_, LANES, _>(|lane| {
+                            result?;
+                            let edges = &mut panel.edges[lane];
+                            finish_neighbors(edges, k);
+                            f(edges)
+                        })
+                    },
+                )
+                .flatten_iter()
+                .collect::<Result<Vec<_>>>()?;
+            let mut edges = Vec::new();
+            for i in blocks * LANES..queries.nrows() {
+                self.collect(queries.row(i), x.is_none().then_some(i), limits, &mut edges)?;
+                out.push(f(&edges)?);
+            }
+            return Ok(out);
+        }
+        queries
             .axis_iter(Axis(0))
             .into_par_iter()
             .enumerate()
