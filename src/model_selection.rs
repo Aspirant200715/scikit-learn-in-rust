@@ -7,8 +7,15 @@ use std::collections::{BTreeMap, HashSet};
 
 use crate::{Array1, Array2, Axis, Labels, Result, compose::MixedData, mt19937::Mt19937};
 
+mod classification;
 mod randomized;
+mod threshold;
+pub(crate) use classification::cross_fit;
 pub use randomized::{RandomizedSearchCV, RandomizedSearchResult};
+pub use threshold::{
+    FittedThresholdClassifier, FixedThresholdClassifier, TunedThresholdClassifierCV,
+    TunedThresholdResult,
+};
 
 /// The upstream backend remains accessible when the `full` feature is enabled.
 #[cfg(feature = "full")]
