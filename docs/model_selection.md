@@ -1,5 +1,20 @@
 # Native cross-validation and grid search
 
+```sh
+cargo run --locked --example mixed_pipeline
+cargo run --locked --example grid_search
+cargo xtask reference selection_reference
+```
+
+The [mixed-data example](../examples/mixed_pipeline.rs) fits imputation,
+scaling and one-hot encoding on four training rows and classifies an unseen
+category. The [Adult reader](../benchmarks/src/real/adult.rs) uses the same
+`ColumnTransformer` with dense output for both benchmark workers. Selecting
+`Output::Sparse` keeps the categorical block in CSR. The order of branches
+and the order of the columns in each branch determine the feature order.
+With `full`, earlier integrations are available via `compose::backend`,
+`pipeline::backend` and `model_selection::backend`.
+
 `sklearn_rust::model_selection` provides seeded stratified and grouped folds,
 expanding time splits, and `GridSearchCV`. See `examples/grid_search.rs`.
 Candidates are ordered configuration values; fit, predict and scoring closures

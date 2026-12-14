@@ -4,7 +4,7 @@ From the repository root:
 
 ```text
 cargo test --locked -j 2 --features serde --test workflow_native
-cargo run --locked --features serde --example native_workflow -- /tmp/native-workflow.json
+cargo run --locked --features serde --example native_workflow -- target/native-workflow.json
 ```
 
 The example reads the small local TSV files in `tests/fixtures/`, fits only on
