@@ -192,7 +192,8 @@ function display(report) {
   el("system").textContent=`${report.system} · ${report.reference}`;
   if (first.dataset) el("provenance").textContent=`${first.dataset.source} · UCI, CC BY 4.0. Dummy predictions use only training labels. See the raw trials for file hashes.`;
   el("command").textContent=`cargo xtask benchmark ${cases.length===1?first.case:"all"}`+
-    (report.quick?" --quick":["covertype","year","higgs"].includes(first.case)?` --train-rows ${first.train}`:"")+
+    (report.quick?" --quick":["covertype","year","higgs","susy"].includes(first.case)?` --train-rows ${first.train}`:"")+
+    (first.case==="susy"&&first.features===8?" --low-level":"")+
     (first.batch_rows?` --batch-rows ${first.batch_rows}`:"")+(first.average?" --average":"")+
     (first.threads===1?"":` --threads ${first.threads}`)+
     (first.seed===42?"":` --seed ${first.seed}`)+(first.repeats===7?"":` --repeats ${first.repeats}`);

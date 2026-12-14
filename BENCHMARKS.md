@@ -209,6 +209,31 @@ reference returns 0.005, 0.01247 and 0.02237 respectively. The default
 online comparison disables averaging in both engines. Inspect the maximum
 probability gap, not just aggregate accuracy.
 
+#### SUSY: how much do the ten derived features help?
+
+```sh
+cargo xtask dataset fetch susy
+cargo xtask benchmark susy --low-level --repeats 3 --output target/benchmarks/susy-low
+cargo xtask benchmark susy --repeats 3 --output target/benchmarks/susy-all
+cargo xtask benchmark susy --batch-rows 1024 --repeats 3 --output target/benchmarks/susy-small
+cargo xtask benchmark susy --seed 7 --repeats 3 --output target/benchmarks/susy-seed
+```
+
+[SUSY](https://doi.org/10.24432/C54606) by Daniel Whiteson (UCI, CC BY
+4.0) has 4,500,000 training events followed by 500,000 test events.
+Allow 2 GiB for the 880 MiB download and temporary files. Every run
+validates the binary target and all 18 predictors. `--low-level` retains
+only the first eight detector measurements. The remaining ten features
+are functions of those measurements, which can help a linear classifier
+use nonlinear relationships. Compare ROC AUC and log loss against the
+same training prior on exactly the same rows.
+
+Use the HIGGS protocol above: one unshuffled, unaveraged logistic SGD
+pass, with 8,192 rows per update by default. Varying the chunk size
+tests whether training resumes correctly. Changing the seed is a
+negative control: with fixed input order and zero initialization it
+should have no effect. These runs do not estimate variation across splits.
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.

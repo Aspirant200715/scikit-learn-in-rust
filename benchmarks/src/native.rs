@@ -137,7 +137,7 @@ pub fn run(request: &Request) -> Result<Worker> {
     }
     let (x, y) = request.split(true)?;
     match request.job.case {
-        Case::Higgs => unreachable!(),
+        Case::Higgs | Case::Susy => unreachable!(),
         Case::Poker => {
             let job = &request.job;
             let y = y.mapv_into_any(|v| v as usize);

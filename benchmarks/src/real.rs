@@ -1,5 +1,5 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
-use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, HIGGS, POKER, YEAR};
+use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, HIGGS, POKER, SUSY, YEAR};
 use anyhow::{Error, Result, ensure};
 use flate2::read::{GzDecoder, MultiGzDecoder};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
@@ -28,6 +28,7 @@ pub fn source(case: Case) -> Option<&'static Dataset> {
         Case::Poker => Some(&POKER),
         Case::Year => Some(&YEAR),
         Case::Higgs => Some(&HIGGS),
+        Case::Susy => Some(&SUSY),
         _ => None,
     }
 }
@@ -104,10 +105,11 @@ impl Split {
 
 pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
     let split = match job.case {
-        Case::Higgs => {
+        Case::Higgs | Case::Susy => {
+            let dataset = source(job.case).expect("online datasets have a cache entry");
             return Ok(Some(numeric::prepare(
                 job,
-                MultiGzDecoder::new(HIGGS.open(0)?),
+                MultiGzDecoder::new(dataset.open(0)?),
                 job.case.spec().3,
                 tempfile::tempdir_in("target")?,
             )?));

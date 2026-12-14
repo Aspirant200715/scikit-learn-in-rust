@@ -104,7 +104,18 @@ pub const HIGGS: Dataset = Dataset {
     }],
 };
 
-const CATALOG: &[Dataset] = &[COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS];
+pub const SUSY: Dataset = Dataset {
+    id: "susy",
+    shape: "5,000,000 rows × 18 predictors",
+    source: "https://archive.ics.uci.edu/dataset/279/susy",
+    files: &[Asset {
+        url: "https://archive.ics.uci.edu/ml/machine-learning-databases/00279/SUSY.csv.gz",
+        bytes: 922_377_711,
+        sha256: "be56cb5598da8ece4b13912230ee713bab8b3431a7d118e0054ffdf3a2f25664",
+    }],
+};
+
+const CATALOG: &[Dataset] = &[COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY];
 const CACHE: &str = "target/datasets";
 
 impl Asset {

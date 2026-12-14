@@ -56,6 +56,9 @@ struct Args {
     /// Average online SGD iterates. See the scikit-learn 1.10 intercept caveat in BENCHMARKS.md.
     #[arg(long)]
     average: bool,
+    /// Use just the first eight SUSY detector features, without the derived ten.
+    #[arg(long)]
+    low_level: bool,
     /// Write the HTML, Markdown, CSV and JSON reports here.
     #[arg(long, value_name = "DIR")]
     output: Option<PathBuf>,
@@ -185,6 +188,10 @@ fn main() -> Result<()> {
     }
     let args = Args::parse();
     let online = args.case.is_some_and(Case::online);
+    ensure!(
+        !args.low_level || args.case == Some(Case::Susy),
+        "--low-level requires susy"
+    );
     ensure!(!args.average || online, "--average requires online SGD");
     let prefix = online || matches!(args.case, Some(Case::Covertype | Case::Year));
     ensure!(
@@ -241,7 +248,7 @@ fn main() -> Result<()> {
             case,
             train,
             test,
-            features,
+            features: if args.low_level { 8 } else { features },
             seed: args.seed,
             threads: args.threads.get(),
             repeats: args.repeats.get(),

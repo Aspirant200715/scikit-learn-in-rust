@@ -22,6 +22,7 @@ pub enum Case {
     Poker,
     Year,
     Higgs,
+    Susy,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -72,7 +73,7 @@ impl Request {
 
 impl Case {
     pub fn online(self) -> bool {
-        self == Self::Higgs
+        matches!(self, Self::Higgs | Self::Susy)
     }
 
     pub fn spec(
@@ -189,6 +190,14 @@ impl Case {
                 10_500_000,
                 500_000,
                 28,
+            ),
+            Self::Susy => (
+                "UCI SUSY",
+                "SGDClassifier",
+                "Log loss, L2 α = 1e-4, constant η = 0.01, one epoch, original order",
+                4_500_000,
+                500_000,
+                18,
             ),
         }
     }

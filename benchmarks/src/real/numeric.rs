@@ -1,7 +1,7 @@
 //! Target-first numeric CSV with an official training pool and fixed test suffix.
 use super::{Prepared, Targets};
 use anyhow::{Result, ensure};
-use sklearn_bench::Job;
+use sklearn_bench::{Case, Job};
 use sklearn_rust::Vector;
 use std::{
     fs::File,
@@ -18,7 +18,15 @@ pub(super) fn prepare(job: &Job, input: impl Read, pool: usize, dir: TempDir) ->
         .has_headers(false)
         .from_reader(input);
     let mut record = csv::StringRecord::new();
-    let mut features = vec![0_f64; job.features];
+    // Even a projection must validate every original column, including
+    // derived features that neither worker will receive.
+    let width = if job.case == Case::Susy {
+        ensure!(matches!(job.features, 8 | 18), "invalid SUSY projection");
+        job.case.spec().5
+    } else {
+        job.features
+    };
+    let mut features = vec![0_f64; width];
     let mut train = BufWriter::new(File::create(dir.path().join("train"))?);
     let mut test = BufWriter::new(File::create(dir.path().join("test"))?);
     let mut labels = BufWriter::new(tempfile::tempfile_in(dir.path())?);
@@ -26,7 +34,7 @@ pub(super) fn prepare(job: &Job, input: impl Read, pool: usize, dir: TempDir) ->
     let mut sum = 0.;
     for i in 0..pool + job.test {
         ensure!(
-            csv.read_record(&mut record)? && record.len() == job.features + 1,
+            csv.read_record(&mut record)? && record.len() == width + 1,
             "unexpected numeric schema or missing row {}",
             i + 1
         );
@@ -47,12 +55,13 @@ pub(super) fn prepare(job: &Job, input: impl Read, pool: usize, dir: TempDir) ->
             *cell = text.parse()?;
             ensure!(cell.is_finite(), "non-finite feature at row {}", i + 1);
         }
+        let selected = bytemuck::cast_slice(&features[..job.features]);
         if i < job.train {
-            train.write_all(bytemuck::cast_slice(&features))?;
+            train.write_all(selected)?;
             labels.write_all(&target.to_ne_bytes())?;
             sum += target;
         } else if i >= pool {
-            test.write_all(bytemuck::cast_slice(&features))?;
+            test.write_all(selected)?;
             truth[i - pool] = target;
         }
     }
@@ -76,7 +85,48 @@ pub(super) fn prepare(job: &Job, input: impl Read, pool: usize, dir: TempDir) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sklearn_bench::{Case, Request, training_batches};
+    use sklearn_bench::{Request, training_batches};
+
+    #[test]
+    fn susy_projection_validates_the_discarded_columns_and_preserves_the_split() -> Result<()> {
+        let csv = "1,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18\n\
+                   0,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19\n\
+                   0,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20\n";
+        for features in [8, 18] {
+            let job = Job {
+                case: Case::Susy,
+                train: 1,
+                test: 1,
+                features,
+                seed: 42,
+                threads: 1,
+                repeats: 1,
+                batch_rows: Some(1),
+                average: Some(false),
+            };
+            let data = prepare(&job, csv.as_bytes(), 2, tempfile::tempdir()?)?;
+            let Targets::Dense { truth, dummy } = data.targets else {
+                unreachable!()
+            };
+            assert_eq!(truth.to_vec(), [0.]);
+            assert_eq!(dummy, [0., 1.]);
+            let req = Request {
+                job,
+                prepared: Some(data.dir.path().into()),
+            };
+            let (train, labels) = req.split(true)?;
+            assert_eq!(train[[0, features - 1]], features as f64);
+            assert_eq!(labels.to_vec(), [1.]);
+            assert_eq!(
+                req.split(false)?.0[[0, features - 1]],
+                (features + 2) as f64
+            );
+            for bad in [csv.replace(",19\n", ",NaN\n"), csv.replace(",20\n", "\n")] {
+                assert!(prepare(&req.job, bad.as_bytes(), 2, tempfile::tempdir()?).is_err());
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn online_updates_preserve_classes_clock_and_prior_across_chunk_boundaries() -> Result<()> {

@@ -48,12 +48,15 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             kwargs.set_item("random_state", job.seed)?;
             "tree"
         }
-        Case::Covertype | Case::Higgs => {
+        Case::Covertype | Case::Higgs | Case::Susy => {
             kwargs.set_item("loss", "log_loss")?;
             kwargs.set_item("learning_rate", "constant")?;
             kwargs.set_item("eta0", 0.01)?;
             kwargs.set_item("max_iter", 1)?;
-            kwargs.set_item("average", job.average.unwrap_or(true))?;
+            kwargs.set_item(
+                "average",
+                job.average.unwrap_or(job.case == Case::Covertype),
+            )?;
             kwargs.set_item("shuffle", false)?;
             kwargs.set_item("tol", py.None())?;
             kwargs.set_item("random_state", job.seed)?;
@@ -147,7 +150,7 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let method = match job.case {
         Case::Scale => "transform",
         Case::Kde => "score_samples",
-        Case::Logistic | Case::Adult | Case::Higgs => "predict_proba",
+        Case::Logistic | Case::Adult | Case::Higgs | Case::Susy => "predict_proba",
         _ => "predict",
     };
     let (inference, out) = measure(job.test, job.repeats, || {
