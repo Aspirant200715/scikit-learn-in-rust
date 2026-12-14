@@ -1,21 +1,14 @@
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
 
-const INVENTORY: &str = "docs/estimators.json";
 const CURATED: &str = "docs/reliability/curated.json";
 const REPORT: &str = "docs/benchmarks/report.json";
 const DASHBOARD: &str = "docs/reliability/evidence.json";
-
-#[derive(Clone, Debug, Deserialize)]
-struct InventoryEntry {
-    module: String,
-    name: String,
-}
 
 #[derive(Clone, Debug, Deserialize)]
 struct CuratedFile {
@@ -42,17 +35,19 @@ struct CuratedEstimator {
 struct TheoremRef {
     path: String,
     name: String,
+    scope: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 struct BenchmarkRef {
     case: String,
-    #[serde(default)]
     report: Option<String>,
+    revision: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct CheckRecord {
+    test: String,
     status: String,
     date: String,
     version: String,
@@ -64,6 +59,7 @@ struct CheckRecord {
 
 #[derive(Clone, Debug, Deserialize)]
 struct BenchmarkReport {
+    quick: bool,
     unix_seconds: i64,
     system: String,
     reference: String,
@@ -82,19 +78,61 @@ struct Experiment {
     threads: u64,
     repeats: u64,
     parameters: String,
+    dataset: Option<Dataset>,
     #[serde(default)]
     train_prefix: Option<u64>,
     #[serde(default)]
     batch_rows: Option<u64>,
     #[serde(default)]
     average: Option<bool>,
+    prepare_ms: Option<f64>,
+    rust: Measurements,
+    python: Measurements,
     scores: Vec<Score>,
     comparison: Comparison,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Dataset {
+    id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Measurements {
+    fit: Phase,
+    inference: Phase,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Phase {
+    median_ms: f64,
+    peak_mib: f64,
+    extra_mib: f64,
+    #[serde(skip_serializing)]
+    trials_ms: Vec<f64>,
+}
+
+impl Phase {
+    fn validate(&self, repeats: u64) -> Result<()> {
+        ensure!(
+            self.trials_ms.len() as u64 == repeats
+                && self.trials_ms.iter().all(|t| *t > 0.)
+                && self.peak_mib > 0.
+                && (0.0..=self.peak_mib).contains(&self.extra_mib),
+            "missing trials or inconsistent peak and incremental memory"
+        );
+        let mut times = self.trials_ms.clone();
+        times.sort_by(f64::total_cmp);
+        let middle = (times[(times.len() - 1) / 2] + times[times.len() / 2]) / 2.;
+        ensure!(self.median_ms == middle, "median disagrees with raw trials");
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Score {
     name: String,
+    higher_is_better: bool,
     rust: f64,
     python: f64,
     #[serde(default)]
@@ -122,6 +160,8 @@ struct Dashboard {
 struct DashboardEstimator {
     module: String,
     name: String,
+    implementation: String,
+    python: bool,
     status: &'static str,
     imported: bool,
     source: Vec<String>,
@@ -134,6 +174,7 @@ struct DashboardEstimator {
 #[derive(Clone, Debug, Serialize)]
 struct DashboardBenchmark {
     case: String,
+    revision: Option<String>,
     model: String,
     dataset: String,
     train: u64,
@@ -145,11 +186,12 @@ struct DashboardBenchmark {
     train_prefix: Option<u64>,
     batch_rows: Option<u64>,
     average: Option<bool>,
+    fetch: Option<String>,
     options: String,
-    primary_metric: String,
-    rust_score: f64,
-    upstream_score: f64,
-    dummy_score: Option<f64>,
+    prepare_ms: Option<f64>,
+    rust: Measurements,
+    python: Measurements,
+    scores: Vec<Score>,
     output_gap_name: String,
     output_gap: f64,
     date: String,
@@ -180,7 +222,14 @@ fn checked_path(path: &str) -> Result<()> {
                 .all(|part| matches!(part, std::path::Component::Normal(_))),
         "evidence path must be a repository-relative path without `..`: {path}"
     );
-    ensure!(repo_path(path).is_file(), "missing evidence file: {path}");
+    let file = repo_path(path);
+    ensure!(
+        file.is_file()
+            && file
+                .canonicalize()?
+                .starts_with(repo_path("").canonicalize()?),
+        "missing or external evidence file: {path}"
+    );
     Ok(())
 }
 
@@ -206,6 +255,9 @@ fn benchmark_command(experiment: &Experiment) -> String {
     }
     if experiment.average == Some(true) {
         command.push_str(" --average");
+    }
+    if experiment.case == "susy" && experiment.features == 8 {
+        command.push_str(" --low-level");
     }
     command
 }
@@ -277,20 +329,29 @@ fn valid_date(date: &str) -> bool {
 }
 
 fn status(row: &CuratedEstimator) -> &'static str {
-    row.checks
-        .iter()
-        .max_by_key(|check| check.date.as_str())
-        .map_or("untested", |check| {
-            if check.status == "passed" {
-                "passed"
-            } else {
-                "failed"
-            }
-        })
+    // A different test passing later must not hide an unresolved failure.
+    let mut latest = BTreeMap::<_, &CheckRecord>::new();
+    for check in &row.checks {
+        let key = (&check.command, &check.test);
+        if latest
+            .get(&key)
+            .is_none_or(|previous| previous.date < check.date)
+        {
+            latest.insert(key, check);
+        }
+    }
+    if latest.is_empty() {
+        "untested"
+    } else if latest.values().any(|check| check.status == "failed") {
+        "failed"
+    } else {
+        "passed"
+    }
 }
 
 fn build() -> Result<Dashboard> {
-    let inventory: Vec<InventoryEntry> = read_json(INVENTORY)?;
+    let inventory = super::catalog::entries()?;
+    let definitions = super::catalog::definitions()?;
     let curated: CuratedFile = read_json(CURATED)?;
     let report: BenchmarkReport = read_json(REPORT)?;
     ensure!(
@@ -301,7 +362,7 @@ fn build() -> Result<Dashboard> {
         !report.system.trim().is_empty() && !report.reference.trim().is_empty(),
         "benchmark report must include both runtime versions"
     );
-    let inventory_names: std::collections::BTreeSet<_> = inventory
+    let inventory_names: BTreeSet<_> = inventory
         .iter()
         .map(|e| (e.module.as_str(), e.name.as_str()))
         .collect();
@@ -336,9 +397,17 @@ fn build() -> Result<Dashboard> {
         let key = (entry.module.clone(), entry.name.clone());
         let curated = curated_by_name.remove(&key);
         let imported = curated.is_some();
-        let source = curated
+        let mut source = curated
             .as_ref()
             .map_or_else(Vec::new, |row| row.source.clone());
+        if entry.source == "core" && source.is_empty() {
+            source.push(
+                definitions
+                    .get(&entry.name)
+                    .with_context(|| format!("missing definition for {}", entry.name))?
+                    .clone(),
+            );
+        }
         let tests = curated
             .as_ref()
             .map_or_else(Vec::new, |row| row.tests.clone());
@@ -362,6 +431,7 @@ fn build() -> Result<Dashboard> {
             checked_path(&theorem.path)?;
             ensure!(
                 !theorem.name.is_empty()
+                    && !theorem.scope.trim().is_empty()
                     && fs::read_to_string(repo_path(&theorem.path))?
                         .lines()
                         .any(|line| {
@@ -376,7 +446,14 @@ fn build() -> Result<Dashboard> {
                 theorem.name
             );
         }
+        let mut recorded = BTreeSet::new();
         for check in &checks {
+            ensure!(
+                recorded.insert((&check.command, &check.test, &check.date)),
+                "ambiguous result for {} on {}",
+                check.test,
+                check.date
+            );
             ensure!(
                 matches!(check.status.as_str(), "passed" | "failed")
                     && valid_date(&check.date)
@@ -386,29 +463,69 @@ fn build() -> Result<Dashboard> {
                     && !check.command.trim().is_empty(),
                 "check needs an explicit result, date, version, sample count, options and command"
             );
+            ensure!(
+                check.report.starts_with("docs/reliability/runs/")
+                    && check.report.ends_with(".txt"),
+                "check output must be an archived text log"
+            );
             checked_path(&check.report)?;
+            let outcome = if check.status == "passed" {
+                "ok"
+            } else {
+                "FAILED"
+            };
+            let line = format!("test {} ... {outcome}", check.test);
+            let log = fs::read_to_string(repo_path(&check.report))?;
+            ensure!(
+                log.lines().any(|row| row == line),
+                "missing recorded result: {line}"
+            );
+            let mut found = false;
+            for path in &tests {
+                if let Some(suite) = path
+                    .strip_prefix("benchmarks/tests/")
+                    .and_then(|s| s.strip_suffix(".rs"))
+                    && check.command == format!("cargo xtask reference {suite}")
+                    && fs::read_to_string(repo_path(path))?
+                        .contains(&format!("fn {}()", check.test))
+                {
+                    found = true;
+                }
+            }
+            ensure!(
+                found,
+                "unknown reference test or reproduction command: {}",
+                check.test
+            );
         }
-        let dates: std::collections::BTreeSet<_> =
-            checks.iter().map(|check| check.date.as_str()).collect();
-        ensure!(
-            dates.len() == checks.len(),
-            "check results for {}.{} need distinct dates to establish ordering",
-            entry.module,
-            entry.name
-        );
         if let Some(curated) = &curated {
+            let mut seen = BTreeSet::new();
             for reference in &curated.benchmarks {
                 let report_path = benchmark_report_path(reference)?;
+                ensure!(
+                    seen.insert((report_path, &reference.case)),
+                    "duplicate run: {report_path} {}",
+                    reference.case
+                );
+                if let Some(revision) = &reference.revision {
+                    ensure!(
+                        (7..=40).contains(&revision.len())
+                            && revision.bytes().all(|c| c.is_ascii_hexdigit()),
+                        "invalid revision: {revision}"
+                    );
+                }
                 let report = if report_path == REPORT {
                     report.clone()
                 } else {
                     read_json(report_path)?
                 };
                 ensure!(
-                    !report.system.trim().is_empty() && !report.reference.trim().is_empty(),
-                    "benchmark report must include both runtime versions: {report_path}"
+                    !report.quick
+                        && !report.system.trim().is_empty()
+                        && !report.reference.trim().is_empty(),
+                    "expected a full report with both runtime versions: {report_path}"
                 );
-                let cases: std::collections::BTreeSet<_> = report
+                let cases: BTreeSet<_> = report
                     .experiments
                     .iter()
                     .map(|experiment| experiment.case.as_str())
@@ -428,6 +545,7 @@ fn build() -> Result<Dashboard> {
                         && experiment.test > 0
                         && experiment.features > 0
                         && experiment.repeats > 0
+                        && experiment.threads > 0
                         && !experiment.parameters.trim().is_empty()
                         && !experiment.scores.is_empty()
                         && experiment.scores.iter().all(|score| {
@@ -437,13 +555,19 @@ fn build() -> Result<Dashboard> {
                                 && score.dummy.is_none_or(f64::is_finite)
                         })
                         && !experiment.comparison.name.trim().is_empty(),
-                    "benchmark {} names {}, not {}",
-                    reference.case,
-                    experiment.model,
+                    "invalid dimensions, scores or model for {} in {report_path}",
                     entry.name
                 );
+                for engine in [&experiment.rust, &experiment.python] {
+                    for phase in [&engine.fit, &engine.inference] {
+                        phase
+                            .validate(experiment.repeats)
+                            .with_context(|| format!("{} in {report_path}", reference.case))?;
+                    }
+                }
                 benchmarks.push(DashboardBenchmark {
                     case: experiment.case.clone(),
+                    revision: reference.revision.clone(),
                     model: experiment.model.clone(),
                     dataset: experiment.name.clone(),
                     train: experiment.train,
@@ -455,11 +579,15 @@ fn build() -> Result<Dashboard> {
                     train_prefix: experiment.train_prefix,
                     batch_rows: experiment.batch_rows,
                     average: experiment.average,
+                    fetch: experiment
+                        .dataset
+                        .as_ref()
+                        .map(|data| format!("cargo xtask dataset fetch {}", data.id)),
                     options: experiment.parameters.clone(),
-                    primary_metric: experiment.scores[0].name.clone(),
-                    rust_score: experiment.scores[0].rust,
-                    upstream_score: experiment.scores[0].python,
-                    dummy_score: experiment.scores[0].dummy,
+                    prepare_ms: experiment.prepare_ms,
+                    rust: experiment.rust.clone(),
+                    python: experiment.python.clone(),
+                    scores: experiment.scores.clone(),
                     output_gap_name: experiment.comparison.name.clone(),
                     output_gap: experiment.comparison.value,
                     date: iso_date(report.unix_seconds),
@@ -474,6 +602,8 @@ fn build() -> Result<Dashboard> {
         rows.push(DashboardEstimator {
             module: entry.module,
             name: entry.name,
+            implementation: entry.source,
+            python: entry.python,
             status: current_status,
             imported,
             source,
@@ -499,27 +629,34 @@ fn build() -> Result<Dashboard> {
     })
 }
 
+fn verify_snapshot(saved: &str, generated: &str) -> Result<()> {
+    ensure!(
+        saved == generated,
+        "{DASHBOARD} is stale; run `cargo xtask reliability --write`"
+    );
+    Ok(())
+}
+
 pub fn check(write: bool) -> Result<()> {
-    let generated = serde_json::to_string_pretty(&build()?)? + "\n";
+    let dashboard = build()?;
+    let generated = serde_json::to_string_pretty(&dashboard)? + "\n";
     if write {
         fs::write(repo_path(DASHBOARD), generated)?;
         println!("Wrote {DASHBOARD}");
     } else {
-        ensure!(
-            fs::read_to_string(repo_path(DASHBOARD))
-                .with_context(|| format!("reading {DASHBOARD}"))?
-                == generated,
-            "{DASHBOARD} is stale; run `cargo xtask reliability --write`"
-        );
-        let dashboard: serde_json::Value = read_json(DASHBOARD)?;
+        verify_snapshot(
+            &fs::read_to_string(repo_path(DASHBOARD))
+                .with_context(|| format!("reading {DASHBOARD}"))?,
+            &generated,
+        )?;
         println!(
             "{} paths · {} imported · {} unknown · {} untested · {} passed · {} failed",
-            dashboard["inventory_count"],
-            dashboard["imported_count"],
-            dashboard["unknown_count"],
-            dashboard["untested_count"],
-            dashboard["passed_count"],
-            dashboard["failed_count"]
+            dashboard.inventory_count,
+            dashboard.imported_count,
+            dashboard.unknown_count,
+            dashboard.untested_count,
+            dashboard.passed_count,
+            dashboard.failed_count
         );
     }
     Ok(())
@@ -531,19 +668,41 @@ mod tests {
 
     #[test]
     fn checked_in_evidence_is_complete_and_referenceable() {
-        let dashboard = build().unwrap();
+        let mut dashboard = build().unwrap();
         assert_eq!(dashboard.inventory_count, 207);
-        assert_eq!(dashboard.imported_count, 7);
-        assert_eq!(dashboard.unknown_count, 200);
-        assert_eq!(dashboard.untested_count, 7);
-        assert_eq!(dashboard.passed_count, 0);
-        assert_eq!(dashboard.failed_count, 0);
-        assert!(
-            dashboard
-                .estimators
-                .iter()
-                .all(|row| { row.status == "unknown" || row.status == "untested" })
+        assert_eq!(dashboard.unknown_count + dashboard.imported_count, 207);
+        assert_eq!(
+            dashboard.passed_count + dashboard.failed_count + dashboard.untested_count,
+            dashboard.imported_count
         );
+        let knn = dashboard
+            .estimators
+            .iter()
+            .find(|row| row.name == "KNeighborsClassifier")
+            .unwrap();
+        assert!(
+            knn.benchmarks.iter().any(|item| item.case == "mnist-knn"
+                && item.train == 60_000
+                && item.test == 10_000)
+        );
+        assert!(
+            knn.theorems
+                .iter()
+                .any(|item| item.name == "panel_distance")
+        );
+        // A changed measurement must invalidate the saved page even when
+        // no estimator or case name has changed.
+        let saved = fs::read_to_string(repo_path(DASHBOARD)).unwrap();
+        let snapshot = |d: &Dashboard| serde_json::to_string_pretty(d).unwrap() + "\n";
+        verify_snapshot(&saved, &snapshot(&dashboard)).unwrap();
+        let run = dashboard
+            .estimators
+            .iter_mut()
+            .flat_map(|e| &mut e.benchmarks)
+            .next()
+            .unwrap();
+        run.scores[0].rust += 1.;
+        assert!(verify_snapshot(&saved, &snapshot(&dashboard)).is_err());
     }
 
     #[test]
@@ -558,8 +717,9 @@ mod tests {
             checks: vec![],
         };
         assert_eq!(status(&estimator), "untested");
-        let with_result = CuratedEstimator {
+        let mut with_result = CuratedEstimator {
             checks: vec![CheckRecord {
+                test: "test".into(),
                 status: "passed".into(),
                 date: "2026-12-14".into(),
                 version: "1".into(),
@@ -570,6 +730,19 @@ mod tests {
             }],
             ..estimator
         };
+        assert_eq!(status(&with_result), "passed");
+        let mut failed = with_result.checks[0].clone();
+        failed.status = "failed".into();
+        failed.date = "2026-12-15".into();
+        with_result.checks.insert(0, failed);
+        assert_eq!(status(&with_result), "failed");
+        let mut other = with_result.checks[1].clone();
+        other.date = "2026-12-16".into();
+        other.test = "unrelated".into();
+        with_result.checks.push(other.clone());
+        assert_eq!(status(&with_result), "failed");
+        other.test = "test".into();
+        with_result.checks.push(other);
         assert_eq!(status(&with_result), "passed");
     }
 
@@ -600,6 +773,7 @@ mod tests {
             benchmark_report_path(&BenchmarkRef {
                 case: "ridge".into(),
                 report: None,
+                revision: None,
             })
             .unwrap(),
             REPORT
@@ -608,6 +782,7 @@ mod tests {
             benchmark_report_path(&BenchmarkRef {
                 case: "ridge".into(),
                 report: Some("docs/reliability/runs/../../report.json".into()),
+                revision: None,
             })
             .is_err()
         );
@@ -615,41 +790,27 @@ mod tests {
             benchmark_report_path(&BenchmarkRef {
                 case: "ridge".into(),
                 report: Some("docs/reliability/runs/sub/report.json".into()),
+                revision: None,
             })
             .is_err()
         );
     }
 
     #[test]
-    fn reproduction_command_uses_job_fields_without_low_level_mode() {
-        let experiment = Experiment {
-            case: "criteo".into(),
-            model: "SGDClassifier".into(),
-            name: "Criteo".into(),
-            train: 45_340_617,
-            test: 500_000,
-            features: 1_048_589,
-            seed: 42,
-            threads: 1,
-            repeats: 3,
-            parameters: "averaged".into(),
-            train_prefix: Some(45_340_617),
-            batch_rows: Some(8192),
-            average: Some(false),
-            scores: vec![],
-            comparison: Comparison {
-                name: "gap".into(),
-                value: 0.0,
-            },
-        };
+    fn reproduction_command_uses_job_fields() {
+        let report: BenchmarkReport =
+            read_json("docs/reliability/runs/susy-t4-100000.json").unwrap();
+        let mut experiment = report.experiments.into_iter().next().unwrap();
         assert_eq!(
             benchmark_command(&experiment),
-            "cargo xtask benchmark criteo --seed 42 --threads 1 --repeats 3 --train-rows 45340617 --batch-rows 8192"
+            "cargo xtask benchmark susy --seed 42 --threads 4 --repeats 3 --train-rows 100000 --batch-rows 8192"
         );
-        let averaged = Experiment {
-            average: Some(true),
-            ..experiment
-        };
-        assert!(benchmark_command(&averaged).ends_with("--batch-rows 8192 --average"));
+        experiment.average = Some(true);
+        experiment.features = 8;
+        assert!(
+            benchmark_command(&experiment).ends_with("--batch-rows 8192 --average --low-level")
+        );
+        experiment.rust.fit.median_ms *= 2.;
+        assert!(experiment.rust.fit.validate(experiment.repeats).is_err());
     }
 }

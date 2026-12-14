@@ -22,6 +22,13 @@ cargo xtask benchmark covertype --threads 1 --repeats 9
 | Fashion-MNIST 5-NN | 58.632 → 9.998 s | 728.88 → 731.61 | 2.31 → 5.59 | 0.855400 | 2.381 s |
 | Covertype SGD | 12.135 → 7.277 ms | 260.89 → 260.89 | 7.19 → 7.16 | 0.712572 | 4.745 ms |
 
+Raw trials (JSON): MNIST [before](reliability/runs/mnist-knn-before.json) /
+[after](reliability/runs/mnist-knn.json), Fashion-MNIST
+[before](reliability/runs/fashion-mnist-knn-before.json) /
+[after](reliability/runs/fashion-mnist-knn.json), Covertype
+[before](reliability/runs/covertype-before.json) /
+[after](reliability/runs/covertype.json).
+
 All labels matched scikit-learn in both builds. The images have 784
 features, 60,000 training and 10,000 test rows. Each pass still compares
 600 million pairs. A full matrix of `f64` distances would take 4.8 GB.
@@ -42,6 +49,8 @@ were rejected. YearPredictionMSD (463,715 training rows, 90 features,
 8,192-row updates, three repeats) took 402.9 / 361.3 ms to fit at one / two
 threads with 13.92 / 13.45 MiB peak and 7.47 / 7.00 MiB extra. Both achieved
 RMSE 9.510161 and maximum absolute prediction difference below 8e-12.
+Compare [one worker](reliability/runs/year.json) with
+[two](reliability/runs/year-t2.json).
 
 ## What stays bounded when training rows grow?
 
@@ -62,6 +71,8 @@ cargo xtask benchmark higgs --batch-rows 8192 --threads 1 --repeats 3
 | HIGGS | 1,000,000 | 73.78 / 64.40 | 241.0 / 549.1 | 12.58 (6.11) | 10.81 (4.34) | 0.660482 |
 | HIGGS | 10,500,000 | 73.26 / 237.66 | 2,541.9 / 6,892.1 | 12.66 (6.16) | 10.83 (4.34) | 0.666188 |
 
+Search for HIGGS or SUSY in the [evidence dashboard](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/)
+to inspect all twelve reports by training size and thread budget.
 Parentheses show the part of the peak above the baseline. Probability
 differences from scikit-learn were below 5e-15 throughout. Locating the
 fixed test tail requires reading the compressed stream even with a short

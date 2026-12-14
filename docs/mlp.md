@@ -68,3 +68,8 @@ reduced measured extra fit RSS from 409 MiB to about 6 MiB. Targets are
 still stored as a dense class indicator matrix. These are local M5 Pro
 measurements with profiled warm-ups; expect different timings on other
 machines or when changing the optimizer or batch order.
+
+Raw trials (JSON): MNIST [before](reliability/runs/mnist-mlp-before.json) /
+[after](reliability/runs/mnist-mlp.json), Fashion-MNIST
+[before](reliability/runs/fashion-mnist-mlp-before.json) /
+[after](reliability/runs/fashion-mnist-mlp.json).
