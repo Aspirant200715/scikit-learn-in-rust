@@ -919,7 +919,9 @@ midpoints. [Weighted and wide-output checks →](tests/discretization.rs)
 `SplineTransformer` creates smooth features for a linear model. Use periodic
 splines for a clock or calendar. Each reading activates at most `degree + 1`
 basis functions. `transform_sparse` evaluates just those functions, without
-a square coefficient table. Degree-one linear extrapolation uses each
+a square coefficient table. The [million-row example](BENCHMARKS.md#a-million-rows-of-sparse-preprocessing)
+used **71.63 MiB of CSR buffers** for 100,003 output columns.
+Degree-one linear extrapolation uses each
 column's own boundary intervals. This matches independent one-column
 scikit-learn 1.10 fits; its multi-column loop changes the degree after
 the first feature. [Periodic and sparse checks →](tests/splines.rs)

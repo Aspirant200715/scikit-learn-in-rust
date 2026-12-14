@@ -63,6 +63,34 @@ state for `p` features. Large, narrow batches are split into at most 64 shards.
 Training costs O(np² + p³); streaming helps with row count, not extremely wide
 data. Consider sparse operations or SGD for high-dimensional features.
 
+## A million rows of sparse preprocessing
+
+```sh
+cargo run --release --locked --example wide_preprocessing
+```
+
+The [Rust example](examples/wide_preprocessing.rs) permutes a million
+distinct values in (0, 1). It fits two maps to the endpoints, then times
+their transforms, including allocation and CSR validation. A local macOS
+arm64 run with rustc 1.100.1 measured these medians after one warm-up:
+
+| Transform | Columns | Stored entries | CSR buffers | Dense `f64` equivalent | Median of 7 |
+|---|---:|---:|---:|---:|---:|
+| Cubic splines | 100,003 | 4,000,000 | 71.63 MiB | 800.024 GB | 54.957 ms |
+| One-hot uniform bins | 100,000 | 1,000,000 | 23.26 MiB | 800.000 GB | 19.242 ms |
+
+The example checks that each row sums to one. Buffer sizes use the allocated
+capacities of the values, column indices and row offsets. They exclude the
+input, fitted map and other process memory. The dense sizes are calculated.
+
+Finally, the same input serves as a million unique category IDs for
+leave-one-out target encoding. Each category disappears from its own
+training fold, so its expected encoding is the mean of the other 999,999
+targets. Fitting the map and returning all cross-fitted values took
+**101.052 ms** (median of seven); the largest absolute error was
+**2.442 × 10⁻¹³**. Prefix and suffix moments avoid a table with a
+trillion category–fold pairs.
+
 ## A wide text vocabulary
 
 ```sh
