@@ -202,4 +202,17 @@ theorem majority_errors (ys : List Nat) (mode other : Nat)
   have ho := complement other ys
   omega
 
+-- For one class the denominator of F1 is actual + predicted. The three
+-- sufficient counts (actual, predicted and correct) add across batches.
+def classCounts (rows : List (Nat × Nat)) (k : Nat) : Nat × Nat × Nat :=
+  (rows.countP (fun r => r.1 == k), rows.countP (fun r => r.2 == k),
+    rows.countP (fun r => r.1 == k && r.2 == k))
+
+theorem class_counts_merge (a b : List (Nat × Nat)) (k : Nat) :
+    classCounts (a ++ b) k =
+      ((classCounts a k).1 + (classCounts b k).1,
+       (classCounts a k).2.1 + (classCounts b k).2.1,
+       (classCounts a k).2.2 + (classCounts b k).2.2) := by
+  simp [classCounts, List.countP_append]
+
 end Baselines
