@@ -2,7 +2,8 @@ use super::{X, features::Input, invalid};
 use numpy::{IntoPyArray, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::decomposition::{
-    CodingAlgorithm, DictionaryLearning, DictionaryMethod, SparseCoding, SparsePCA,
+    CodingAlgorithm, DictionaryLearning, DictionaryMethod, MiniBatchDictionaryLearning,
+    MiniBatchSparsePCA, SparseAxes as CoreSparseAxes, SparseCoder, SparseCoding, SparsePCA,
     SparseProjection,
 };
 
@@ -144,5 +145,102 @@ impl SparseAxes {
             .detach(|| self.0.inverse_transform(&z))
             .map_err(invalid)?;
         Ok(x.into_pyarray(py))
+    }
+}
+
+#[pyclass(frozen)]
+pub struct MiniBatchDict(SparseCoder);
+
+#[pymethods]
+impl MiniBatchDict {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: X<'_>,
+        n_components: usize,
+        alpha: f64,
+        batch_size: usize,
+        epochs: usize,
+        seed: u64,
+    ) -> PyResult<Self> {
+        let cfg = MiniBatchDictionaryLearning {
+            n_components,
+            alpha,
+            batch_size,
+            epochs,
+            seed,
+        };
+        let x = x.as_array().to_owned();
+        py.detach(|| cfg.fit(&x)).map(Self).map_err(invalid)
+    }
+
+    fn components<'py>(&self, py: Python<'py>) -> Array<'py> {
+        self.0.dictionary.to_pyarray(py)
+    }
+
+    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Array<'py>> {
+        let x = x.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.transform(&x))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+
+    fn inverse<'py>(&self, py: Python<'py>, z: X<'_>) -> PyResult<Array<'py>> {
+        let z = z.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.inverse_transform(&z))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
+
+#[pyclass(frozen)]
+pub struct MiniBatchSparseAxes(CoreSparseAxes);
+
+#[pymethods]
+impl MiniBatchSparseAxes {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: X<'_>,
+        n_components: usize,
+        alpha: f64,
+        batch_size: usize,
+        epochs: usize,
+        seed: u64,
+    ) -> PyResult<Self> {
+        let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
+            n_components,
+            alpha,
+            batch_size,
+            epochs,
+            seed,
+        });
+        let x = x.as_array().to_owned();
+        py.detach(|| cfg.fit(&x)).map(Self).map_err(invalid)
+    }
+
+    fn components<'py>(&self, py: Python<'py>) -> Array<'py> {
+        self.0.components.to_pyarray(py)
+    }
+
+    fn mean<'py>(&self, py: Python<'py>) -> Bound<'py, numpy::PyArray1<f64>> {
+        self.0.mean().to_pyarray(py)
+    }
+
+    fn transform<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Array<'py>> {
+        Ok(py
+            .detach(|| self.0.transform(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+
+    fn inverse<'py>(&self, py: Python<'py>, z: X<'_>) -> PyResult<Array<'py>> {
+        let z = z.as_array().to_owned();
+        Ok(py
+            .detach(|| self.0.inverse_transform(&z))
+            .map_err(invalid)?
+            .into_pyarray(py))
     }
 }

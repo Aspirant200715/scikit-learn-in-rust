@@ -1,10 +1,13 @@
 use super::{Classes, X, Y, invalid};
-use numpy::IntoPyArray;
+use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
     csr::{CsrMatrix, Features},
-    feature_extraction::{CountVectorizer, TfidfTransformer, TfidfVectorizer},
+    feature_extraction::{
+        CountVectorizer, DictVectorizer, FeatureHasher, HashingVectorizer, PatchExtractor, Record,
+        TfidfTransformer, TfidfVectorizer,
+    },
 };
 
 enum Storage {
@@ -142,4 +145,62 @@ impl Tfidf {
             .map_err(invalid)?;
         output(py, z, sparse)
     }
+}
+
+#[pyclass(frozen)]
+pub struct DictVec(DictVectorizer);
+
+#[pymethods]
+impl DictVec {
+    #[new]
+    fn new(py: Python<'_>, rows: Vec<Record>) -> Self {
+        py.detach(|| Self(DictVectorizer::fit(&rows)))
+    }
+
+    fn vocabulary(&self) -> Vec<String> {
+        self.0.vocabulary.clone()
+    }
+
+    fn transform<'py>(&self, py: Python<'py>, rows: Vec<Record>) -> Bound<'py, PyArray2<f64>> {
+        py.detach(|| self.0.transform(&rows)).into_pyarray(py)
+    }
+}
+
+#[pyfunction]
+pub fn hash_features<'py>(
+    py: Python<'py>,
+    rows: Vec<Record>,
+    n_features: usize,
+    sparse: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let x = py
+        .detach(|| FeatureHasher(n_features).transform_sparse(&rows))
+        .map_err(invalid)?;
+    output(py, x, sparse)
+}
+
+#[pyfunction]
+pub fn hash_text<'py>(
+    py: Python<'py>,
+    docs: Vec<String>,
+    n_features: usize,
+    sparse: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let x = py
+        .detach(|| HashingVectorizer(n_features).transform_sparse(&docs))
+        .map_err(invalid)?;
+    output(py, x, sparse)
+}
+
+#[pyfunction]
+pub fn extract_patches<'py>(
+    py: Python<'py>,
+    image: X<'_>,
+    patch_size: (usize, usize),
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    let image = image.as_array().to_owned();
+    Ok(py
+        .detach(|| PatchExtractor(patch_size.0, patch_size.1).transform(&image))
+        .map_err(invalid)?
+        .into_pyarray(py))
 }

@@ -284,3 +284,219 @@ class TargetEncoder(_Transformer):
         if self.target_type_ != "multiclass":
             return names
         return np.asarray([f"{name}_{c}" for name in names for c in self.classes_], dtype=object)
+
+
+class PolynomialFeatures(_Transformer):
+    """Generate polynomial and interaction features."""
+    _params = ("degree", "interaction_only", "include_bias")
+
+    def __init__(self, degree=2, *, interaction_only=False, include_bias=True):
+        self.degree = degree
+        self.interaction_only = interaction_only
+        self.include_bias = include_bias
+
+    def fit(self, X, y=None):
+        x = _features(X)
+        if isinstance(self.degree, tuple):
+            min_deg, max_deg = int(self.degree[0]), int(self.degree[1])
+        else:
+            min_deg, max_deg = 0, int(self.degree)
+        model = _native.Poly(x, max_deg, min_deg, bool(self.interaction_only), bool(self.include_bias))
+        self.n_output_features_ = model.n_features_out()
+        self.powers_ = model.powers()
+        return self._store(model, x)
+
+    def transform(self, X):
+        from scipy.sparse import issparse
+        sparse = issparse(X)
+        return _unpack(self._fitted().transform(_features(X), sparse))
+
+
+def _to_seq_list(y):
+    arr = np.asarray(y)
+    if arr.ndim != 1:
+        raise ValueError("Expected 1D array")
+    return arr.tolist(), arr.dtype
+
+
+def _to_table_list(X):
+    if isinstance(X, np.ndarray):
+        if X.ndim != 2:
+            raise ValueError("Expected 2D array")
+        return X.tolist(), X.dtype
+    rows = [list(r) for r in X]
+    if not rows or not rows[0]:
+        raise ValueError("Expected non-empty 2D array")
+    return rows, np.dtype(object)
+
+
+class LabelEncoder(_Transformer):
+    """Encode target labels with value between 0 and n_classes-1."""
+    def fit(self, y):
+        seq, dtype = _to_seq_list(y)
+        model = _native.LabelEnc(seq)
+        self._dtype = dtype
+        self.classes_ = np.asarray(model.classes(), dtype=dtype if dtype.kind in "iuSU" else None)
+        self._model = model
+        return self
+
+    def transform(self, y):
+        seq, _ = _to_seq_list(y)
+        return self._fitted().transform(seq).astype(np.intp)
+
+    def fit_transform(self, y):
+        return self.fit(y).transform(y)
+
+    def inverse_transform(self, y):
+        codes = np.asarray(y, dtype=np.uintp)
+        out = self._fitted().inverse(codes)
+        return np.asarray(out, dtype=self.classes_.dtype)
+
+
+class LabelBinarizer(_Transformer):
+    """Binarize labels in a one-vs-all fashion."""
+    _params = ("neg_label", "pos_label", "sparse_output")
+
+    def __init__(self, *, neg_label=0, pos_label=1, sparse_output=False):
+        self.neg_label = neg_label
+        self.pos_label = pos_label
+        self.sparse_output = sparse_output
+
+    def fit(self, y):
+        seq, dtype = _to_seq_list(y)
+        model = _native.LabelBin(seq, float(self.neg_label), float(self.pos_label))
+        self.classes_ = np.asarray(model.classes(), dtype=dtype if dtype.kind in "iuSU" else None)
+        self.y_type_ = "binary" if len(self.classes_) <= 2 else "multiclass"
+        self.sparse_input_ = False
+        self._model = model
+        return self
+
+    def transform(self, y):
+        seq, _ = _to_seq_list(y)
+        return _unpack(self._fitted().transform(seq, bool(self.sparse_output)))
+
+    def fit_transform(self, y):
+        return self.fit(y).transform(y)
+
+    def inverse_transform(self, Y, threshold=None):
+        arr = _array(Y)
+        if arr.ndim == 1:
+            arr = arr[:, None]
+        out = self._fitted().inverse(arr, None if threshold is None else float(threshold))
+        return np.asarray(out, dtype=self.classes_.dtype)
+
+
+class MultiLabelBinarizer(_Transformer):
+    """Transform between iterable of iterables and a multilabel format."""
+    _params = ("sparse_output",)
+
+    def __init__(self, *, sparse_output=False):
+        self.sparse_output = sparse_output
+
+    def fit(self, y):
+        rows = [list(r) for r in y]
+        model = _native.MultiLabelBin(rows)
+        self.classes_ = np.asarray(model.classes())
+        self._model = model
+        return self
+
+    def transform(self, y):
+        rows = [list(r) for r in y]
+        return _unpack(self._fitted().transform(rows, bool(self.sparse_output)))
+
+    def fit_transform(self, y):
+        return self.fit(y).transform(y)
+
+    def inverse_transform(self, yt):
+        return [tuple(r) for r in self._fitted().inverse(_features(yt))]
+
+
+class OrdinalEncoder(_Transformer):
+    """Encode categorical features as an integer array."""
+    _params = ("handle_unknown", "unknown_value")
+
+    def __init__(self, *, handle_unknown="error", unknown_value=None):
+        self.handle_unknown = handle_unknown
+        self.unknown_value = unknown_value
+
+    def fit(self, X, y=None):
+        if self.handle_unknown not in ("error", "use_encoded_value"):
+            raise ValueError("handle_unknown must be 'error' or 'use_encoded_value'")
+        if self.handle_unknown == "use_encoded_value":
+            if self.unknown_value is None or isinstance(self.unknown_value, bool) or not isinstance(
+                self.unknown_value, (int, float, np.integer, np.floating)
+            ):
+                raise ValueError("unknown_value must be an integer or np.nan when handle_unknown='use_encoded_value'")
+            unk = float(self.unknown_value)
+        else:
+            if self.unknown_value is not None:
+                raise ValueError("unknown_value should be None when handle_unknown='error'")
+            unk = None
+        table, dtype = _to_table_list(X)
+        model = _native.OrdinalEnc(table, unk)
+        self._dtype = dtype
+        self.categories_ = [np.asarray(c, dtype=dtype if dtype.kind in "iuSU" else None) for c in model.categories()]
+        self._model = model
+        self.n_features_in_ = len(self.categories_)
+        return self
+
+    def transform(self, X):
+        table, _ = _to_table_list(X)
+        return self._fitted().transform(table)
+
+    def inverse_transform(self, X):
+        return np.asarray(self._fitted().inverse(_array(X)), dtype=object)
+
+
+class OneHotEncoder(_Transformer):
+    """Encode categorical features as a one-hot numeric array."""
+    _params = ("drop", "sparse_output", "handle_unknown")
+
+    def __init__(self, *, drop=None, sparse_output=True, handle_unknown="error"):
+        self.drop = drop
+        self.sparse_output = sparse_output
+        self.handle_unknown = handle_unknown
+
+    def fit(self, X, y=None):
+        table, dtype = _to_table_list(X)
+        ignore = self.handle_unknown == "ignore"
+        if self.handle_unknown not in ("error", "ignore"):
+            raise ValueError("handle_unknown must be 'error' or 'ignore'")
+        model = _native.OneHotEnc(table, self.drop, ignore)
+        self.categories_ = [np.asarray(c, dtype=dtype if dtype.kind in "iuSU" else None) for c in model.categories()]
+        self._model = model
+        self.n_features_in_ = len(self.categories_)
+        return self
+
+    def transform(self, X):
+        table, _ = _to_table_list(X)
+        return _unpack(self._fitted().transform(table, bool(self.sparse_output)))
+
+    def inverse_transform(self, X):
+        return np.asarray(self._fitted().inverse(_features(X)), dtype=object)
+
+
+class FunctionTransformer(_Transformer):
+    """Constructs a transformer from an arbitrary callable."""
+    _params = ("func", "inverse_func", "validate")
+
+    def __init__(self, func=None, inverse_func=None, *, validate=False):
+        self.func = func
+        self.inverse_func = inverse_func
+        self.validate = validate
+
+    def fit(self, X, y=None):
+        if self.validate:
+            x = _array(X)
+            self.n_features_in_ = x.shape[1]
+        elif hasattr(X, "shape") and len(X.shape) == 2:
+            self.n_features_in_ = X.shape[1]
+        return self
+
+    def transform(self, X):
+        x = _array(X) if self.validate else X
+        return x if self.func is None else self.func(x)
+
+    def inverse_transform(self, X):
+        x = _array(X) if self.validate else X
+        return x if self.inverse_func is None else self.inverse_func(x)

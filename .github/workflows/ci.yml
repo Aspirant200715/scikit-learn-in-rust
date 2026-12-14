@@ -50,10 +50,15 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v7
       - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update -qq
+      - run: sudo apt-get install -y libopenblas-dev
       - run: cargo clippy --locked --package sklearn-rust-python --all-targets -- -D warnings
+      - run: cargo clippy --locked --package sklearn-rust-python --all-targets --features full -- -D warnings
       - run: uv venv --python 3.12
       # sklearn 1.10's HDBSCAN epsilon traversal uses NumPy's legacy scalar coercion.
-      - run: uv pip install . pytest scikit-learn==1.10.0 'numpy>=2.3,<2.4'
+      - run: uv pip install . pytest 'scikit-learn==1.10.0' 'numpy>=2.3,<2.4' scipy maturin
+      - run: uv run --no-project pytest -q tests
+      - run: uv run --no-project maturin develop --release --features full
       - run: uv run --no-project pytest -q tests
       - run: cargo test --locked -p xtask --test benchmarks -- --ignored
   lean:
