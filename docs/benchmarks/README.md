@@ -10,32 +10,32 @@ Times are milliseconds per batch. RAM is sampled peak process RSS in MiB, includ
 
 | Experiment | Train / test × features | Engine | Fit ms | Test ms | Fit RAM | Test RAM | Test rows/s |
 |---|---|---|---:|---:|---:|---:|---:|
-| Energy demand | 100000 / 20000 × 16 | Rust | 3.3756 | 0.1232 | 20.22 | 22.83 | 162381157 |
-| Energy demand | 100000 / 20000 × 16 | Python | 2.3501 | 0.0983 | 141.42 | 143.89 | 203562341 |
-| Customer churn | 50000 / 10000 × 12 | Rust | 33.3132 | 0.4403 | 12.56 | 13.27 | 22712252 |
-| Customer churn | 50000 / 10000 × 12 | Python | 7.7468 | 0.1097 | 122.52 | 122.55 | 91150225 |
-| Handwritten digits | 1437 / 360 × 64 | Rust | 0.0365 | 20.3261 | 8.38 | 8.94 | 17711 |
-| Handwritten digits | 1437 / 360 × 64 | Python | 0.1575 | 1.2333 | 119.95 | 121.19 | 291902 |
-| Delivery zones | 40000 / 10000 × 2 | Rust | 2.5667 | 0.1725 | 8.77 | 8.81 | 57956903 |
-| Delivery zones | 40000 / 10000 × 2 | Python | 2.2414 | 0.0959 | 127.08 | 127.11 | 104256805 |
-| Sensor calibration | 200000 / 50000 × 16 | Rust | 2.7683 | 0.4976 | 30.95 | 43.28 | 100477267 |
-| Sensor calibration | 200000 / 50000 × 16 | Python | 9.8237 | 1.0028 | 155.41 | 167.66 | 49860789 |
-| Sensor density | 10000 / 512 × 4 | Rust | 0.0138 | 26.3613 | 6.91 | 7.19 | 19422 |
-| Sensor density | 10000 / 512 × 4 | Python | 1.0313 | 112.8142 | 119.50 | 119.59 | 4538 |
-| House prices | 10000 / 2000 × 8 | Rust | 114.3235 | 1.2900 | 9.14 | 9.89 | 1550437 |
-| House prices | 10000 / 2000 × 8 | Python | 282.1715 | 2.3955 | 126.59 | 127.08 | 834913 |
+| Energy demand | 100000 / 20000 × 16 | Rust | 2.5741 | 0.0724 | 19.88 | 22.48 | 276178245 |
+| Energy demand | 100000 / 20000 × 16 | Python | 2.2719 | 0.0994 | 141.09 | 143.59 | 201174861 |
+| Customer churn | 50000 / 10000 × 12 | Rust | 8.8688 | 0.0945 | 12.44 | 12.53 | 105773096 |
+| Customer churn | 50000 / 10000 × 12 | Python | 7.8282 | 0.1097 | 122.47 | 122.50 | 91185133 |
+| Handwritten digits | 1437 / 360 × 64 | Rust | 0.0208 | 3.5444 | 8.41 | 8.91 | 101568 |
+| Handwritten digits | 1437 / 360 × 64 | Python | 0.1399 | 1.0949 | 119.95 | 120.62 | 328792 |
+| Delivery zones | 40000 / 10000 × 2 | Rust | 1.1780 | 0.0436 | 8.06 | 8.14 | 229226361 |
+| Delivery zones | 40000 / 10000 × 2 | Python | 2.0730 | 0.0837 | 126.66 | 126.66 | 119462895 |
+| Sensor calibration | 200000 / 50000 × 16 | Rust | 2.2640 | 0.3617 | 30.98 | 43.31 | 138233050 |
+| Sensor calibration | 200000 / 50000 × 16 | Python | 8.1125 | 0.7429 | 155.86 | 168.11 | 67306074 |
+| Sensor density | 10000 / 512 × 4 | Rust | 0.0077 | 26.1856 | 6.91 | 7.14 | 19553 |
+| Sensor density | 10000 / 512 × 4 | Python | 1.0125 | 114.2522 | 119.09 | 119.17 | 4481 |
+| House prices | 10000 / 2000 × 8 | Rust | 116.8192 | 1.2710 | 9.84 | 10.73 | 1573564 |
+| House prices | 10000 / 2000 × 8 | Python | 289.1769 | 2.0483 | 126.75 | 127.30 | 976423 |
 
 ## Relative time and prediction agreement
 
 | Model | Settings | Fit ratio | Test ratio | Output check |
 |---|---|---:|---:|---|
-| Ridge | α = 1, intercept | 0.696× | 0.798× | Max absolute gap: 2.9843e-13 |
-| LogisticRegression | L-BFGS, C = 1, tol = 1e-7, predict_proba | 0.233× | 0.249× | Max absolute gap: 4.4780e-7 |
-| KNeighborsClassifier | UCI digits, k = 5, uniform Euclidean vote | 4.310× | 0.061× | Label agreement: 1.0000e0 |
-| KMeans | 4 fixed initial centers, one Lloyd run, tol = 1e-4 | 0.873× | 0.556× | Partition ARI: 1.0000e0 |
-| StandardScaler | Center and scale, transform held-out rows | 3.549× | 2.015× | Max absolute gap: 4.2810e-13 |
-| KernelDensity | Exact Gaussian, h = 0.45, score_samples | 74.556× | 4.280× | Max absolute gap: 1.4637e-12 |
-| RandomForestRegressor | 16 bootstrap trees, depth ≤ 10, all features | 2.468× | 1.857× | Prediction gap RMSE: 6.8699e0 |
+| Ridge | α = 1, intercept | 0.883× | 1.373× | Max absolute gap: 2.9843e-13 |
+| LogisticRegression | L-BFGS, C = 1, tol = 1e-7, predict_proba | 0.883× | 1.160× | Max absolute gap: 4.4780e-7 |
+| KNeighborsClassifier | UCI digits, k = 5, uniform Euclidean vote | 6.741× | 0.309× | Label agreement: 1.0000e0 |
+| KMeans | 4 fixed initial centers, one Lloyd run, tol = 1e-4 | 1.760× | 1.919× | Partition ARI: 1.0000e0 |
+| StandardScaler | Center and scale, transform held-out rows | 3.583× | 2.054× | Max absolute gap: 4.2810e-13 |
+| KernelDensity | Exact Gaussian, h = 0.45, score_samples | 131.357× | 4.363× | Max absolute gap: 1.4637e-12 |
+| RandomForestRegressor | 16 bootstrap trees, depth ≤ 10, all features | 2.475× | 1.612× | Prediction gap RMSE: 6.8699e0 |
 
 ## Held-out quality
 

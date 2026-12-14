@@ -57,7 +57,7 @@ the full digits split.
 | `kde` | Estimate the density of standard Gaussian sensor readings | 10,000 / 512 × 4 | Mean log density, MAE against the known log density |
 | `forest` | Predict nonlinear house prices using 16 depth-limited trees | 10,000 / 2,000 × 8 | RMSE, MAE, R² |
 
-### What the measured run shows
+### What this early run shows
 
 Apple M5 Pro, 64 GiB, macOS arm64, rustc 1.100.1, CPython 3.12.16,
 scikit-learn 1.10.0, NumPy 2.3.5, SciPy 1.18.1. Seed 42, **one thread per
@@ -66,25 +66,44 @@ Times are per batch; memory is sampled peak process RSS.
 
 | Workload | Fit ms | Inference ms | Fit MiB | Test MiB |
 |---|---:|---:|---:|---:|
-| Energy demand | 3.376 / 2.350 | 0.123 / 0.098 | 20.22 / 141.42 | 22.83 / 143.89 |
-| Customer churn | 33.313 / 7.747 | 0.440 / 0.110 | 12.56 / 122.52 | 13.27 / 122.55 |
-| Handwritten digits | 0.037 / 0.158 | 20.326 / 1.233 | 8.38 / 119.95 | 8.94 / 121.19 |
-| Delivery zones | 2.567 / 2.241 | 0.173 / 0.096 | 8.77 / 127.08 | 8.81 / 127.11 |
-| Sensor calibration | 2.768 / 9.824 | 0.498 / 1.003 | 30.95 / 155.41 | 43.28 / 167.66 |
-| Sensor density | 0.014 / 1.031 | 26.361 / 112.814 | 6.91 / 119.50 | 7.19 / 119.59 |
-| House prices | 114.323 / 282.172 | 1.290 / 2.395 | 9.14 / 126.59 | 9.89 / 127.08 |
+| Energy demand | 2.574 / 2.272 | 0.072 / 0.099 | 19.88 / 141.09 | 22.48 / 143.59 |
+| Customer churn | 8.869 / 7.828 | 0.095 / 0.110 | 12.44 / 122.47 | 12.53 / 122.50 |
+| Handwritten digits | 0.021 / 0.140 | 3.544 / 1.095 | 8.41 / 119.95 | 8.91 / 120.62 |
+| Delivery zones | 1.178 / 2.073 | 0.044 / 0.084 | 8.06 / 126.66 | 8.14 / 126.66 |
+| Sensor calibration | 2.264 / 8.113 | 0.362 / 0.743 | 30.98 / 155.86 | 43.31 / 168.11 |
+| Sensor density | 0.008 / 1.013 | 26.186 / 114.252 | 6.91 / 119.09 | 7.14 / 119.17 |
+| House prices | 116.819 / 289.177 | 1.271 / 2.048 | 9.84 / 126.75 | 10.73 / 127.30 |
 
 - **Digits:** both predicted the same labels and got 351 of 360 right
-  (97.5%). Rust fit faster, but Python classified the batch about 16.5×
+  (97.5%). Rust fit faster, but Python classified the batch about 3.2×
   faster. How often you refit matters.
-- **Scaling:** Rust fit 3.55× as fast and transformed the test rows 2.02×
-  as fast. The largest difference in transformed values was below `5e-13`.
+- **Scaling:** the largest difference in transformed values was below `5e-13`.
   Both processes grew by **6.125 MiB** during the test call despite very
   different total footprints.
 - **Forests:** Rust and Python achieved R² of **0.8240** and **0.8221**.
   A shared seed does not produce the same bootstrap draws in different
   random number generators. The RMSE between predictions was 6.87, distinct
   from either model's RMSE against the test targets.
+
+### What changed in Rust
+
+Compare the [first snapshot](https://github.com/dmoliveira/scikit-learn-in-rust/blob/87a4d2a/docs/benchmarks/report.json)
+with the [new trials](docs/benchmarks/report.json). These are two Rust runs
+on the same machine and split, using the settings above. Small differences
+can reflect system load or allocator reuse.
+
+| Rust workload | Earlier → current median | What to study |
+|---|---:|---|
+| k-NN prediction | 20.326 → 3.544 ms | [Scan eight queries together](src/neighbors/search.rs) without storing all pairwise distances. Check [ties and extreme norms](tests/neighbors.rs). |
+| Binary logistic fit | 33.313 → 8.869 ms | [Share one exponential](src/logit.rs) between loss and gradient, then [merge gradients in a fixed order](src/linear_model/logistic.rs). |
+| Churn probabilities | 0.440 → 0.095 ms | Write both probabilities directly. The [tail tests](tests/classify.rs) cover confident predictions where subtracting from one loses precision. |
+| K-means fit | 2.567 → 1.178 ms | [Reuse assignments](src/cluster/centroid.rs) and check whether any label changed. Both implementations found the same partition. |
+| Ridge fit | 3.376 → 2.574 ms | [Center one block at a time](src/linear_model.rs) using the shard means. Check the result against [an independent SVD solve](tests/stream.rs). |
+
+For a math exercise, compare the [per-query sum](proofs/Neighbors.lean),
+[binary residual](proofs/Coordinate.lean) and [centered cross-products](proofs/Streaming.lean)
+with their Rust loops. Lean checks the identities; the numerical tests
+exercise rounding, memory layouts and solver tolerances.
 
 ### How the comparison works
 
@@ -173,7 +192,6 @@ this table use only the paired, alternating Python calls.
 
 ```sh
 cargo run --release --locked --example stream
-/usr/bin/time -l target/release/examples/stream  # macOS; use -v on Linux
 ```
 
 This example generates a million rows in chunks of 8,192, trains a single
