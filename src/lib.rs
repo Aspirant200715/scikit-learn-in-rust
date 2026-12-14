@@ -17,6 +17,7 @@ pub type Error = &'static str;
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub mod cluster;
+pub mod compose;
 pub mod covariance;
 pub mod cross_decomposition;
 pub mod csr;
@@ -40,6 +41,7 @@ mod mt19937;
 pub mod naive_bayes;
 pub mod neighbors;
 mod parallel;
+pub mod pipeline;
 pub mod preprocessing;
 pub mod random_projection;
 pub mod semi_supervised;

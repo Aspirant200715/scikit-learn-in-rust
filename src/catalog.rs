@@ -14,10 +14,6 @@ pub use ferrolearn_sparse as sparse;
 pub mod calibration {
     pub use ferrolearn_model_sel::{CalibratedClassifierCV, CalibrationMethod};
 }
-pub mod compose {
-    pub use ferrolearn_model_sel::TransformedTargetRegressor;
-    pub use ferrolearn_preprocess::{ColumnSelector, ColumnTransformer, Remainder};
-}
 pub mod mixture {
     pub use ferrolearn_cluster::{
         BayesianCovType, BayesianGaussianMixture, CovarianceType, GaussianMixture,
@@ -30,10 +26,6 @@ pub mod multioutput {
     pub use ferrolearn_model_sel::{
         ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
     };
-}
-pub mod pipeline {
-    pub use ferrolearn_core::pipeline::*;
-    pub use ferrolearn_model_sel::{FeatureUnion, make_pipeline, make_union};
 }
 pub mod svm {
     pub use ferrolearn_linear::{
