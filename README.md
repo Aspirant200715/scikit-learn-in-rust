@@ -15,11 +15,25 @@ The [million-row ridge example](examples/stream.rs) used **3.94 MiB peak RSS**
 on an Apple M5 Pro. [Measurements and limitations →](BENCHMARKS.md)
 
 **[📘 Open the playbook](https://dmoliveira.github.io/scikit-learn-in-rust/)** ·
+[Visual notebooks](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks) ·
 [3D model lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models) ·
 [Interactive ridge lab](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) ·
 [PCA vs. SVD lab](https://dmoliveira.github.io/scikit-learn-in-rust/#projection) ·
 [Estimator finder](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog) ·
 [Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/)
+
+## 📓 Three-minute Rust notebooks
+
+Play a chart, pause on a prediction, then change the input in Jupyter.
+Each notebook has three steps, two saved figures and a short experiment.
+
+| [One rush hour or two?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/kde.html) | [Where should the shuttle stop?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/kmeans.html) | [Can you trust five stars?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/target-encoding.html) |
+|:---:|:---:|:---:|
+| [![Two arrival peaks](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/kde.svg)](https://dmoliveira.github.io/scikit-learn-in-rust/#book-kde) | [![Fifteen riders and three stops](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/kmeans.svg)](https://dmoliveira.github.io/scikit-learn-in-rust/#book-kmeans) | [![One review versus sixty](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/target-encoding.svg)](https://dmoliveira.github.io/scikit-learn-in-rust/#book-target-encoding) |
+| [Kernel density · .ipynb](notebooks/kde.ipynb) | [K-means · .ipynb](notebooks/kmeans.ipynb) | [Target encoding · .ipynb](notebooks/target-encoding.ipynb) |
+
+[Run in Jupyter →](notebooks/README.md#run-in-jupyter) ·
+[Play all three charts →](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
 
 ## 🔭 Explore models in 3D
 
@@ -27,7 +41,8 @@ on an Apple M5 Pro. [Measurements and limitations →](BENCHMARKS.md)
 |:---:|:---:|:---:|
 | [![Two density peaks](docs/figures/kde.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/kde) | [![Sigmoid probability surface](docs/figures/logistic.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/logistic) | [![Counts within a radius](docs/figures/dbscan.webp)](https://dmoliveira.github.io/scikit-learn-in-rust/#models/dbscan) |
 
-Rotate a surface, tune a parameter, then save your view as a PNG or open
+Press **Play** to sweep a parameter, pause and rotate the surface, then
+save your view as a PNG or open
 the matching Rust and Python lesson. The Three.js lab also covers
 [ridge](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge),
 [leave-one-out error](https://dmoliveira.github.io/scikit-learn-in-rust/#models/ridge-cv),
@@ -167,6 +182,7 @@ library independently of the tooling and Python extension.
 ```sh
 cargo xtask benchmark                 # Time native estimators in release mode
 cargo xtask catalog                   # Compile the core and full Rust inventory
+cargo xtask notebooks                 # Run Rust cells and check their saved charts
 cargo xtask site                      # Build the playbook and Rust API
 cargo xtask lessons                   # Run the displayed Rust programs
 cargo xtask serve                     # Preview at http://127.0.0.1:8000

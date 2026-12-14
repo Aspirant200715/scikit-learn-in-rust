@@ -4,20 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scikit-learn in Rust · A Rust Machine Learning Playbook</title>
-  <meta name="description" content="Learn machine learning in Rust and Python with interactive 3D models. Explore clustering, regression and density, and search 207 scikit-learn estimator paths.">
+  <meta name="description" content="Learn machine learning with animated Three.js models, visual Rust notebooks and short Rust and Python lessons. Search 207 scikit-learn estimator paths.">
   <link rel="canonical" href="https://dmoliveira.github.io/scikit-learn-in-rust/">
   <meta name="theme-color" content="#101417">
   <meta property="og:title" content="Scikit-learn in Rust · Machine Learning Playbook">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://dmoliveira.github.io/scikit-learn-in-rust/">
-  <meta property="og:description" content="Learn with working Rust and Python examples, an interactive ridge lab and a searchable estimator guide.">
+  <meta property="og:description" content="Play animated 3D models, read three-minute Rust notebooks and try working Rust and Python examples.">
   <meta property="og:image" content="https://dmoliveira.github.io/scikit-learn-in-rust/banner.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="mark.svg">
   <link rel="preload" href="space.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="viewer.css">
+  <link rel="stylesheet" href="notebooks.css">
+  <script src="highlight.js" defer></script>
   <script src="playbook.js" defer></script>
+  <script type="module" src="motion.js"></script>
   <script type="module" src="viewer.js"></script>
   <script type="application/ld+json">
     {"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Scikit-learn in Rust",
@@ -33,7 +36,7 @@
   <nav class="wrap" aria-label="Main">
     <a class="brand" href="#home"><img src="mark.svg" alt="" width="33" height="33">Scikit-learn in Rust</a>
     <div class="links">
-      <a href="#playbook">Playbook</a><a href="#models" id="modelsLink" hidden>3D models</a><a href="#lab">Labs</a><a href="#catalog">Estimators</a><a href="#speed">Benchmarks</a>
+      <a href="#notebooks">Notebooks</a><a href="#playbook">Playbook</a><a href="#models" id="modelsLink" hidden>3D models</a><a href="#lab">Labs</a><a href="#catalog">Estimators</a><a href="#speed">Benchmarks</a>
     </div>
     <a class="repo" href="https://github.com/dmoliveira/scikit-learn-in-rust">GitHub <span aria-hidden="true">↗</span></a>
   </nav>
@@ -43,9 +46,9 @@
     <div class="intro">
       <div class="eyebrow"><i></i> Machine learning playbook</div>
       <h1>Scikit-learn<br><em>in Rust.</em></h1>
-      <p>Fit a million rows in batches. Explore the math behind the model. Move between Rust and Python with the same data.</p>
+      <p>Watch a model change, run a short Rust notebook, then try the same data in Rust and Python.</p>
       <div class="actions">
-        <a class="button" href="#playbook">Start learning <span aria-hidden="true">↓</span></a>
+        <a class="button" href="#notebooks">Start learning <span aria-hidden="true">↓</span></a>
         <a class="textlink" href="api/sklearn_rust/">Rust API ↗</a>
       </div>
     </div>
@@ -69,6 +72,7 @@
           <button id="resetView">Reset view</button>
           <button id="saveFigure">Save PNG ↓</button>
           <a id="staticFigure" hidden download>Save image ↓</a>
+          <button id="playPreview" class="play" aria-haspopup="dialog" aria-label="Play model in the 3D lab">Play</button>
           <button id="exploreModels" aria-haspopup="dialog">Open 3D lab ↗</button>
         </div>
       </figure>
@@ -86,10 +90,16 @@
         <h3 id="modelQuestion"></h3>
         <p id="modelText"></p>
         <label for="modelValue"><span id="modelParam"></span><output id="modelSetting" for="modelValue"></output></label>
-        <input id="modelValue" type="range">
+        <div class="timeline">
+          <button class="play" id="playModel" data-subject="3D model">Play</button>
+          <input id="modelValue" type="range">
+        </div>
         <output id="modelResult" for="modelValue" aria-live="polite"></output>
         <p class="hint" id="staticHint" hidden>Static preview. Rotation and parameter controls require WebGL 2.</p>
-        <button class="textlink" id="modelLesson">Open code lesson →</button>
+        <div class="model-links">
+          <button class="textlink" id="modelLesson">Open code lesson →</button>
+          <a class="textlink" id="modelBook" hidden>Read notebook ↗</a>
+        </div>
       </div>
     </div>
   </dialog>
@@ -101,8 +111,54 @@
       <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/proofs"><strong>Lean 4</strong> math checks ↗</a>
     </div>
   </div>
+  <section class="wrap" id="notebooks">
+    <div class="eyebrow">01 / Visual notebooks</div>
+    <h2>One question. Three minutes.</h2>
+    <p>Play a chart or drag its slider. Read the Rust cells here, or download the notebook to change the data in Jupyter.</p>
+    <div class="bookshelf">
+      <article id="book-kde">
+        <div class="eyebrow">Kernel density</div>
+        <h3>One rush&nbsp;hour or two?</h3>
+        <div class="chart" data-chart="kde">
+          <img src="notebooks/kde.svg" width="480" height="308" alt="Arrival density has two peaks around 08:30 and 12:30.">
+        </div>
+        <p>Each mint tick is an arrival. Widen the curves until the gap between the two rush hours disappears.</p>
+        <div class="book-links">
+          <a href="notebooks/kde.html">Read notebook →</a>
+          <a href="#models/kde" data-lab="kde" aria-label="Open kernel density in 3D">3D ↗</a>
+          <a href="notebooks/kde.ipynb" download aria-label="Download the kernel density notebook">.ipynb ↓</a>
+        </div>
+      </article>
+      <article id="book-kmeans">
+        <div class="eyebrow">K-means</div>
+        <h3>Where should the shuttle stop?</h3>
+        <div class="chart" data-chart="kmeans">
+          <img src="notebooks/kmeans.svg" width="480" height="308" alt="Three pickup stops serve fifteen riders. The largest reductions in squared distance come from the first two extra stops.">
+        </div>
+        <p>Riders walk to the nearest diamond. Add stops and watch the total squared distance fall. When do the gains slow?</p>
+        <div class="book-links">
+          <a href="notebooks/kmeans.html">Read notebook →</a>
+          <a href="#models/kmeans" data-lab="kmeans" aria-label="Open K-means in 3D">3D ↗</a>
+          <a href="notebooks/kmeans.ipynb" download aria-label="Download the K-means notebook">.ipynb ↓</a>
+        </div>
+      </article>
+      <article id="book-target-encoding">
+        <div class="eyebrow">Target encoding</div>
+        <h3>Can you trust five stars?</h3>
+        <div class="chart" data-chart="target-encoding">
+          <img src="notebooks/target-encoding.svg" width="480" height="308" alt="Five prior reviews pull one café’s score down to 3.33 stars. The café with sixty reviews stays at 4.85.">
+        </div>
+        <p>Two cafés have perfect ratings. Add reviews at the city average of three stars. Which score changes more?</p>
+        <div class="book-links">
+          <a href="notebooks/target-encoding.html">Read notebook →</a>
+          <a href="#models/target-encoding" data-lab="target-encoding" aria-label="Open target encoding in 3D">3D ↗</a>
+          <a href="notebooks/target-encoding.ipynb" download aria-label="Download the target encoding notebook">.ipynb ↓</a>
+        </div>
+      </article>
+    </div>
+  </section>
   <section class="wrap" id="playbook">
-    <div class="eyebrow">01 / The playbook</div>
+    <div class="eyebrow">02 / The playbook</div>
     <h2>From your first fit to a data stream.</h2>
     <p>Choose a lesson, copy the example and try the exercise. Use the same inputs in either language.</p>
     <details class="setup">
@@ -237,31 +293,37 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
   </section>
   <section class="wrap lab" id="lab">
     <div>
-      <div class="eyebrow">02 / Regression lab</div>
+      <div class="eyebrow">03 / Regression lab</div>
       <h2>What does ridge shrink?</h2>
-      <p>Six observations, one input and a fitted line. Increase the penalty α to pull the slope toward zero. The intercept stays unpenalized, so the line still passes through the sample mean.</p>
+      <p>Increase the penalty α to pull the slope toward zero. The intercept stays unpenalized, so the line pivots around the sample mean. Watch the dashed errors stretch as the line flattens.</p>
       <label for="alpha">Penalty α <output id="penalty" for="alpha">5</output></label>
-      <input id="alpha" type="range" min="0" max="80" step="0.5" value="5">
+      <div class="timeline">
+        <button class="play" data-subject="ridge penalty" hidden>Play</button>
+        <input id="alpha" type="range" min="0" max="80" step="0.5" value="5">
+      </div>
       <p class="hint">Try 0 for ordinary least squares. In a real experiment, choose α on validation data and reserve a final test split.</p>
       <a class="textlink" href="#projection">Explore centering next ↓</a>
     </div>
     <div class="plot">
-      <div class="legend"><span>Training rows</span><span>Ridge fit</span></div>
-      <svg viewBox="0 0 420 246" role="img" aria-label="Scatter chart and fitted ridge line">
+      <div class="legend"><span>Training rows</span><span>Ridge fit</span><span>Mean</span></div>
+      <svg viewBox="0 0 420 246" role="img" aria-label="Six observations with vertical errors to a ridge line that pivots around their mean">
         <path d="M35 15V220H400M35 169H400M35 118H400M35 67H400M35 16H400" fill="none" stroke="#353e43"/>
         <g fill="#acb8ba" font-size="11"><text x="13" y="20">12</text><text x="17" y="122">6</text><text x="17" y="224">0</text><text x="33" y="240">0</text><text x="211" y="240">3</text><text x="393" y="240">6</text></g>
+        <path id="errors" stroke="#f5f1e9" stroke-dasharray="3 3" stroke-width="1.5"/>
         <line id="fit" stroke="#ff875a" stroke-width="3" x1="35" x2="395"/>
+        <circle id="pivot" r="7" fill="#161c20" stroke="#f5f1e9" stroke-width="2.5"/>
         <g id="points" fill="#91e8d0" stroke="#111719" stroke-width="2"></g>
       </svg>
       <output id="equation" for="alpha" aria-live="polite"></output>
       <details><summary>Show the calculation</summary>
-        <p>Data: (0,1), (1,4), (2,3), (3,7), (4,6), (5,10). Center x and y. Divide their sum of cross-products by the sum of squared x deviations plus α. The intercept is ȳ − slope × x̄. The browser calculates this one-feature solution locally.</p>
+        <p>Data: (0,1), (1,4), (2,3), (3,7), (4,6), (5,10). Center x and y. Divide their sum of cross-products by the sum of squared x deviations plus α. The intercept is ȳ − slope × x̄.</p>
+        <p>Training RMSE is the square root of the average squared vertical error. As α rises, the slope can only shrink in magnitude and training RMSE can only rise or stay flat. <a class="textlink" href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/proofs/Coordinate.lean#L384-L396">See the trade-off in Lean ↗</a></p>
       </details>
     </div>
   </section>
   <section class="wrap lab" id="projection">
     <div>
-      <div class="eyebrow">03 / Projection lab</div>
+      <div class="eyebrow">04 / Projection lab</div>
       <h2>What does centering change?</h2>
       <p>Three training points sit on a vertical line. Keep just one axis and reconstruct a new point at height 3. Move the training line away from zero and switch methods.</p>
       <div class="methods" role="group" aria-label="Projection method">
@@ -269,7 +331,10 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
         <button id="svd" aria-pressed="false">Truncated SVD</button>
       </div>
       <label for="offset">Horizontal shift <output id="shift" for="offset">10</output></label>
-      <input id="offset" type="range" min="0" max="10" step="0.25" value="10">
+      <div class="timeline">
+        <button class="play" data-subject="horizontal shift" hidden>Play</button>
+        <input id="offset" type="range" min="0" max="10" step="0.25" value="10">
+      </div>
       <p id="projectionHint" class="hint">PCA subtracts the training mean. All variation is vertical, regardless of the shift.</p>
     </div>
     <div class="plot">
@@ -293,7 +358,7 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
     </div>
   </section>
   <section class="wrap" id="catalog">
-    <div class="eyebrow" id="python-api">04 / Reference</div>
+    <div class="eyebrow" id="python-api">05 / Reference</div>
     <h2>Find an estimator.</h2>
     <p>Search the scikit-learn 1.10 inventory by model or module. Each link opens its Rust API. All paths compile; parameters, defaults and numerical behavior can differ.</p>
     <div class="filters">
@@ -312,7 +377,7 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
   </section>
   <section class="wrap speed" id="speed">
     <div>
-      <div class="eyebrow">05 / Measurements</div>
+      <div class="eyebrow">06 / Measurements</div>
       <h2>Measure your workload.</h2>
       <p>Median milliseconds across seven trials on an Apple M5 Pro with 18 Rayon threads. The native Rust benchmark times fitting and the next operation, with data generation outside the timer.</p>
       <pre>cargo xtask benchmark</pre>
@@ -320,11 +385,11 @@ cargo ml score target/sessions.json cli/examples/check-sessions.csv</pre>
     </div>
     <div>
       <table>
-        <thead><tr><th>Fit + operation</th><th>Native Rust (ms)</th></tr></thead>
+        <thead><tr><th>Fit + operation</th><th aria-hidden="true">0 – 5 ms</th><th>Median (ms)</th></tr></thead>
         <tbody>
-          <tr><td>Scale · transform</td><td>3.311</td></tr>
-          <tr><td>Ridge · predict</td><td>0.950</td></tr>
-          <tr><td>KDE · score</td><td>4.757</td></tr>
+          <tr><td>Scale · transform</td><td aria-hidden="true"><i></i></td><td>3.311</td></tr>
+          <tr><td>Ridge · predict</td><td aria-hidden="true"><i></i></td><td>0.950</td></tr>
+          <tr><td>KDE · score</td><td aria-hidden="true"><i></i></td><td>4.757</td></tr>
         </tbody>
       </table>
       <p class="hint">16 features · 250k rows for scaling and ridge, 10k for density. Ridge and density use 512 queries.</p>

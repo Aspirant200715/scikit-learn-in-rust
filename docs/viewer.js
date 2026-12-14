@@ -1,6 +1,7 @@
 import * as THREE from "./three/three.module.min.js";
 import {models} from "./models.js";
 import {annotate,saveFigure} from "./figure.js";
+import {player,pausePlayback} from "./motion.js";
 
 const el = id => document.getElementById(id);
 const canvas = el("mesh");
@@ -152,16 +153,32 @@ function viewer(context) {
   }
 
   // No perpetual animation loop: idle figures draw nothing.
-  let pending = 0;
+  let pending = 0, intro = 0;
   function redraw() {
-    if (!pending) pending = requestAnimationFrame(() => { pending=0; draw(); });
+    if (!pending) pending = requestAnimationFrame(now => {
+      pending = 0;
+      if (intro) {
+        const t = Math.max(0,(intro-now)/1450);
+        yaw = home[0]-.48*t*t;
+        if (t>0) redraw();
+        else intro=0;
+      }
+      draw();
+    });
   }
   function rotate(dx,dy) {
+    intro = 0;
     yaw -= dx;
     pitch = THREE.MathUtils.clamp(pitch+dy,.14,1.46);
     redraw();
   }
-  function reset() { [yaw,pitch] = home; pitch = sample?.pitch ?? pitch; redraw(); }
+  function reset() { intro = 0; [yaw,pitch] = home; pitch = sample?.pitch ?? pitch; redraw(); }
+  function enter() {
+    if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      intro = performance.now()+1450;
+      redraw();
+    }
+  }
   let last;
   canvas.onpointerdown = e => {
     if (!e.isPrimary || e.button!==0) return;
@@ -191,7 +208,7 @@ function viewer(context) {
     saveFigure(canvas,mark,number,model,value);
     draw();
   }
-  return {populate,redraw,reset,save};
+  return {populate,redraw,reset,save,enter};
 }
 
 function start(context) {
@@ -204,6 +221,7 @@ function start(context) {
   const number = i => String(i+1).padStart(2,"0");
   const link = () => history.replaceState(null,"",`#models/${models[index].id}`);
   models.forEach((m,i) => select.add(new Option(`${number(i)} / ${m.name}`,m.id)));
+  const animation = player(el("playModel"),slider,update);
 
   function update() {
     const m = models[index], value = Number(slider.value);
@@ -221,6 +239,7 @@ function start(context) {
     plot.redraw();
   }
   function choose(i) {
+    animation.reset();
     index = (i+models.length)%models.length;
     const m = models[index];
     select.value = m.id;
@@ -229,12 +248,16 @@ function start(context) {
     el("modelQuestion").textContent = m.title;
     el("modelText").textContent = m.text;
     el("modelParam").textContent = m.label;
+    const reader = el(`book-${m.id}`)?.querySelector("a");
+    el("modelBook").hidden = !reader;
+    if (reader) el("modelBook").href = reader.href;
     [slider.min,slider.max,slider.step,slider.value] = m.range;
     update();
     plot?.reset();
     if (dialog.open) link();
   }
   function open() {
+    pausePlayback();
     from = location.hash.startsWith("#models") ? "" : location.hash;
     opener = document.activeElement;
     slot.style.height = `${slot.offsetHeight}px`;
@@ -245,6 +268,7 @@ function start(context) {
     plot?.redraw();
   }
   dialog.onclose = () => {
+    animation.pause();
     slot.append(figure);
     slot.style.height = "";
     history.replaceState(null,"",from || location.pathname+location.search);
@@ -256,9 +280,21 @@ function start(context) {
   el("previousModel").onclick = () => choose(index-1);
   el("nextModel").onclick = () => choose(index+1);
   el("modelsLink").onclick = e => { e.preventDefault(); open(); };
+  for (const anchor of document.querySelectorAll("[data-lab]")) {
+    anchor.onclick = e => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      choose(models.findIndex(m=>m.id===anchor.dataset.lab));
+      open();
+    };
+  }
+  el("playPreview").onclick = () => { open(); animation.play(); };
   el("exploreModels").onclick = open;
   el("closeModels").onclick = () => dialog.close();
-  el("saveFigure").onclick = () => plot.save(number(index),models[index],el("modelSetting").value);
+  el("saveFigure").onclick = () => {
+    animation.pause();
+    plot.save(number(index),models[index],el("modelSetting").value);
+  };
   el("lessonModel").onclick = () => {
     const id = document.querySelector(".lessons [aria-pressed=true]").dataset.model;
     choose(models.findIndex(m => m.id===id));
@@ -276,7 +312,8 @@ function start(context) {
   function show(active) {
     plot = active ? webgl : null;
     for (const item of [poster,el("staticFigure"),el("staticHint")]) item.hidden = active;
-    for (const item of [canvas,el("markers"),el("rotateHelp"),el("resetView"),el("saveFigure"),slider]) {
+    for (const item of [canvas,el("markers"),el("rotateHelp"),el("resetView"),el("saveFigure"),
+                        el("playPreview"),el("playModel"),slider]) {
       item.hidden = !active;
     }
     choose(index);
@@ -291,6 +328,7 @@ function start(context) {
   if (route==="#models") index = Math.max(0,models.findIndex(m => m.id===id));
   show(!!webgl);
   if (route==="#models") open();
+  else if (!route || route==="#home") plot?.enter();
 }
 
 start(canvas.getContext("webgl2",{alpha:true,antialias:true}));

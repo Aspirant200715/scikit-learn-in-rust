@@ -1650,11 +1650,7 @@ function showLesson() {
   for (const lang of ["rust","python"]) $(lang).setAttribute("aria-pressed", lang === language);
   const code = $("sample");
   code.textContent = sample;
-  const tokens = /(?:\/\/|#).*$|\b(?:use|fn|let|mut|import|from|print|println)\b|\b[A-Z]\w*/gm;
-  code.innerHTML = code.innerHTML.replace(tokens, token => {
-    const cls = /^[A-Z]/.test(token) ? "type" : /^[a-z]/.test(token) ? "kw" : "comment";
-    return `<span class="${cls}">${token}</span>`;
-  });
+  highlight(code);
   $("copy").textContent = "Copy code";
 }
 steps.forEach((button,i) => button.onclick = () => {
@@ -1689,6 +1685,8 @@ const meanY = y.reduce((a,b) => a+b) / y.length;
 const xy = y.reduce((s,v,i) => s + (i-meanX)*(v-meanY),0);
 const xx = y.reduce((s,_,i) => s + (i-meanX)**2,0);
 const ordinate = value => 220 - 17*value;
+$("pivot").setAttribute("cx",35+meanX*60);
+$("pivot").setAttribute("cy",ordinate(meanY));
 y.forEach((v,i) => {
   const point = document.createElementNS("http://www.w3.org/2000/svg","circle");
   point.setAttribute("cx",35 + i*60);
@@ -1703,7 +1701,10 @@ function draw() {
   $("penalty").value = alpha;
   $("fit").setAttribute("y1",ordinate(intercept));
   $("fit").setAttribute("y2",ordinate(intercept + 6*slope));
-  $("equation").value = `ŷ = ${slope.toFixed(3)}x + ${intercept.toFixed(3)}`;
+  const errors = y.map((v,i)=>v-intercept-slope*i);
+  $("errors").setAttribute("d",errors.map((e,i)=>`M${35+60*i} ${ordinate(y[i])}v${17*e}`).join(""));
+  const rmse = Math.hypot(...errors)/Math.sqrt(y.length);
+  $("equation").value = `ŷ = ${slope.toFixed(3)}x + ${intercept.toFixed(3)} · Training RMSE ${rmse.toFixed(2)}`;
 }
 $("alpha").oninput = draw;
 draw();
