@@ -23,6 +23,19 @@ def _seed(value):
     return seed
 
 
+def _parallel_limit(n_jobs, count):
+    """Bound simultaneous fits: None keeps two workspaces, -1 permits all jobs.
+
+    Positive integers set an explicit limit, independent of the Rayon pool.
+    Other negative values are unsupported, as in the coordinate CV estimators.
+    """
+    if n_jobs is None:
+        return 2
+    if isinstance(n_jobs, (int, np.integer)) and n_jobs == -1:
+        return count
+    return _integer(n_jobs, "n_jobs", 1)
+
+
 def _unpack(result):
     """Convert native CSR parts without importing SciPy for dense output."""
     if not isinstance(result, tuple):

@@ -67,6 +67,15 @@ full paired runs above for end-to-end prediction and memory. An independent
 [M1 Pro experiment by WamiqAdnan](https://github.com/dmoliveira/scikit-learn-in-rust/pull/36)
 also tested widths beyond the current 1,024-feature limit.
 
+An independent [Xeon 6975P-C x86 run](https://github.com/Utkarsh18818/scikit-learn-in-rust/blob/599ca4fec50e659a7508261f105e3eab8893d82c/docs/benchmarks/knn-profile-2026-12-14.txt)
+also found its 32-row/64-feature tiled candidate slower than the ordinary panel
+on both digits and MNIST. With one worker and five warmed trials on all 60,000
+MNIST training rows and 257 held-out queries, scan-and-uniform-vote medians were
+32.00 / 2.28 / 2.70 s for scalar / panel / tiled. Neighbor IDs and distances
+matched scalar exactly, and labels agreed with scikit-learn. These kernel trials
+use different query counts and timing boundaries from the 32-query arithmetic
+probe above.
+
 ## How much do validation and allocations cost?
 
 On 116,203 Covertype test rows, checking dense inputs once avoids six
