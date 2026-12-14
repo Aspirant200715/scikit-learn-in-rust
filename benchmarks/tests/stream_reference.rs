@@ -8,6 +8,8 @@ use sklearn_bench::online::{Learner, Signal};
 use sklearn_rust::{Matrix, Vector, array};
 use std::{fs, path::Path};
 
+#[path = "stream_reference/sparse.rs"]
+mod sparse;
 #[path = "stream_reference/traffic.rs"]
 mod traffic;
 

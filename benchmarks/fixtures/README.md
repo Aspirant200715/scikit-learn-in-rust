@@ -134,7 +134,52 @@ cargo xtask streams pairs docs/streams/scalar-control.json
 cargo xtask streams pairs docs/streams/scalar-paired.json
 ```
 
-### What each trial measures
+### Sparse events: update now or wait for 64 labels?
+
+```sh
+cargo xtask streams sparse --output target/sparse.json
+cargo xtask streams sparse --read docs/streams/sparse-before.json
+cargo xtask streams sparse --compare target/sparse.json --output target/sparse-next.json
+```
+
+The [sparse benchmark](../../benchmarks/src/streams/sparse.rs) changes
+the number of possible features without increasing the number stored in
+each row. The [generator](../../benchmarks/src/online/sparse.rs) chooses
+one column in each of 16 equal bands. Values are uniform on `[-1, 1)`.
+The label is `0.25 + first value − 0.5 × second value` plus uniform noise
+in `[-0.02, 0.02)`. Seed 42 keeps values and labels fixed across widths.
+At each width both paths receive the very same compressed sparse rows
+(CSR), in the same order.
+
+Start with 64 examples, then time 2,048 more. Use squared loss, a fitted
+intercept, rate 0.05, no regularization, shuffling or averaging. Alternate
+one row per `partial_fit` call and 64 rows per call. Discard one pair and
+keep eight, reversing the order for each pair. Each trial must end with
+identical coefficients, intercept and sample count. `--read` replays the
+64-row path and checks the saved SHA-256 of this state. The independent
+`cargo xtask reference stream_reference` check compares Rust single events
+with scikit-learn's CSR batches at **every** 64-row boundary.
+
+Elapsed time includes calling and timing the updates. It excludes input
+construction, warm-up, model cloning, prediction and checks. The p99 is
+per **call**, so for the 32 batch calls the nearest rank is the maximum.
+The medians below use the [first recording](../../docs/streams/sparse-before.json)
+on a shared M5 Pro. Ratios are within-pair throughput, batch divided by
+single, with the medians of the lower and upper halves in brackets.
+
+| Columns | Single ns/row | Batch ns/row | Single / batch p99 ns | Batch throughput ratio |
+|---:|---:|---:|---:|---:|
+| 64 | 140.5 | 53.9 | 189 / 4,020 | 2.55 [2.52, 2.63] |
+| 4,096 | 3,263.8 | 101.6 | 4,383 / 8,104 | 31.44 [30.63, 31.83] |
+| 65,536 | 54,552.0 | 898.7 | 106,495 / 66,458 | 60.36 [58.42, 61.44] |
+
+The original solver copied and scanned the full coefficient vector per
+call, even for just 16 entries. Batching amortized this cost. But at one
+label per second, the first label in a block waits 63 seconds for the
+last. Predictions made during that wait can differ even when the states
+agree after the block. These timings measure active work only.
+
+### What each trial measures in `streams bench`
 
 - **Sensor loop:** read and check the log once, then measure whole passes
   from fresh models. Count accepted readings. Time includes rejected polls,

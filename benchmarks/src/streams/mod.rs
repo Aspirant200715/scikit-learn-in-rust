@@ -16,6 +16,7 @@ mod feeds;
 mod forecast;
 mod replay;
 mod soak;
+mod sparse;
 mod verify;
 mod view;
 use feeds::{FEEDS, Failure, Feed, Reading};
@@ -31,6 +32,18 @@ const MAX_MINUTES: u32 = 1440;
 enum Command {
     /// Run short, repeatable offline trials and optionally compare with a saved baseline.
     Bench(bench::Settings),
+    /// Compare single-event and 64-row SGD updates on increasingly wide CSR inputs.
+    Sparse {
+        /// Save the measured study to a new file.
+        #[arg(long, conflicts_with = "read")]
+        output: Option<PathBuf>,
+        /// Review a saved study instead of measuring.
+        #[arg(long)]
+        read: Option<PathBuf>,
+        /// Compare to an earlier study on this machine.
+        #[arg(long)]
+        compare: Option<PathBuf>,
+    },
     /// Alternate local release binaries in A/B and B/A order. Defaults to a same-build control.
     Paired(bench::paired::Settings),
     /// Recompute a paired comparison from saved trials, without running either binary.
@@ -145,6 +158,11 @@ enum Command {
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     match Command::parse_from(args) {
         Command::Bench(settings) => bench::run(settings),
+        Command::Sparse {
+            output,
+            read,
+            compare,
+        } => sparse::run(output.as_deref(), read.as_deref(), compare.as_deref()),
         Command::Paired(settings) => bench::paired::run(settings),
         Command::Pairs { file } => bench::paired::review(&file),
         Command::Holdout {

@@ -6,6 +6,8 @@ use sklearn_rust::{
     linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate, SgdRegressorFit},
 };
 
+pub mod sparse;
+
 pub const RATE: f64 = 0.05;
 pub const SEED: u64 = 42;
 pub const SHIFT: usize = 1024;
@@ -94,23 +96,30 @@ impl Learner {
         if let Some(model) = &mut self.online {
             model.partial_fit(x, y, None).map_err(Error::msg)?;
         } else {
-            let config = SGDRegressor {
-                options: SgdOptions {
-                    shuffle: false,
-                    penalty: SgdPenalty::None,
-                    alpha: 0.,
-                    learning_rate: SgdRate::Constant(self.rate),
-                    tol: None,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            self.online = Some(config.partial_fit(x, y, None).map_err(Error::msg)?);
+            self.online = Some(
+                regressor(self.rate)
+                    .partial_fit(x, y, None)
+                    .map_err(Error::msg)?,
+            );
         }
         if self.updates() == warmup {
             self.frozen = self.online.clone();
         }
         Ok(())
+    }
+}
+
+pub fn regressor(rate: f64) -> SGDRegressor {
+    SGDRegressor {
+        options: SgdOptions {
+            shuffle: false,
+            penalty: SgdPenalty::None,
+            alpha: 0.,
+            learning_rate: SgdRate::Constant(rate),
+            tol: None,
+            ..Default::default()
+        },
+        ..Default::default()
     }
 }
 
