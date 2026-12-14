@@ -20,11 +20,36 @@ use crate::{
 };
 
 #[cfg(feature = "full")]
-pub use ferrolearn_model_sel::TransformedTargetRegressor;
+pub use ferrolearn_model_sel::TransformedTargetRegressor as BackendTransformedTargetRegressor;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{
     self as backend, ColumnSelector, ColumnTransformer as BackendColumnTransformer, Remainder,
 };
+
+mod target;
+pub use target::{FittedTargetRegressor, InverseTransform, StandardTargetScaler, TargetScale};
+
+/// A regressor trained on transformed targets and predicting in original units.
+///
+/// The transformer implements `FitTransform<Vector, Output = Vector>` and its
+/// fitted value also implements `InverseTransform<Vector>`. It is fitted only on
+/// training targets. One-dimensional finite targets are supported; there is no
+/// automatic inverse-consistency check, default regressor, or multioutput mode.
+/// Under `full`, the previous type is `BackendTransformedTargetRegressor`.
+///
+/// ```
+/// use sklearn_rust::{array, compose::{StandardTargetScaler, TransformedTargetRegressor},
+///     linear_model::Ridge};
+/// let x = array![[0.], [1.], [2.]];
+/// let model = TransformedTargetRegressor::new(StandardTargetScaler, Ridge::new(1.))
+///     .fit(&x, &array![10., 12., 14.])?;
+/// assert_eq!(model.predict(&array![[3.]])?.len(), 1);
+/// # Ok::<(), sklearn_rust::Error>(())
+/// ```
+pub struct TransformedTargetRegressor<T, E> {
+    pub transformer: T,
+    pub regressor: E,
+}
 
 /// Aligned rows of numeric values (NaNs allowed) and categorical values.
 /// A side can have zero columns, but both must have the same nonzero row count.
