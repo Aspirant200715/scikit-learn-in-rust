@@ -11,6 +11,60 @@ use sklearn_bench::{
 };
 use std::{env, io, time::Instant};
 
+fn topics(
+    py: Python<'_>,
+    request: &Request,
+    class: &Bound<'_, PyAny>,
+    kwargs: &Bound<'_, PyDict>,
+    versions: String,
+) -> Result<Worker> {
+    let job = &request.job;
+    let csr = py.import("scipy.sparse")?.getattr("csr_matrix")?;
+    let matrix = |training| -> Result<_> {
+        let x = request.sparse(training)?;
+        let shape = x.shape();
+        let (offsets, indices, values) = x.into_parts();
+        let parts = (
+            values.into_pyarray(py),
+            indices.into_pyarray(py),
+            offsets.into_pyarray(py),
+        );
+        Ok(csr.call1((parts, shape))?)
+    };
+    let x = matrix(true)?;
+    let labels = request
+        .topic_labels()?
+        .map(|column| column.into_pyarray(py));
+    let (fit, models) = measure(job.train, job.repeats, || {
+        labels
+            .iter()
+            .map(|y| Ok(class.call((), Some(kwargs))?.call_method1("fit", (&x, y))?))
+            .collect::<Result<Vec<_>>>()
+    })?;
+    drop((x, labels));
+    let test = matrix(false)?;
+    let (inference, out) = measure(job.test, job.repeats, || {
+        models
+            .iter()
+            .map(|m| Ok(m.call_method1("predict", (&test,))?))
+            .collect::<Result<Vec<_>>>()
+    })?;
+    let columns = out
+        .into_iter()
+        .map(|p| {
+            Ok(sklearn_rust::Labels::from_vec(
+                p.call_method0("tolist")?.extract()?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Worker {
+        fit,
+        inference,
+        predictions: sklearn_bench::sparse::pack_topics(columns, job.test)?,
+        versions: Some(versions),
+    })
+}
+
 fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let job = &request.job;
     // Joblib's threaded forest can start a multiprocessing resource tracker.
@@ -52,11 +106,21 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             kwargs.set_item("random_state", job.seed)?;
             "tree"
         }
-        Case::Covertype | Case::Higgs | Case::Susy | Case::Mnist | Case::FashionMnist => {
+        Case::Covertype
+        | Case::Higgs
+        | Case::Susy
+        | Case::Mnist
+        | Case::FashionMnist
+        | Case::Rcv1 => {
             kwargs.set_item("loss", "log_loss")?;
             kwargs.set_item("learning_rate", "constant")?;
-            kwargs.set_item("eta0", 0.01)?;
-            kwargs.set_item("max_iter", 1)?;
+            let (rate, epochs) = if job.case == Case::Rcv1 {
+                (0.1, 5)
+            } else {
+                (0.01, 1)
+            };
+            kwargs.set_item("eta0", rate)?;
+            kwargs.set_item("max_iter", epochs)?;
             kwargs.set_item("average", job.average.unwrap_or(!job.case.online()))?;
             kwargs.set_item("shuffle", false)?;
             kwargs.set_item("tol", py.None())?;
@@ -86,6 +150,9 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let class = py
         .import(format!("sklearn.{module}"))?
         .getattr(job.case.spec().1)?;
+    if job.case == Case::Rcv1 {
+        return topics(py, request, &class, &kwargs, versions);
+    }
     let (fit, model) = if job.case.online() {
         let rows = job.batch_rows.context("missing online batch size")?;
         let classes = vec![0_usize, 1].into_pyarray(py);

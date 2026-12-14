@@ -85,6 +85,39 @@ fn sgd(seed: u32, average: bool) -> SGDClassifier {
     }
 }
 
+pub(crate) fn topic_classifier(seed: u32) -> SGDClassifier {
+    let mut classifier = sgd(seed, true);
+    classifier.options.learning_rate = SgdRate::Constant(0.1);
+    classifier.options.max_iter = 5;
+    classifier
+}
+
+fn topics(request: &Request) -> Result<Worker> {
+    let job = &request.job;
+    let x = request.sparse(true)?;
+    let labels = request.topic_labels()?;
+    let (fit, models) = measure(job.train, job.repeats, || {
+        labels
+            .iter()
+            .map(|y| topic_classifier(job.seed).fit(&x, y).map_err(Error::msg))
+            .collect::<Result<Vec<_>>>()
+    })?;
+    drop((x, labels));
+    let test = request.sparse(false)?;
+    let (inference, out) = measure(job.test, job.repeats, || {
+        models
+            .iter()
+            .map(|m| m.predict(&test).map_err(Error::msg))
+            .collect::<Result<Vec<_>>>()
+    })?;
+    Ok(Worker {
+        fit,
+        inference,
+        predictions: sklearn_bench::sparse::pack_topics(out, job.test)?,
+        versions: None,
+    })
+}
+
 fn online(request: &Request) -> Result<Worker> {
     let job = &request.job;
     let rows = job.batch_rows.context("missing online batch size")?;
@@ -159,6 +192,9 @@ fn batch_classifier<M>(
 }
 
 pub fn run(request: &Request) -> Result<Worker> {
+    if request.job.case == Case::Rcv1 {
+        return topics(request);
+    }
     if request.job.case.online() {
         return online(request);
     }
@@ -167,7 +203,7 @@ pub fn run(request: &Request) -> Result<Worker> {
     }
     let (x, y) = request.split(true)?;
     match request.job.case {
-        Case::Higgs | Case::Susy => unreachable!(),
+        Case::Higgs | Case::Susy | Case::Rcv1 => unreachable!(),
         Case::MnistKnn | Case::FashionMnistKnn => batch_classifier(
             request,
             x,

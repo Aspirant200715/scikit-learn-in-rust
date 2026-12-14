@@ -27,6 +27,7 @@ pub enum Case {
     FashionMnist,
     MnistKnn,
     FashionMnistKnn,
+    Rcv1,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -236,6 +237,14 @@ impl Case {
                 };
                 (name, model, settings, 60_000, 10_000, 784)
             }
+            Self::Rcv1 => (
+                "Reuters RCV1-v2",
+                "SGDClassifier",
+                "Four binary logistic models, L2 α = 1e-4, constant η = 0.1, five averaged epochs, file order",
+                23_149,
+                781_265,
+                47_236,
+            ),
         }
     }
 

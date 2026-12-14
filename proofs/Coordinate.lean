@@ -383,6 +383,16 @@ theorem sparse_average_update (sum pending raw delta scale : Int) :
     (sum - pending * delta) + (pending + scale) * (raw + delta) =
     (sum + pending * raw) + scale * (raw + delta) := by grind
 
+-- A CSR prediction skips implicit zeros. Removing zero-valued terms
+-- preserves each binary classifier's dot product in exact arithmetic.
+theorem sparse_topic_score (terms : List (Int × Int)) :
+    ((terms.filter (fun t => t.1 != 0)).map (fun t => t.1 * t.2)).sum =
+    (terms.map (fun t => t.1 * t.2)).sum := by
+  induction terms with
+  | nil => rfl
+  | cons head tail ih =>
+    by_cases h : head.1 = 0 <;> simp [h, ih]
+
 -- For an unregularized passive-aggressive I step with no intercept,
 -- an uncapped update reaches the unit margin in a single step.
 theorem passive_margin (score label norm step : Int)

@@ -240,6 +240,17 @@ function display(report) {
     el("agreement").textContent=c.comparison.name+": "+Number(c.comparison.value.toPrecision(5));
     if (c.comparison.test_counts)
       add(el("agreement"),"p","Test counts by class: "+c.comparison.test_counts.map((n,i)=>`${i}: ${integer(n)}`).join(" · "));
+    const sparse=c.comparison.sparse;
+    if (sparse) {
+      const share=(n,rows)=>(100*n/rows).toFixed(2)+"%";
+      add(el("agreement"),"p","Train / test prevalence: "+sparse.topics.map((name,i)=>
+        `${name} ${share(sparse.train_positive[i],c.train)} / ${share(sparse.test_positive[i],c.test)}`).join(" · "));
+      add(el("agreement"),"p",`Nonzeros: ${integer(sparse.train_nnz)} train / ${integer(sparse.test_nnz)} test.`);
+      for(const [key,label,n] of [["fit","Training",sparse.train_nnz],["inference","Test",sparse.test_nnz]]) {
+        const bytes=engine=>(engine[key].peak_mib*1048576/n).toFixed(2);
+        row(t,label+" peak · B/nonzero",bytes(c.rust),bytes(c.python));
+      }
+    }
   }
   function render() {
     const [name,phase,key,unit]=fields[metric];

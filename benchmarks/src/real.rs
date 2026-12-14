@@ -1,5 +1,7 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
-use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, FASHION, HIGGS, MNIST, POKER, SUSY, YEAR};
+use crate::cache::{
+    ADULT, BIKE, COVERTYPE, Dataset, FASHION, HIGGS, MNIST, POKER, RCV1, SUSY, YEAR,
+};
 use anyhow::{Error, Result, ensure};
 use flate2::read::{GzDecoder, MultiGzDecoder};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
@@ -20,6 +22,7 @@ mod bike;
 mod idx;
 mod numeric;
 pub mod poker;
+pub mod rcv1;
 
 pub fn source(case: Case) -> Option<&'static Dataset> {
     match case {
@@ -30,6 +33,7 @@ pub fn source(case: Case) -> Option<&'static Dataset> {
         Case::Year => Some(&YEAR),
         Case::Higgs => Some(&HIGGS),
         Case::Susy => Some(&SUSY),
+        Case::Rcv1 => Some(&RCV1),
         Case::Mnist | Case::MnistKnn => Some(&MNIST),
         Case::FashionMnist | Case::FashionMnistKnn => Some(&FASHION),
         _ => None,
@@ -44,6 +48,7 @@ pub struct Prepared {
 pub enum Targets {
     Dense { truth: Vector, dummy: Vec<f64> },
     Poker { majority: usize },
+    Topics(rcv1::Topics),
 }
 
 fn write_train(dir: &TempDir, x: &Matrix, y: &Vector) -> Result<()> {
@@ -108,6 +113,7 @@ impl Split {
 
 pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
     let split = match job.case {
+        Case::Rcv1 => return Ok(Some(rcv1::prepare(job)?)),
         case if case.images() => idx::load(job, source(case).expect("image dataset"))?,
         Case::Higgs | Case::Susy => {
             let dataset = source(job.case).expect("online datasets have a cache entry");

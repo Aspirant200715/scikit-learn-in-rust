@@ -270,6 +270,42 @@ with each class's test count and the training majority. For Fashion-MNIST,
 IDs 0–9 mean T-shirt/top, trouser, pullover, dress, coat, sandal, shirt,
 sneaker, bag and ankle boot.
 
+#### RCV1-v2: one document can have several topics
+
+```sh
+cargo xtask dataset fetch rcv1
+cargo xtask benchmark rcv1 --repeats 3
+```
+
+This experiment uses derived research data from **Reuters Corpus, Volume 1
+(Reuters Ltd.)**, corrected and vectorized by [Lewis, Yang, Rose and Li
+(2004)](https://jmlr.org/papers/v5/lewis04a.html). Credit Reuters and
+the LYRL2004 collection when publishing results. The six files are the
+[scikit-learn RCV1-v2](https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_rcv1.html)
+Figshare mirrors of the vectors and topic judgments. For original stories
+and their separate access agreements, see [NIST](https://trec.nist.gov/data/reuters/reuters.html).
+Allow 2 GiB of disk for the compressed inputs and temporary CSR arrays.
+
+The [reader](benchmarks/src/real/rcv1.rs) joins labels to document IDs,
+rejecting duplicates, missing judgments and invalid sparse indices. Train
+on the LYRL2004 training file (23,149 documents), then predict the four
+test parts in order (781,265 documents). Keep the supplied log TF-IDF
+weights and 47,236-column vocabulary. This tests learning on published
+features, not fitting a text vectorizer on raw training documents.
+
+Both workers train a separate averaged logistic SGD model for each of
+four broad topics: CCAT (corporate/industrial), ECAT (economics), GCAT
+(government/social) and MCAT (markets). A document can match any subset.
+Each model uses five unshuffled passes. The dummy predicts each topic's
+training majority. Micro F1 pools counts across topics; macro F1 weights
+all four equally. The scores describe this subset, not all 103 topics.
+
+Rust and SciPy read one sparse split at a time. The reports divide sampled
+worker peak bytes by the corresponding number of nonzeros. This includes
+runtime and model overhead as well as CSR storage. Conversion into each
+library's CSR layout occurs before the clock and sampling. [Lean verifies
+that skipping zero terms preserves the exact dot product](proofs/Coordinate.lean).
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.

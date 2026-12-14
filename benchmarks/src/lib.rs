@@ -11,6 +11,7 @@ use std::{
 };
 
 mod data;
+pub mod sparse;
 pub use data::{Case, Job, Request};
 mod stream;
 pub use stream::{BATCH_ROWS, predict_batches, training_batches};

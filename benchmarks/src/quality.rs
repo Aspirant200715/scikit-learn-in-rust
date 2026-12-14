@@ -20,6 +20,8 @@ pub struct Comparison {
     pub value: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_counts: Option<Vec<usize>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sparse: Option<crate::real::rcv1::SparseReport>,
 }
 
 // Pair counts are invariant to permutations of the four zone IDs.
@@ -66,6 +68,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     let n = job.test as f64;
     let metrics = match job.case {
         Case::Poker => anyhow::bail!("Poker Hand requires batched scoring"),
+        Case::Rcv1 => anyhow::bail!("RCV1 requires multilabel scoring"),
         Case::Ridge | Case::Forest | Case::Bike | Case::Year => {
             let p = Vector::from_vec(pred.to_vec());
             vec![
@@ -227,6 +230,7 @@ pub fn compare(
     let generated;
     let (truth, dummy) = if let Some(data) = prepared {
         match &data.targets {
+            crate::real::Targets::Topics(targets) => return targets.compare(rust, python),
             crate::real::Targets::Poker { majority } => {
                 return crate::real::poker::compare(&data.dir, job.test, *majority);
             }
@@ -284,6 +288,7 @@ pub fn compare(
                 }
                 counts
             }),
+            sparse: None,
         },
     ))
 }

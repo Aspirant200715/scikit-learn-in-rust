@@ -23,6 +23,15 @@ struct Measurements {
     inference: Phase,
 }
 
+impl Measurements {
+    fn bytes_per_nnz(&self, data: &crate::real::rcv1::SparseReport) -> [f64; 2] {
+        [
+            self.fit.peak_mib * 1048576. / data.train_nnz as f64,
+            self.inference.peak_mib * 1048576. / data.test_nnz as f64,
+        ]
+    }
+}
+
 #[derive(Serialize)]
 pub struct Experiment {
     #[serde(flatten)]
@@ -144,6 +153,27 @@ fn markdown(report: &Report) -> Result<String> {
         if let Some(counts) = &e.comparison.test_counts {
             writeln!(md, "Test counts by class (starting at 0): {counts:?}\n")?;
         }
+        if let Some(data) = &e.comparison.sparse {
+            writeln!(
+                md,
+                "Train / test nonzeros: {} / {}. Sampled process peak bytes per nonzero:\n",
+                data.train_nnz, data.test_nnz
+            )?;
+            for (engine, measurement) in [("Rust", &e.rust), ("Python", &e.python)] {
+                let [train, test] = measurement.bytes_per_nnz(data);
+                writeln!(md, "- {engine}: {train:.2} / {test:.2}")?;
+            }
+            md.push_str("\n| Topic | Train prevalence | Test prevalence |\n|---|---:|---:|\n");
+            for (i, name) in data.topics.iter().enumerate() {
+                writeln!(
+                    md,
+                    "| {name} | {:.3}% | {:.3}% |",
+                    data.train_positive[i] as f64 * 100. / e.job.train as f64,
+                    data.test_positive[i] as f64 * 100. / e.job.test as f64
+                )?;
+            }
+            md.push('\n');
+        }
     }
     if baseline {
         md.push_str(
@@ -219,6 +249,18 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
     if online {
         header.push("average");
     }
+    let sparse = report
+        .experiments
+        .iter()
+        .any(|e| e.comparison.sparse.is_some());
+    if sparse {
+        header.extend([
+            "train_nnz",
+            "test_nnz",
+            "fit_peak_bytes_per_nnz",
+            "inference_peak_bytes_per_nnz",
+        ]);
+    }
     let dummy: std::collections::BTreeSet<_> = report
         .experiments
         .iter()
@@ -284,6 +326,14 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
             }
             if online {
                 row.push(j.average.map(|v| v.to_string()).unwrap_or_default());
+            }
+            if sparse {
+                if let Some(data) = &e.comparison.sparse {
+                    row.extend([data.train_nnz.to_string(), data.test_nnz.to_string()]);
+                    row.extend(m.bytes_per_nnz(data).map(|v| v.to_string()));
+                } else {
+                    row.resize(row.len() + 4, String::new());
+                }
             }
             for metric in &dummy {
                 row.push(
