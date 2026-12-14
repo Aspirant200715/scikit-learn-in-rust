@@ -24,6 +24,27 @@ impl Variable {
     }
 }
 
+// Fill a feasible capped simplex, starting at a vertex. Use the exact
+// bounds for a saturated simplex rather than subtracting rounded weights.
+pub(super) fn fill(vars: &mut [Variable], mass: f64) -> Result<()> {
+    let capacity: f64 = vars.iter().map(|v| v.upper - v.lower).sum();
+    if !mass.is_finite() || mass <= 0. || !capacity.is_finite() || mass > capacity {
+        return Err("infeasible dual mass; check nu and weights");
+    }
+    let mut remaining = mass;
+    for v in vars {
+        let cap = v.upper - v.lower;
+        let amount = if mass == capacity {
+            cap
+        } else {
+            remaining.min(cap)
+        };
+        v.u = if v.lower < 0. { -amount } else { amount };
+        remaining -= amount;
+    }
+    Ok(())
+}
+
 // A cache entry is a row of the current binary subproblem, not a row
 // per dual variable (SVR has two per sample). Recycle the LRU allocation.
 struct Rows<'a> {
@@ -105,7 +126,14 @@ impl Pair {
     }
 
     fn bias(&self) -> f64 {
-        self.high.midpoint(self.low)
+        // At full mass only one side of the KKT interval is finite.
+        if !self.high.is_finite() {
+            self.low
+        } else if !self.low.is_finite() {
+            self.high
+        } else {
+            self.high.midpoint(self.low)
+        }
     }
 }
 
@@ -140,8 +168,20 @@ pub(super) fn solve(
     };
     let mut scores = vec![0.; n];
     let mut n_iter = 0;
-    let mut fresh = true;
+    let mut refresh = true;
     loop {
+        // Initialize nonzero feasible points and recheck stopping from
+        // the returned coefficients, not just the incremental gradient.
+        let fresh = refresh;
+        if refresh {
+            scores.fill(0.);
+            for (i, &c) in coefficients(&vars, n).iter().enumerate() {
+                if c != 0. {
+                    rows.add(i, c, &mut scores);
+                }
+            }
+            refresh = false;
+        }
         let pair = Pair::select(&vars, &scores)?;
         let violation = pair.gap();
         if !violation.is_finite() {
@@ -149,21 +189,12 @@ pub(super) fn solve(
         }
         let converged = violation <= options.tol;
         if converged || n_iter == options.max_iter {
-            let coef = coefficients(&vars, n);
             if !fresh {
-                // Check stopping and recover the bias from the coefficients
-                // actually returned, not just the incremental gradient.
-                scores.fill(0.);
-                for (i, &c) in coef.iter().enumerate() {
-                    if c != 0. {
-                        rows.add(i, c, &mut scores);
-                    }
-                }
-                fresh = true;
+                refresh = true;
                 continue;
             }
             return Ok(Solution {
-                coef,
+                coef: coefficients(&vars, n),
                 intercept: pair.bias(),
                 status: SolverStatus {
                     n_iter,
@@ -206,6 +237,5 @@ pub(super) fn solve(
         rows.add(i, step, &mut scores);
         rows.add(j, -step, &mut scores);
         n_iter += 1;
-        fresh = false;
     }
 }

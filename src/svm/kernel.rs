@@ -1,10 +1,10 @@
 use super::{
-    ClassWeight, Kernel, SolverStatus, classification, regression,
-    smo::{Solution, Variable, solve},
+    ClassWeight, Kernel, SolverStatus, classification, penalties, regression,
+    smo::{Solution, Variable, fill, solve},
     stopping,
 };
 use crate::{
-    Labels, Matrix, Result, Vector, argmax, check,
+    Array1, Labels, Matrix, Result, Vector, argmax, check,
     csr::Features,
     metrics::pairwise::{Basis, squared_distance, sum},
 };
@@ -193,7 +193,7 @@ impl Vectors {
         })
     }
 
-    fn scores(&self, x: Features<'_>, models: &[SupportModel]) -> Result<Matrix> {
+    fn scores(&self, x: Features<'_>, models: &[SupportModel], bias: bool) -> Result<Matrix> {
         x.validate(|_| true)?;
         if x.shape().1 != self.width {
             return Err("kernel feature count mismatch");
@@ -208,13 +208,15 @@ impl Vectors {
                 }
             }
             for (v, m) in out.iter_mut().zip(models) {
-                *v = m.intercept;
                 for (&j, &c) in m.positions.iter().zip(&m.dual_coef) {
                     *v += c * if self.kernel == Kernel::Precomputed {
                         entry(x, i, j)
                     } else {
                         row[j]
                     };
+                }
+                if bias {
+                    *v += m.intercept;
                 }
             }
         }
@@ -310,7 +312,7 @@ impl SVCFit {
     }
 
     pub fn pairwise_decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
-        self.vectors.scores(x.into(), &self.models)
+        self.vectors.scores(x.into(), &self.models, true)
     }
 
     fn votes(&self, pairs: &Matrix, break_ties: bool) -> Result<Matrix> {
@@ -447,7 +449,110 @@ impl SVRFit {
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
         let scores = self
             .vectors
-            .scores(x.into(), std::slice::from_ref(&self.model))?;
+            .scores(x.into(), std::slice::from_ref(&self.model), true)?;
         Ok(scores.column(0).to_owned())
+    }
+}
+
+fn validate_nu(nu: f64) -> Result<()> {
+    if !(nu > 0. && nu <= 1.) {
+        return Err("expected nu in (0, 1]");
+    }
+    Ok(())
+}
+
+/// Estimate the support of a distribution. The dual uses the LIBSVM
+/// scale: 0 <= alpha_i <= weight_i, sum(alpha) = nu * sum(weights).
+#[derive(Clone, Copy, Debug)]
+pub struct OneClassSVM {
+    pub nu: f64,
+    pub options: KernelOptions,
+}
+
+impl Default for OneClassSVM {
+    fn default() -> Self {
+        Self {
+            nu: 0.5,
+            options: KernelOptions::default(),
+        }
+    }
+}
+
+pub struct OneClassSVMFit {
+    pub model: SupportModel,
+    vectors: Vectors,
+}
+
+impl OneClassSVM {
+    pub fn new(nu: f64) -> Self {
+        Self {
+            nu,
+            ..Default::default()
+        }
+    }
+
+    pub fn with_kernel(mut self, kernel: Kernel) -> Self {
+        self.options.kernel = Some(kernel);
+        self
+    }
+
+    pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<OneClassSVMFit> {
+        self.train(x.into(), None)
+    }
+
+    pub fn fit_with_sample_weight<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        w: &Vector,
+    ) -> Result<OneClassSVMFit> {
+        self.train(x.into(), Some(w))
+    }
+
+    fn train(&self, x: Features<'_>, w: Option<&Vector>) -> Result<OneClassSVMFit> {
+        validate_nu(self.nu)?;
+        let weights = penalties(x, 1., w)?;
+        let kernel = self.options.resolve(x)?;
+        let ids: Vec<_> = (0..weights.len()).filter(|&i| weights[i] > 0.).collect();
+        let mut vars: Vec<_> = ids
+            .iter()
+            .enumerate()
+            .map(|(row, &i)| Variable::new(row, 0., 1., weights[i]))
+            .collect();
+        fill(&mut vars, self.nu * weights.iter().sum::<f64>())?;
+        let solution = solve(x, &ids, kernel, self.options, vars)?;
+        let mut model = SupportModel::new(&ids, solution);
+        let vectors = Vectors::collect(x, kernel, std::slice::from_mut(&mut model))?;
+        Ok(OneClassSVMFit { model, vectors })
+    }
+}
+
+impl OneClassSVMFit {
+    pub fn kernel(&self) -> Kernel {
+        self.vectors.kernel
+    }
+
+    pub fn offset(&self) -> f64 {
+        -self.model.intercept
+    }
+
+    pub fn score_samples<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        let scores = self
+            .vectors
+            .scores(x.into(), std::slice::from_ref(&self.model), false)?;
+        Ok(scores.column(0).to_owned())
+    }
+
+    pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        let scores = self
+            .vectors
+            .scores(x.into(), std::slice::from_ref(&self.model), true)?;
+        Ok(scores.column(0).to_owned())
+    }
+
+    /// Strictly inside the boundary is +1; outside or on it is -1.
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Array1<i32>> {
+        Ok(self
+            .decision_function(x)?
+            .mapv(|v| if v > 0. { 1 } else { -1 }))
     }
 }
