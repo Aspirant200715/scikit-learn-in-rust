@@ -75,7 +75,7 @@ fn run(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
-fn prepare(needs_digits: bool) -> Result<PathBuf> {
+fn environment(needs_digits: bool) -> Result<PathBuf> {
     let python = env::current_dir()?.join(interpreter());
     if !python.is_file() || !Path::new(ENVIRONMENT).join("pyvenv.cfg").is_file() {
         run(Command::new("uv")
@@ -105,8 +105,11 @@ fn prepare(needs_digits: bool) -> Result<PathBuf> {
             digits_path().display()
         );
     }
-    // Only the reference executable links libpython. Use its private environment
-    // for build discovery as well as imports at runtime.
+    Ok(python)
+}
+
+fn prepare(needs_digits: bool) -> Result<PathBuf> {
+    let python = environment(needs_digits)?;
     run(
         Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
             .env("PYO3_PYTHON", &python)
@@ -126,31 +129,26 @@ fn prepare(needs_digits: bool) -> Result<PathBuf> {
     Ok(env::current_exe()?.with_file_name(format!("sklearn-reference{}", env::consts::EXE_SUFFIX)))
 }
 
-fn worker(request: &Request, reference: Option<&Path>) -> Result<Worker> {
-    let job = &request.job;
-    let mut command = if let Some(path) = reference {
-        let mut cmd = Command::new(path);
-        cmd.env("PYTHONPATH", packages().canonicalize()?)
-            .env("PYTHONNOUSERSITE", "1")
-            .env_remove("PYTHONHOME");
-        // uv-managed Linux interpreters keep libpython outside the loader's
-        // default search path. Resolve the venv symlink to its installation.
-        #[cfg(target_os = "linux")]
-        {
-            let python = interpreter().canonicalize()?;
-            let prefix = python.ancestors().nth(2).context("missing Python prefix")?;
-            let mut libs = vec![prefix.join("lib")];
-            if let Some(paths) = env::var_os("LD_LIBRARY_PATH") {
-                libs.extend(env::split_paths(&paths));
-            }
-            cmd.env("LD_LIBRARY_PATH", env::join_paths(libs)?);
+fn reference_env(cmd: &mut Command) -> Result<()> {
+    cmd.env("PYTHONPATH", packages().canonicalize()?)
+        .env("PYTHONNOUSERSITE", "1")
+        .env_remove("PYTHONHOME");
+    // uv-managed Linux interpreters keep libpython outside the loader's
+    // default search path. Resolve the venv symlink to its installation.
+    #[cfg(target_os = "linux")]
+    {
+        let python = interpreter().canonicalize()?;
+        let prefix = python.ancestors().nth(2).context("missing Python prefix")?;
+        let mut libs = vec![prefix.join("lib")];
+        if let Some(paths) = env::var_os("LD_LIBRARY_PATH") {
+            libs.extend(env::split_paths(&paths));
         }
-        cmd
-    } else {
-        let mut cmd = Command::new(env::current_exe()?);
-        cmd.arg("__worker");
-        cmd
-    };
+        cmd.env("LD_LIBRARY_PATH", env::join_paths(libs)?);
+    }
+    Ok(())
+}
+
+fn limit_threads(command: &mut Command, threads: usize) {
     for key in [
         "RAYON_NUM_THREADS",
         "OPENBLAS_NUM_THREADS",
@@ -160,8 +158,41 @@ fn worker(request: &Request, reference: Option<&Path>) -> Result<Worker> {
         "BLIS_NUM_THREADS",
         "NUMEXPR_NUM_THREADS",
     ] {
-        command.env(key, job.threads.to_string());
+        command.env(key, threads.to_string());
     }
+}
+
+fn reference_tests() -> Result<()> {
+    let mut cmd = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cmd.env("PYO3_PYTHON", environment(false)?).args([
+        "test",
+        "--locked",
+        "-p",
+        "sklearn-bench",
+        "--features",
+        "reference",
+    ]);
+    if let Some(test) = env::args().nth(2) {
+        cmd.args(["--test", &test]);
+    }
+    reference_env(&mut cmd)?;
+    limit_threads(&mut cmd, 1);
+    // Some tests temporarily capture upstream warning categories.
+    run(cmd.args(["--", "--ignored", "--test-threads=1"]))
+}
+
+fn worker(request: &Request, reference: Option<&Path>) -> Result<Worker> {
+    let job = &request.job;
+    let mut command = if let Some(path) = reference {
+        let mut cmd = Command::new(path);
+        reference_env(&mut cmd)?;
+        cmd
+    } else {
+        let mut cmd = Command::new(env::current_exe()?);
+        cmd.arg("__worker");
+        cmd
+    };
+    limit_threads(&mut command, job.threads);
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -178,6 +209,9 @@ fn worker(request: &Request, reference: Option<&Path>) -> Result<Worker> {
 }
 
 fn main() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("reference") {
+        return reference_tests();
+    }
     if env::args().nth(1).as_deref() == Some("dataset") {
         return cache::command(env::args().skip(2));
     }

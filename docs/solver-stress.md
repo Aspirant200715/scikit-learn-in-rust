@@ -46,12 +46,11 @@ an SGD prediction error that halves per visit. The exact SGD update is
 ### Compare with scikit-learn 1.10.0
 
 [`solver_reference.rs`](../benchmarks/tests/solver_reference.rs) calls the
-upstream estimators through PyO3 and NumPy. With `PYO3_PYTHON` set to the
-benchmark environment's interpreter, `PYTHONPATH` to its `site-packages`
-and `PYTHONNOUSERSITE=1`, run:
+upstream estimators through PyO3 and NumPy. Use the native runner to set
+up the isolated benchmark environment and run the comparisons serially:
 
 ```sh
-cargo test --locked -j 2 -p sklearn-bench --features reference --test solver_reference -- --ignored --test-threads=1
+cargo xtask reference solver_reference
 ```
 
 Run serially because the tests capture Python warning categories. Both
