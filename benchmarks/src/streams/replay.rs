@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 use sklearn_bench::online::RATE;
 use std::{collections::BTreeMap, path::Path};
 
+pub(super) mod holdout;
+
 pub(super) fn events(dir: &Path) -> Result<Vec<u8>> {
     read_bounded(&dir.join("events.jsonl"), 4 * 1024 * 1024)
 }
@@ -212,7 +214,7 @@ pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
     summarize(meta.minutes, &polls)
 }
 
-pub(super) fn load(dir: &Path) -> Result<(Manifest, Vec<Poll>)> {
+fn load(dir: &Path) -> Result<(Manifest, Vec<Poll>)> {
     let meta: Manifest = serde_json::from_slice(&read_bounded(&dir.join("manifest.json"), 8192)?)?;
     ensure!(
         meta.version == 1
@@ -230,6 +232,39 @@ pub(super) fn load(dir: &Path) -> Result<(Manifest, Vec<Poll>)> {
     let polls = parse(&bytes, meta.start_ms, meta.end_ms, meta.minutes, meta.polls)?;
     ensure!(polls.len() == meta.polls, "incomplete capture");
     Ok((meta, polls))
+}
+
+// Accept a preview only for development, never as the public archive.
+pub(super) fn development_input(dir: &Path) -> Result<(String, u32, Vec<Poll>)> {
+    if dir.join("manifest.json").try_exists()? {
+        let (meta, polls) = load(dir)?;
+        return Ok((meta.sha256, meta.minutes, polls));
+    }
+    #[derive(Deserialize)]
+    struct Snapshot {
+        partial: bool,
+        events_sha256: String,
+        polls: usize,
+    }
+    let meta: Snapshot = serde_json::from_slice(&read_bounded(&dir.join("preview.json"), 8192)?)?;
+    let bytes = events(dir)?;
+    ensure!(
+        meta.partial && meta.events_sha256 == digest(&bytes),
+        "invalid preview or SHA-256 mismatch"
+    );
+    let polls = parse(
+        &bytes,
+        1,
+        i64::MAX,
+        MAX_MINUTES,
+        MAX_MINUTES as usize * FEEDS.len(),
+    )?;
+    let last = polls.last().context("empty preview")?;
+    ensure!(
+        polls.len() == meta.polls && last.feed == Feed::Bikes,
+        "incomplete preview"
+    );
+    Ok((meta.events_sha256, last.minute + 1, polls))
 }
 
 pub(super) fn parse(
@@ -326,7 +361,7 @@ mod tests {
         Ok(())
     }
 
-    fn fixture() -> Result<Vec<Poll>> {
+    pub(super) fn fixture() -> Result<Vec<Poll>> {
         let mut track = Track::default();
         let mut polls = vec![];
         for minute in 0..19 {

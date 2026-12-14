@@ -66,6 +66,10 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             root.join("drift.json"),
             serde_json::to_value(drift::run()?)?,
         ),
+        (
+            root.join("holdout.json"),
+            serde_json::to_value(replay::holdout::archive(&capture)?)?,
+        ),
     ] {
         let saved = serde_json::from_slice(&read_bounded(&path, 1024 * 1024)?)?;
         ensure!(

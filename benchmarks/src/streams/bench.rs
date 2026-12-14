@@ -18,11 +18,12 @@ use std::{
 
 const ROWS: usize = 32_768;
 const VERSION: u32 = 1;
-const FIXTURE_SHA256: &str = "c318c0d076df2cf08153b3450b7cdf5c965a7afc1154c27ed9858a6d57bbc9d9";
+pub(super) const FIXTURE_SHA256: &str =
+    "c318c0d076df2cf08153b3450b7cdf5c965a7afc1154c27ed9858a6d57bbc9d9";
 
 #[derive(Args)]
 pub(super) struct Settings {
-    /// Use a complete capture instead of the small development fixture.
+    /// Use a complete capture or an immutable preview instead of the small fixture.
     #[arg(long)]
     capture: Option<PathBuf>,
     /// Constant SGD learning rate in (0, 0.5]. Applies only to these trials.
@@ -92,8 +93,7 @@ struct Report {
 
 fn input(capture: Option<&Path>) -> Result<(String, u32, Vec<Poll>)> {
     if let Some(dir) = capture {
-        let (meta, polls) = replay::load(dir)?;
-        return Ok((meta.sha256, meta.minutes, polls));
+        return replay::development_input(dir);
     }
     let bytes = include_bytes!("../../fixtures/streams.jsonl");
     ensure!(

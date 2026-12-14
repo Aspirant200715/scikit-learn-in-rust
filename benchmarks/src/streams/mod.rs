@@ -30,6 +30,18 @@ const MAX_MINUTES: u32 = 1440;
 enum Command {
     /// Run short, repeatable offline trials and optionally compare with a saved baseline.
     Bench(bench::Settings),
+    /// Choose a rate using just a prefix, then check forecasts issued later.
+    Holdout {
+        /// A completed capture or immutable preview directory.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// Elapsed schedule minutes reserved for model selection.
+        #[arg(long, default_value_t = 54, value_parser = clap::value_parser!(u32).range(1..1440))]
+        prefix_minutes: u32,
+        /// Write the split, choices and per-feed scores to a new JSON file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Inspect two saved bench reports without rerunning the workloads.
     Compare {
         baseline: PathBuf,
@@ -92,6 +104,11 @@ enum Command {
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     match Command::parse_from(args) {
         Command::Bench(settings) => bench::run(settings),
+        Command::Holdout {
+            directory,
+            prefix_minutes,
+            output,
+        } => replay::holdout::run(&directory, prefix_minutes, output.as_deref()),
         Command::Compare {
             baseline,
             candidate,
