@@ -241,6 +241,47 @@ tests whether training resumes correctly. Changing the seed is a
 negative control: with fixed input order and zero initialization it
 should have no effect. These runs do not estimate variation across splits.
 
+#### Criteo: how much does the categorical hash width matter?
+
+```sh
+cargo xtask dataset fetch criteo
+cargo xtask dataset verify criteo
+cargo xtask benchmark criteo-small --train-rows 1000000 --batch-rows 8192 --repeats 3
+cargo xtask benchmark criteo --train-rows 1000000 --batch-rows 8192 --repeats 3
+```
+
+Use Criteo's [Display Advertising Challenge research release](https://ailab.criteo.com/kaggle-contest-dataset-now-available-academic-use/)
+(`dac-v1`, assembled by Olivier Chapelle, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)).
+The [Figshare archive](https://doi.org/10.6084/m9.figshare.5732310.v1)
+is 4,576,820,670 bytes. The SHA-256 pin comes from the same-size
+[Recommenders mirror](https://huggingface.co/datasets/Recommenders/criteo/blob/1d462d3f6add11c4b4d5b7567da59a3311ee909e/dac.tar.gz).
+If you already have `dac.tar.gz`, run
+`cargo xtask dataset import criteo /path/to/dac.tar.gz` instead of `fetch`.
+
+The [release notes](https://github.com/tneller/criteo/blob/master/readme.txt)
+describe seven days in chronological order, with clicks and non-clicks
+subsampled at different rates. The last 500,000 of 45,840,617 labeled
+`train.txt` rows are the fixed test suffix, not a known calendar day.
+The competition's `test.txt` has no labels. Choose a training prefix of
+1,000 (`--quick`) through 45,340,617 rows (default). Even quick runs
+stream and validate the entire labeled file inside the gzip tar archive.
+
+`criteo-small` uses 65,536 buckets and `criteo` uses 1,048,576.
+The [reader](benchmarks/src/real/criteo.rs) hashes `C1=value` through
+`C26=value` with signed Murmur3, sums collisions and drops zeros.
+The following 13 columns are signed `log1p(abs(x)) / 10` clipped to
+±1. Missing fields contribute nothing. Budget **12 GiB free** for the
+archive and at most 6.71 GiB of temporary inputs: 26 packed bucket/count
+words, 13 `f32` values and one label byte for training rows only.
+
+Both engines decode identical `f64` CSR batches for training and prediction
+(`--batch-rows` defaults to 8,192, maximum 65,536). They run one unshuffled,
+unaveraged logistic `partial_fit` pass with L2 α = 0.0001 and constant
+η = 0.01. Timing and throughput cover estimator calls; decoding, CSR
+conversion and scoring are outside the clocks. Compare log loss and ROC
+AUC against the selected training prefix's click rate. The reported
+prevalences describe the sampled release, not live traffic.
+
 #### MNIST and Fashion-MNIST: how does the same classifier handle different images?
 
 ```sh

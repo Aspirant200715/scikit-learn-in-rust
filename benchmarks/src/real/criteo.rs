@@ -1,11 +1,75 @@
 //! Labeled, headerless Criteo DAC `train.txt`, in source order.
+use super::{Prepared, Targets};
 use anyhow::{Context, Error, Result, bail, ensure};
-use sklearn_rust::feature_extraction::FeatureHasher;
-use std::io::{BufRead, BufReader, Read};
+use flate2::read::MultiGzDecoder;
+use sklearn_bench::{
+    Job,
+    criteo::{CATEGORICAL, NUMERIC, write_row},
+};
+use sklearn_rust::{Vector, feature_extraction::FeatureHasher};
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, BufWriter, Read, Write},
+};
+use tempfile::TempDir;
 
-const NUMERIC: usize = 13;
-const CATEGORICAL: usize = 26;
 const MAX_ROW_BYTES: u64 = 1024;
+
+pub(super) fn prepare(job: &Job, input: impl Read, pool: usize, dir: TempDir) -> Result<Prepared> {
+    ensure!(
+        job.train > 0
+            && job.train <= pool
+            && job.test > 0
+            && job.features == job.case.spec().5
+            && job.case.criteo(),
+        "invalid Criteo split"
+    );
+    let width = job.features - NUMERIC;
+    let mut train = BufWriter::new(File::create(dir.path().join("train"))?);
+    let mut test = BufWriter::new(File::create(dir.path().join("test"))?);
+    let mut truth = Vector::zeros(job.test);
+    let mut clicks = 0_usize;
+    let mut rows = 0;
+    let mut archive = tar::Archive::new(MultiGzDecoder::new(input));
+    for entry in archive.entries()? {
+        let entry = entry?;
+        if !entry.path()?.ends_with("train.txt") {
+            continue;
+        }
+        ensure!(
+            rows == 0 && entry.header().entry_type().is_file(),
+            "expected one regular train.txt"
+        );
+        scan(entry, width, |label, row| {
+            ensure!(rows < pool + job.test, "extra Criteo rows");
+            if rows < job.train {
+                clicks += usize::from(label);
+                write_row(&mut train, width, Some(label), row)?;
+            } else if rows >= pool {
+                truth[rows - pool] = f64::from(label);
+                write_row(&mut test, width, None, row)?;
+            }
+            rows += 1;
+            Ok(())
+        })?;
+    }
+    // Read through the gzip trailer even if tar stopped at its end marker.
+    io::copy(&mut archive.into_inner(), &mut io::sink())?;
+    ensure!(
+        rows == pool + job.test,
+        "missing train.txt or incorrect Criteo row count: {rows}"
+    );
+    train.flush()?;
+    test.flush()?;
+    let prior = clicks as f64 / job.train as f64;
+    Ok(Prepared {
+        dir,
+        targets: Targets::Dense {
+            truth,
+            dummy: [1. - prior, prior].repeat(job.test),
+        },
+    })
+}
 
 /// Missing fields contribute nothing. C1..C26 share the signed hash space;
 /// I1..I13 follow it, scaled by signed log1p / 10 and clipped to [-1, 1].
@@ -101,12 +165,146 @@ pub(super) fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flate2::{Compression, write::GzEncoder};
+    use sklearn_bench::{Case, Request, criteo::batches};
     use sklearn_rust::feature_extraction::Record;
 
     fn example() -> [&'static str; 40] {
         let mut fields = [""; 40];
         fields[0] = "1";
         fields
+    }
+
+    fn archive(files: &[(&str, &str)]) -> Result<Vec<u8>> {
+        let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        for &(name, text) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(text.len() as u64);
+            tar.append_data(&mut header, name, text.as_bytes())?;
+        }
+        Ok(tar.into_inner()?.finish()?)
+    }
+
+    fn job() -> Job {
+        Job {
+            case: Case::Criteo,
+            train: 3,
+            test: 3,
+            features: Case::Criteo.spec().5,
+            seed: 42,
+            threads: 1,
+            repeats: 1,
+            batch_rows: Some(2),
+            average: Some(false),
+        }
+    }
+
+    #[test]
+    fn prefixes_keep_the_suffix_and_use_only_training_clicks() -> Result<()> {
+        let text = ["0", "0", "1", "1", "1", "0", "1", "1"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let mut fields = example();
+                let count = i.to_string();
+                fields[0] = label;
+                fields[13] = &count;
+                fields[14] = "00000000";
+                fields.join("\t")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let bytes = archive(&[("test.txt", "unlabeled"), ("train.txt", &text)])?;
+        let job = job();
+        let data = prepare(&job, &bytes[..], 5, tempfile::tempdir()?)?;
+        let full = prepare(
+            &Job {
+                train: 5,
+                ..job.clone()
+            },
+            &bytes[..],
+            5,
+            tempfile::tempdir()?,
+        )?;
+        let test = std::fs::read(data.dir.path().join("test"))?;
+        assert_eq!(test, std::fs::read(full.dir.path().join("test"))?);
+        assert_eq!(test.len(), 3 * 156);
+        let Targets::Dense { truth, dummy } = &data.targets else {
+            unreachable!()
+        };
+        assert_eq!(truth.to_vec(), [0., 1., 1.]);
+        assert_eq!(dummy[1], 1. / 3.);
+        let stats = serde_json::to_value(crate::report::Preparation::new(
+            &job,
+            &data.targets,
+            std::time::Duration::ZERO,
+            0,
+            0,
+        ))?;
+        assert_eq!(stats["hash_width"], 1 << 20);
+        assert_eq!(stats["train_prevalence"], 1. / 3.);
+        assert_eq!(stats["test_prevalence"], 2. / 3.);
+        let req = Request {
+            job,
+            prepared: Some(data.dir.path().into()),
+        };
+        let mut labels = Vec::new();
+        batches(&req, true, |_, y| {
+            labels.push(y.to_vec());
+            Ok(())
+        })?;
+        assert_eq!(labels, [vec![0, 0], vec![1]]);
+        let mut sizes = Vec::new();
+        batches(&req, false, |x, y| {
+            assert!(y.is_empty());
+            if sizes.is_empty() {
+                let row: Vec<_> = x.row(0).collect();
+                assert_eq!(
+                    row[0],
+                    FeatureHasher(1 << 20).signed_hash("C1=00000000").unwrap()
+                );
+                assert_eq!(
+                    row[1],
+                    (
+                        req.job.features - 1,
+                        f64::from((5_f64.ln_1p() / 10.) as f32)
+                    )
+                );
+            }
+            sizes.push(x.shape().0);
+            Ok(())
+        })?;
+        assert_eq!(sizes, [2, 1]);
+        let predictions = crate::native::run(&req)?.predictions;
+        let (scores, _) =
+            crate::quality::compare(&req.job, Some(&data), &predictions, &predictions)?;
+        assert_eq!(scores[0].name, "Log loss");
+        assert_eq!(scores[1].name, "ROC AUC");
+        assert_eq!(scores[1].dummy, Some(0.5));
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_bad_archives_counts_and_malformed_skipped_rows() -> Result<()> {
+        let row = example().join("\t") + "\n";
+        let text = row.repeat(8);
+        let train = ("train.txt", text.as_str());
+        let mut truncated = archive(&[train])?;
+        truncated.pop();
+        for bytes in [
+            truncated,
+            archive(&[("test.txt", &text)])?,
+            archive(&[train, train])?,
+            archive(&[("train.txt", &row.repeat(7))])?,
+            archive(&[("train.txt", &row.repeat(9))])?,
+            archive(&[(
+                "train.txt",
+                &format!("{}invalid\n{}", row.repeat(3), row.repeat(4)),
+            )])?,
+        ] {
+            assert!(prepare(&job(), &bytes[..], 5, tempfile::tempdir()?).is_err());
+        }
+        Ok(())
     }
 
     #[test]

@@ -33,16 +33,31 @@ impl Measurements {
 }
 
 #[derive(Serialize)]
+struct Clicks {
+    hash_width: usize,
+    train_prevalence: f64,
+    test_prevalence: f64,
+}
+
+#[derive(Serialize)]
 pub struct Preparation {
     prepare_ms: f64,
     prepare_peak_mib: f64,
     prepare_extra_mib: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     rejected: Option<[usize; 2]>,
+    #[serde(flatten)]
+    clicks: Option<Clicks>,
 }
 
 impl Preparation {
-    pub fn new(job: &Job, elapsed: std::time::Duration, baseline: usize, peak: usize) -> Self {
+    pub fn new(
+        job: &Job,
+        targets: &crate::real::Targets,
+        elapsed: std::time::Duration,
+        baseline: usize,
+        peak: usize,
+    ) -> Self {
         Self {
             prepare_ms: elapsed.as_secs_f64() * 1e3,
             prepare_peak_mib: peak as f64 / 1048576.,
@@ -51,6 +66,14 @@ impl Preparation {
                 let (_, _, _, train, test, _) = job.case.spec();
                 [train - job.train, test - job.test]
             }),
+            clicks: match targets {
+                crate::real::Targets::Dense { truth, dummy } if job.case.criteo() => Some(Clicks {
+                    hash_width: job.features - sklearn_bench::criteo::NUMERIC,
+                    train_prevalence: dummy[1],
+                    test_prevalence: truth.sum() / job.test as f64,
+                }),
+                _ => None,
+            },
         }
     }
 }
@@ -139,6 +162,17 @@ fn markdown(report: &Report) -> Result<String> {
             )?;
             if let Some([train, test]) = p.rejected {
                 writeln!(md, "Rejected rows: {train} training / {test} test.\n")?;
+            }
+            if let Some(c) = &p.clicks {
+                writeln!(
+                    md,
+                    "{} categorical buckets. Click prevalence: {:.4}% training (dummy prior) / {:.4}% test. Training rows/s: {:.0} Rust / {:.0} Python.\n",
+                    c.hash_width,
+                    c.train_prevalence * 100.,
+                    c.test_prevalence * 100.,
+                    e.rust.fit.rows_per_second,
+                    e.python.fit.rows_per_second
+                )?;
             }
         }
     }
@@ -279,6 +313,10 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
     if filtered {
         header.extend(["rejected_train", "rejected_test"]);
     }
+    let clicks = report.experiments.iter().any(|e| e.job.case.criteo());
+    if clicks {
+        header.extend(["hash_width", "train_prevalence", "test_prevalence"]);
+    }
     let batched = report
         .experiments
         .iter()
@@ -387,6 +425,17 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
                     row.extend(counts.map(|n| n.to_string()));
                 } else {
                     row.resize(row.len() + 2, String::new());
+                }
+            }
+            if clicks {
+                if let Some(c) = e.preparation.as_ref().and_then(|p| p.clicks.as_ref()) {
+                    row.extend([
+                        c.hash_width.to_string(),
+                        c.train_prevalence.to_string(),
+                        c.test_prevalence.to_string(),
+                    ]);
+                } else {
+                    row.resize(row.len() + 3, String::new());
                 }
             }
             if batched {

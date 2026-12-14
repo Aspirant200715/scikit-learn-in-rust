@@ -53,7 +53,7 @@ struct Args {
     /// Stream updates for online classifiers or Rust Ridge on year or taxi (taxi defaults to 8,192).
     #[arg(long)]
     batch_rows: Option<NonZeroUsize>,
-    /// Average online SGD iterates. See the scikit-learn 1.10 intercept caveat in BENCHMARKS.md.
+    /// Average HIGGS or SUSY SGD iterates. See the scikit-learn 1.10 intercept caveat in BENCHMARKS.md.
     #[arg(long)]
     average: bool,
     /// Use just the first eight SUSY detector features, without the derived ten.
@@ -192,7 +192,18 @@ fn main() -> Result<()> {
         !args.low_level || args.case == Some(Case::Susy),
         "--low-level requires susy"
     );
-    ensure!(!args.average || online, "--average requires online SGD");
+    ensure!(
+        !args.average || matches!(args.case, Some(Case::Higgs | Case::Susy)),
+        "--average requires higgs or susy"
+    );
+    if args.case.is_some_and(Case::criteo) {
+        ensure!(
+            args.batch_rows
+                .is_none_or(|n| n.get() <= sklearn_bench::criteo::MAX_BATCH_ROWS),
+            "Criteo batches support up to {} rows",
+            sklearn_bench::criteo::MAX_BATCH_ROWS
+        );
+    }
     let prefix = args.case.is_some_and(Case::prefix);
     ensure!(
         args.batch_rows.is_none()
@@ -267,10 +278,8 @@ fn main() -> Result<()> {
                 let data = real::prepare(&mut job)?.context("missing public dataset inputs")?;
                 Ok((data, start.elapsed()))
             })?;
-            (
-                Some(data),
-                Some(report::Preparation::new(&job, elapsed, baseline, peak)),
-            )
+            let stats = report::Preparation::new(&job, &data.targets, elapsed, baseline, peak);
+            (Some(data), Some(stats))
         } else {
             (None, None)
         };

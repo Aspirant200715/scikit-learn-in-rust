@@ -240,6 +240,8 @@ function display(report) {
       if (s.dummy!=null) add(tr,"td",show(s.dummy));
     }
     el("agreement").textContent=c.comparison.name+": "+Number(c.comparison.value.toPrecision(5));
+    if (c.hash_width!=null)
+      add(el("agreement"),"p",`${integer(c.hash_width)} categorical buckets. Click prevalence: ${(100*c.train_prevalence).toFixed(4)}% training (dummy prior) / ${(100*c.test_prevalence).toFixed(4)}% test.`);
     if (c.comparison.test_counts)
       add(el("agreement"),"p","Test counts by class: "+c.comparison.test_counts.map((n,i)=>`${i}: ${integer(n)}`).join(" · "));
     if (c.comparison.entity_means) {

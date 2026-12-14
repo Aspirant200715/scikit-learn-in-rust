@@ -59,7 +59,12 @@ type Metric = (&'static str, bool, f64);
 fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     let width = match job.case {
         Case::Scale => job.features,
-        Case::Logistic | Case::Adult | Case::Higgs | Case::Susy => 2,
+        Case::Logistic
+        | Case::Adult
+        | Case::Higgs
+        | Case::Susy
+        | Case::Criteo
+        | Case::CriteoSmall => 2,
         _ => 1,
     };
     ensure!(
@@ -118,6 +123,8 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
         | Case::Covertype
         | Case::Adult
         | Case::Higgs
+        | Case::Criteo
+        | Case::CriteoSmall
         | Case::Susy => {
             let y = truth.mapv(|v| v as usize);
             let mut scores = vec![];

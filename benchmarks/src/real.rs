@@ -1,7 +1,7 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
 use crate::cache::{
-    ADULT, BIKE, COVERTYPE, Dataset, FASHION, HIGGS, MNIST, MOVIELENS, POKER, RCV1, SUSY, TAXI,
-    YEAR,
+    ADULT, BIKE, COVERTYPE, CRITEO, Dataset, FASHION, HIGGS, MNIST, MOVIELENS, POKER, RCV1, SUSY,
+    TAXI, YEAR,
 };
 use anyhow::{Error, Result, ensure};
 use flate2::read::{GzDecoder, MultiGzDecoder};
@@ -38,6 +38,7 @@ pub fn source(case: Case) -> Option<&'static Dataset> {
         Case::Higgs => Some(&HIGGS),
         Case::Susy => Some(&SUSY),
         Case::Rcv1 => Some(&RCV1),
+        Case::Criteo | Case::CriteoSmall => Some(&CRITEO),
         Case::Taxi | Case::TaxiFeb => Some(&TAXI),
         Case::Movielens => Some(&MOVIELENS),
         Case::Mnist | Case::MnistKnn => Some(&MNIST),
@@ -139,6 +140,14 @@ pub fn prepare(job: &mut Job) -> Result<Option<Prepared>> {
         }
         Case::Taxi | Case::TaxiFeb => return Ok(Some(taxi::prepare(job)?)),
         Case::Rcv1 => return Ok(Some(rcv1::prepare(job)?)),
+        Case::Criteo | Case::CriteoSmall => {
+            return Ok(Some(criteo::prepare(
+                job,
+                CRITEO.open(0)?,
+                job.case.spec().3,
+                tempfile::tempdir_in("target")?,
+            )?));
+        }
         case if case.images() => idx::load(job, source(case).expect("image dataset"))?,
         Case::Higgs | Case::Susy => {
             let dataset = source(job.case).expect("online datasets have a cache entry");

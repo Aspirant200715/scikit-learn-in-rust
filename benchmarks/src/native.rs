@@ -3,6 +3,7 @@ use sklearn_bench::{Case, Request, Worker, measure, measure_passes, training_bat
 use sklearn_rust::{
     Labels, Matrix,
     cluster::{CentroidInit, KMeans},
+    csr::Features,
     ensemble::RandomForestRegressor,
     linear_model::{
         LogisticRegression, Ridge, RidgeStats, SGDClassifier, SGDRegressor, SgdClassifierFit,
@@ -161,22 +162,28 @@ fn online(request: &Request) -> Result<Worker> {
         let classifier = sgd(job.seed, job.average.unwrap_or(false));
         let mut elapsed = start.elapsed();
         let mut model: Option<SgdClassifierFit> = None;
-        training_batches(request, rows, |x, y| {
-            let y = y.mapv_into_any(|v| v as usize);
+        let mut update = |x: Features<'_>, y: Labels| -> Result<()> {
             let start = Instant::now();
             match &mut model {
-                Some(m) => m.partial_fit(&x, &y, None).map_err(Error::msg)?,
+                Some(m) => m.partial_fit(x, &y, None).map_err(Error::msg)?,
                 None => {
                     model = Some(
                         classifier
-                            .partial_fit(&x, &y, &[0, 1], None)
+                            .partial_fit(x, &y, &[0, 1], None)
                             .map_err(Error::msg)?,
                     )
                 }
             }
             elapsed += start.elapsed();
             Ok(())
-        })?;
+        };
+        if job.case.criteo() {
+            sklearn_bench::criteo::batches(request, true, |x, y| update((&x).into(), y))?;
+        } else {
+            training_batches(request, rows, |x, y| {
+                update((&x).into(), y.mapv_into_any(|v| v as usize))
+            })?;
+        }
         let model = model.context("no training rows")?;
         anyhow::ensure!(
             model.samples_seen() == job.train,
@@ -184,14 +191,24 @@ fn online(request: &Request) -> Result<Worker> {
         );
         Ok((elapsed, model))
     })?;
-    let test = request.split(false)?.0;
-    let (inference, out) = measure(job.test, job.repeats, || {
-        model.predict_proba(&test).map_err(Error::msg)
-    })?;
+    let (inference, predictions) = if job.case.criteo() {
+        sklearn_bench::criteo::predict_batches(
+            request,
+            Ok,
+            |batch| model.predict_proba(batch).map_err(Error::msg),
+            |out| Ok(out.into_iter().collect()),
+        )?
+    } else {
+        let test = request.split(false)?.0;
+        let (phase, out) = measure(job.test, job.repeats, || {
+            model.predict_proba(&test).map_err(Error::msg)
+        })?;
+        (phase, out.into_iter().collect())
+    };
     Ok(Worker {
         fit,
         inference,
-        predictions: out.into_iter().collect(),
+        predictions,
         versions: None,
     })
 }
@@ -243,7 +260,12 @@ pub fn run(request: &Request) -> Result<Worker> {
     }
     let (x, y) = request.split(true)?;
     match request.job.case {
-        Case::Higgs | Case::Susy | Case::Rcv1 | Case::Movielens => unreachable!(),
+        Case::Higgs
+        | Case::Susy
+        | Case::Rcv1
+        | Case::Movielens
+        | Case::Criteo
+        | Case::CriteoSmall => unreachable!(),
         Case::MnistKnn | Case::FashionMnistKnn => batch_classifier(
             request,
             x,

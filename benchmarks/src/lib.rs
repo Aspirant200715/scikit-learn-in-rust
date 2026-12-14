@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod criteo;
 mod data;
 pub mod sparse;
 pub use data::{Case, Job, Request};

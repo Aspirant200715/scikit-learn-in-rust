@@ -31,6 +31,8 @@ pub enum Case {
     Taxi,
     TaxiFeb,
     Movielens,
+    Criteo,
+    CriteoSmall,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -57,6 +59,7 @@ pub struct Request {
 
 impl Request {
     pub fn split(&self, training: bool) -> Result<(Matrix, Vector)> {
+        ensure!(!self.job.case.criteo(), "Criteo requires CSR batches");
         let Some(dir) = &self.prepared else {
             return self.job.split(training);
         };
@@ -80,6 +83,10 @@ impl Request {
 }
 
 impl Case {
+    pub fn criteo(self) -> bool {
+        matches!(self, Self::Criteo | Self::CriteoSmall)
+    }
+
     pub fn taxi(self) -> bool {
         matches!(self, Self::Taxi | Self::TaxiFeb)
     }
@@ -100,7 +107,7 @@ impl Case {
     }
 
     pub fn online(self) -> bool {
-        matches!(self, Self::Higgs | Self::Susy)
+        self.criteo() || matches!(self, Self::Higgs | Self::Susy)
     }
 
     pub fn spec(
@@ -251,6 +258,19 @@ impl Case {
                 23_149,
                 781_265,
                 47_236,
+            ),
+            Self::Criteo | Self::CriteoSmall => (
+                "Criteo Display Advertising Challenge",
+                "SGDClassifier",
+                "CSR log loss, L2 α = 1e-4, constant η = 0.01, one chronological pass",
+                45_340_617,
+                500_000,
+                crate::criteo::NUMERIC
+                    + if self == Self::Criteo {
+                        1 << 20
+                    } else {
+                        1 << 16
+                    },
             ),
             // Raw files. The loader updates both row counts after filtering.
             Self::Taxi | Self::TaxiFeb => (

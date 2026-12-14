@@ -9,14 +9,11 @@ use pyo3::{
 use sklearn_bench::{
     Case, Request, Worker, interpreter, measure, measure_passes, training_batches,
 };
+use sklearn_rust::{Labels, csr::CsrMatrix};
 use std::{env, io, time::Instant};
 
-fn sparse_matrix<'py>(
-    py: Python<'py>,
-    request: &Request,
-    training: bool,
-) -> Result<Bound<'py, PyAny>> {
-    let x = request.sparse(training)?;
+fn csr_matrix<'py>(py: Python<'py>, x: CsrMatrix) -> Result<Bound<'py, PyAny>> {
+    let csr = py.import("scipy.sparse")?.getattr("csr_matrix")?;
     let shape = x.shape();
     let (offsets, indices, values) = x.into_parts();
     let parts = (
@@ -24,10 +21,7 @@ fn sparse_matrix<'py>(
         indices.into_pyarray(py),
         offsets.into_pyarray(py),
     );
-    Ok(py
-        .import("scipy.sparse")?
-        .getattr("csr_matrix")?
-        .call1((parts, shape))?)
+    Ok(csr.call1((parts, shape))?)
 }
 
 fn topics(
@@ -38,7 +32,7 @@ fn topics(
     versions: String,
 ) -> Result<Worker> {
     let job = &request.job;
-    let x = sparse_matrix(py, request, true)?;
+    let x = csr_matrix(py, request.sparse(true)?)?;
     let labels = request
         .topic_labels()?
         .map(|column| column.into_pyarray(py));
@@ -49,7 +43,7 @@ fn topics(
             .collect::<Result<Vec<_>>>()
     })?;
     drop((x, labels));
-    let test = sparse_matrix(py, request, false)?;
+    let test = csr_matrix(py, request.sparse(false)?)?;
     let (inference, out) = measure(job.test, job.repeats, || {
         models
             .iter()
@@ -126,6 +120,8 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             "tree"
         }
         Case::Covertype
+        | Case::Criteo
+        | Case::CriteoSmall
         | Case::Higgs
         | Case::Susy
         | Case::Mnist
@@ -180,9 +176,8 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             let model = class.call((), Some(&kwargs))?;
             let mut elapsed = start.elapsed();
             let mut first = true;
-            training_batches(request, rows, |x, y| {
-                let x = x.into_pyarray(py);
-                let y = y.mapv_into_any(|v| v as usize).into_pyarray(py);
+            let mut update = |x: Bound<'_, PyAny>, y: Labels| -> Result<()> {
+                let y = y.into_pyarray(py);
                 let start = Instant::now();
                 if first {
                     model.call_method1("partial_fit", (&x, &y, &classes))?;
@@ -192,7 +187,19 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
                 }
                 elapsed += start.elapsed();
                 Ok(())
-            })?;
+            };
+            if job.case.criteo() {
+                sklearn_bench::criteo::batches(request, true, |x, y| {
+                    update(csr_matrix(py, x)?, y)
+                })?;
+            } else {
+                training_batches(request, rows, |x, y| {
+                    update(
+                        x.into_pyarray(py).into_any(),
+                        y.mapv_into_any(|v| v as usize),
+                    )
+                })?;
+            }
             ensure!(
                 model.getattr("t_")?.extract::<f64>()? == (job.train + 1) as f64,
                 "incorrect reference SGD sample count"
@@ -201,7 +208,10 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
         })?
     } else {
         let (x, y) = if job.case == Case::Movielens {
-            (sparse_matrix(py, request, true)?, request.rating_targets()?)
+            (
+                csr_matrix(py, request.sparse(true)?)?,
+                request.rating_targets()?,
+            )
         } else {
             let (x, y) = request.split(true)?;
             (x.into_pyarray(py).into_any(), y)
@@ -235,6 +245,25 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
                 .call_method1("fit", &inputs)?)
         })?
     };
+    if job.case.criteo() {
+        let (inference, predictions) = sklearn_bench::criteo::predict_batches(
+            request,
+            |x| csr_matrix(py, x),
+            |batch| Ok(model.call_method1("predict_proba", (batch,))?),
+            |out| {
+                Ok(out
+                    .call_method0("ravel")?
+                    .call_method0("tolist")?
+                    .extract()?)
+            },
+        )?;
+        return Ok(Worker {
+            fit,
+            inference,
+            predictions,
+            versions: Some(versions),
+        });
+    }
     if job.case == Case::Poker || job.case.image_knn() {
         let (inference, predictions) = sklearn_bench::predict_batches(
             request,
@@ -251,7 +280,7 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
         });
     }
     let test = if job.case == Case::Movielens {
-        sparse_matrix(py, request, false)?
+        csr_matrix(py, request.sparse(false)?)?
     } else {
         request.split(false)?.0.into_pyarray(py).into_any()
     };
@@ -281,5 +310,53 @@ fn main() -> Result<()> {
     Python::initialize();
     let output = Python::attach(|py| run(py, &job))?;
     serde_json::to_writer(io::stdout().lock(), &output)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod native;
+
+#[test]
+#[ignore = "requires the pinned scikit-learn environment on PYTHONPATH"]
+fn criteo_workers_agree_across_partial_csr_batches() -> Result<()> {
+    use sklearn_bench::{Job, criteo::write_row};
+    use std::fs::File;
+
+    let dir = tempfile::tempdir()?;
+    let case = Case::CriteoSmall;
+    let width = 1 << 16;
+    let mut train = File::create(dir.path().join("train"))?;
+    let mut test = File::create(dir.path().join("test"))?;
+    let a = [(0, -2.), (width - 1, 1.), (width + 12, 0.4)];
+    let b = [(0, 1.), (width, -0.3)];
+    for (y, row) in [(0, &a[..]), (0, &[][..]), (1, &b[..]), (0, &a), (1, &b)] {
+        write_row(&mut train, width, Some(y), row)?;
+    }
+    for row in [&a[..], &b[..], &[]] {
+        write_row(&mut test, width, None, row)?;
+    }
+    let req = Request {
+        job: Job {
+            case,
+            train: 5,
+            test: 3,
+            features: case.spec().5,
+            seed: 42,
+            threads: 1,
+            repeats: 1,
+            batch_rows: Some(2),
+            average: Some(false),
+        },
+        prepared: Some(dir.path().into()),
+    };
+    let rust = native::run(&req)?.predictions;
+    Python::initialize();
+    let reference = Python::attach(|py| run(py, &req))?.predictions;
+    assert_eq!(rust.len(), 6);
+    assert_eq!(reference.len(), rust.len());
+    assert!(rust[1] < rust[3]);
+    for (a, b) in rust.iter().zip(reference) {
+        assert!((a - b).abs() < 1e-12, "{a} vs {b}");
+    }
     Ok(())
 }
