@@ -1,13 +1,15 @@
 //! A separate Rust executable embeds CPython and calls upstream scikit-learn.
 //! Transferring ownership to NumPy and extracting predictions are outside both clocks.
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use numpy::IntoPyArray;
 use pyo3::{
     prelude::*,
     types::{PyDict, PyTuple},
 };
-use sklearn_bench::{Case, Request, Worker, interpreter, measure};
-use std::{env, io};
+use sklearn_bench::{
+    Case, Request, Worker, interpreter, measure, measure_passes, training_batches,
+};
+use std::{env, io, time::Instant};
 
 fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let job = &request.job;
@@ -46,12 +48,12 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             kwargs.set_item("random_state", job.seed)?;
             "tree"
         }
-        Case::Covertype => {
+        Case::Covertype | Case::Higgs => {
             kwargs.set_item("loss", "log_loss")?;
             kwargs.set_item("learning_rate", "constant")?;
             kwargs.set_item("eta0", 0.01)?;
             kwargs.set_item("max_iter", 1)?;
-            kwargs.set_item("average", true)?;
+            kwargs.set_item("average", job.average.unwrap_or(true))?;
             kwargs.set_item("shuffle", false)?;
             kwargs.set_item("tol", py.None())?;
             kwargs.set_item("random_state", job.seed)?;
@@ -80,24 +82,52 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let class = py
         .import(format!("sklearn.{module}"))?
         .getattr(job.case.spec().1)?;
-    let (x, y) = request.split(true)?;
-    let mut inputs = vec![x.into_pyarray(py).into_any()];
-    match job.case {
-        Case::Digits | Case::Logistic | Case::Covertype | Case::Adult | Case::Poker => {
-            inputs.push(y.mapv_into_any(|v| v as usize).into_pyarray(py).into_any())
+    let (fit, model) = if job.case.online() {
+        let rows = job.batch_rows.context("missing online batch size")?;
+        let classes = vec![0_usize, 1].into_pyarray(py);
+        measure_passes(job.train, job.repeats, |_| {
+            let start = Instant::now();
+            let model = class.call((), Some(&kwargs))?;
+            let mut elapsed = start.elapsed();
+            let mut first = true;
+            training_batches(request, rows, |x, y| {
+                let x = x.into_pyarray(py);
+                let y = y.mapv_into_any(|v| v as usize).into_pyarray(py);
+                let start = Instant::now();
+                if first {
+                    model.call_method1("partial_fit", (&x, &y, &classes))?;
+                    first = false;
+                } else {
+                    model.call_method1("partial_fit", (&x, &y))?;
+                }
+                elapsed += start.elapsed();
+                Ok(())
+            })?;
+            ensure!(
+                model.getattr("t_")?.extract::<f64>()? == (job.train + 1) as f64,
+                "incorrect reference SGD sample count"
+            );
+            Ok((elapsed, model))
+        })?
+    } else {
+        let (x, y) = request.split(true)?;
+        let mut inputs = vec![x.into_pyarray(py).into_any()];
+        match job.case {
+            Case::Digits | Case::Logistic | Case::Covertype | Case::Adult | Case::Poker => {
+                inputs.push(y.mapv_into_any(|v| v as usize).into_pyarray(py).into_any())
+            }
+            Case::Ridge | Case::Forest | Case::Bike | Case::Year => {
+                inputs.push(y.into_pyarray(py).into_any())
+            }
+            _ => {}
         }
-        Case::Ridge | Case::Forest | Case::Bike | Case::Year => {
-            inputs.push(y.into_pyarray(py).into_any())
-        }
-        _ => {}
-    }
-    let inputs = PyTuple::new(py, inputs)?;
-    let (fit, model) = measure(job.train, job.repeats, || {
-        Ok(class
-            .call((), Some(&kwargs))?
-            .call_method1("fit", &inputs)?)
-    })?;
-    drop(inputs);
+        let inputs = PyTuple::new(py, inputs)?;
+        measure(job.train, job.repeats, || {
+            Ok(class
+                .call((), Some(&kwargs))?
+                .call_method1("fit", &inputs)?)
+        })?
+    };
     if job.case == Case::Poker {
         let inference = sklearn_bench::predict_batches(
             request,
@@ -117,7 +147,7 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
     let method = match job.case {
         Case::Scale => "transform",
         Case::Kde => "score_samples",
-        Case::Logistic | Case::Adult => "predict_proba",
+        Case::Logistic | Case::Adult | Case::Higgs => "predict_proba",
         _ => "predict",
     };
     let (inference, out) = measure(job.test, job.repeats, || {

@@ -169,6 +169,46 @@ and check the maximum prediction gap alongside peak RSS. The [merge
 identity](proofs/Streaming.lean) holds in exact arithmetic; changing chunk
 size may still change rounding. Test prediction uses the same dense holdout.
 
+#### HIGGS: train one pass over 10.5 million events
+
+```sh
+cargo xtask dataset fetch higgs
+cargo xtask benchmark higgs --quick --repeats 3 --output target/benchmarks/higgs-1k
+cargo xtask benchmark higgs --train-rows 100000 --repeats 3 --output target/benchmarks/higgs-100k
+cargo xtask benchmark higgs --train-rows 1000000 --repeats 3 --output target/benchmarks/higgs-1m
+cargo xtask benchmark higgs --repeats 3 --output target/benchmarks/higgs-full
+```
+
+[HIGGS](https://archive.ics.uci.edu/dataset/280/higgs) by Daniel Whiteson
+(UCI, CC BY 4.0) contains 11 million simulated particle-physics events.
+Budget **6 GiB free** for the 2.62 GiB gzip file and up to 2.46 GiB of
+temporary arrays. Its SHA-256 matches the [TensorFlow Datasets pin](https://github.com/tensorflow/datasets/blob/master/tensorflow_datasets/url_checksums/higgs.txt).
+Even a quick run reads and validates the whole archive: the last 500,000
+events always form the test set. The separate preparation time covers
+decoding, validation, staging and the training prior, excluding download
+and checksum verification.
+
+Both implementations use the 28 features as supplied, with no fitted
+rescaling or shuffling. They declare both classes on the first `partial_fit`
+and keep the same model and sample clock for one pass. A fresh model
+starts each trial. Default `--batch-rows 8192` needs about 1.8 MiB per
+training batch of features and labels. Timing sums estimator calls only.
+Worker peak RSS includes data buffers, runtime and model memory. Prediction
+uses the fixed dense test matrix (about 107 MiB); scoring retains 500,000
+probability pairs per engine and sorts test scores for exact [binary ROC
+AUC](src/metrics.rs). Equal scores receive half credit. Only training is
+out of core. Compare both log loss and AUC to the constant training prior.
+
+**Averaging experiment.** Run `cargo xtask benchmark higgs --average`
+to average the iterates in both engines. This is a separate diagnostic:
+with averaging, scikit-learn 1.10.0 can resume binary `partial_fit` from a
+stale unaveraged intercept. In a [zero-feature-value example](tests/stochastic.rs)
+with eight positive labels, the mean of eight logistic intercept updates
+is about 0.02237. Rust returns it for batches of 1, 4 or 8. The pinned
+reference returns 0.005, 0.01247 and 0.02237 respectively. The default
+online comparison disables averaging in both engines. Inspect the maximum
+probability gap, not just aggregate accuracy.
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.

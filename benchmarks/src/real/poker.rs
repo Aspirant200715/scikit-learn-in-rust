@@ -178,6 +178,7 @@ mod tests {
             job: Job {
                 case: Case::Poker,
                 batch_rows: None,
+                average: None,
                 train: 1,
                 test: n,
                 features: 1,

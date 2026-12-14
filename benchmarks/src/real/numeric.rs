@@ -31,10 +31,18 @@ pub(super) fn prepare(job: &Job, input: impl Read, pool: usize, dir: TempDir) ->
             i + 1
         );
         let target = record[0].parse::<f64>()?;
-        ensure!(
-            target.fract() == 0. && (1922.0..=2011.0).contains(&target),
-            "invalid release year"
-        );
+        if job.case.online() {
+            ensure!(
+                matches!(target, 0. | 1.),
+                "invalid binary label on row {}",
+                i + 1
+            );
+        } else {
+            ensure!(
+                target.fract() == 0. && (1922.0..=2011.0).contains(&target),
+                "invalid release year"
+            );
+        }
         for (cell, text) in features.iter_mut().zip(record.iter().skip(1)) {
             *cell = text.parse()?;
             ensure!(cell.is_finite(), "non-finite feature at row {}", i + 1);
@@ -53,7 +61,12 @@ pub(super) fn prepare(job: &Job, input: impl Read, pool: usize, dir: TempDir) ->
     io::copy(labels.get_mut(), &mut train)?;
     train.flush()?;
     test.flush()?;
-    let dummy = vec![sum / job.train as f64; job.test];
+    let mean = sum / job.train as f64;
+    let dummy = if job.case.online() {
+        [1. - mean, mean].repeat(job.test)
+    } else {
+        vec![mean; job.test]
+    };
     Ok(Prepared {
         dir,
         targets: Targets::Dense { truth, dummy },
@@ -66,9 +79,53 @@ mod tests {
     use sklearn_bench::{Case, Request, training_batches};
 
     #[test]
+    fn online_updates_preserve_classes_clock_and_prior_across_chunk_boundaries() -> Result<()> {
+        let csv = "0,0.3,-0.2\n0,1,2\n1,1.1,0.2\n0,1,1\n1,1.7,1.2\n1,10,10\n0,0,0\n1,2,1\n";
+        let job = Job {
+            case: Case::Higgs,
+            average: Some(true),
+            train: 5,
+            test: 2,
+            features: 2,
+            seed: 42,
+            threads: 1,
+            repeats: 1,
+            batch_rows: Some(2),
+        };
+        let data = prepare(&job, csv.as_bytes(), 6, tempfile::tempdir()?)?;
+        let Targets::Dense { truth, dummy } = data.targets else {
+            unreachable!()
+        };
+        assert_eq!(dummy, [0.6, 0.4, 0.6, 0.4]);
+        assert_eq!(truth.to_vec(), [0., 1.]);
+        let mut req = Request {
+            job,
+            prepared: Some(data.dir.path().into()),
+        };
+        let a = crate::native::run(&req)?;
+        req.job.batch_rows = Some(5);
+        let b = crate::native::run(&req)?;
+        assert_eq!(a.predictions.len(), 4);
+        for (a, b) in a.predictions.iter().zip(b.predictions) {
+            assert!((a - b).abs() < 1e-12);
+        }
+        assert!(
+            prepare(
+                &req.job,
+                csv.replace("1,10", "2,10").as_bytes(),
+                6,
+                tempfile::tempdir()?
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn training_prefix_skips_unused_songs_without_shifting_the_holdout() -> Result<()> {
         let job = Job {
             case: Case::Year,
+            average: None,
             train: 3,
             test: 2,
             features: 2,

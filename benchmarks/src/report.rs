@@ -32,6 +32,8 @@ pub struct Experiment {
     parameters: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     dataset: Option<&'static crate::cache::Dataset>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prepare_ms: Option<f64>,
     rust: Measurements,
     python: Measurements,
     fit_ratio: f64,
@@ -47,9 +49,16 @@ impl Experiment {
         python: Worker,
         scores: Vec<Score>,
         comparison: Comparison,
+        prepare_ms: Option<f64>,
     ) -> Self {
         let (name, model, parameters, ..) = job.case.spec();
         let parameters = match job.batch_rows {
+            Some(n) if job.case.online() => {
+                format!(
+                    "{parameters}, average = {}, both engines partial_fit in batches of {n}",
+                    job.average.unwrap_or(false)
+                )
+            }
             Some(n) => format!("{parameters}, Rust {n}-row updates / scikit-learn dense"),
             None => parameters.into(),
         };
@@ -59,6 +68,7 @@ impl Experiment {
         };
         Self {
             dataset: crate::real::source(job.case),
+            prepare_ms,
             job,
             name,
             model,
@@ -85,6 +95,15 @@ fn markdown(report: &Report) -> Result<String> {
         if report.quick { " · quick run" } else { "" }
     );
     md.push_str("Times are milliseconds per full pass. RAM is sampled peak process RSS in MiB, including the runtime and inputs. Each phase has a separate baseline. Ratios are Python time / Rust time; above 1 favors Rust.\n\n");
+    for e in &report.experiments {
+        if let Some(ms) = e.prepare_ms {
+            writeln!(
+                md,
+                "{} · shared input preparation: {ms:.1} ms (outside estimator times).\n",
+                e.name
+            )?;
+        }
+    }
     md.push_str("| Experiment | Train / test × features | Engine | Fit ms | Test ms | Fit RAM | Test RAM | Test rows/s |\n|---|---|---|---:|---:|---:|---:|---:|\n");
     for e in &report.experiments {
         for (engine, m) in [("Rust", &e.rust), ("Python", &e.python)] {
@@ -182,12 +201,20 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
         .flat_map(|e| e.scores.iter().map(|s| s.name))
         .collect();
     header.extend(&metrics);
+    let prepared = report.experiments.iter().any(|e| e.prepare_ms.is_some());
+    if prepared {
+        header.push("shared_prepare_ms");
+    }
     let batched = report
         .experiments
         .iter()
         .any(|e| e.job.batch_rows.is_some());
     if batched {
         header.push("batch_rows");
+    }
+    let online = report.experiments.iter().any(|e| e.job.average.is_some());
+    if online {
+        header.push("average");
     }
     let dummy: std::collections::BTreeSet<_> = report
         .experiments
@@ -243,11 +270,17 @@ fn csv(report: &Report) -> Result<Vec<u8>> {
                         .unwrap_or_default(),
                 );
             }
+            if prepared {
+                row.push(e.prepare_ms.map(|ms| ms.to_string()).unwrap_or_default());
+            }
             if batched {
                 let rows = j
                     .batch_rows
                     .filter(|_| j.case != sklearn_bench::Case::Year || engine == "Rust");
                 row.push(rows.map(|n| n.to_string()).unwrap_or_default());
+            }
+            if online {
+                row.push(j.average.map(|v| v.to_string()).unwrap_or_default());
             }
             for metric in &dummy {
                 row.push(

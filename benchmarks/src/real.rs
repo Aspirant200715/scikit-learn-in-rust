@@ -1,7 +1,7 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
-use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, POKER, YEAR};
+use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, HIGGS, POKER, YEAR};
 use anyhow::{Error, Result, ensure};
-use flate2::read::GzDecoder;
+use flate2::read::{GzDecoder, MultiGzDecoder};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 use sklearn_bench::{Case, Job};
 use sklearn_rust::{
@@ -27,6 +27,7 @@ pub fn source(case: Case) -> Option<&'static Dataset> {
         Case::Bike => Some(&BIKE),
         Case::Poker => Some(&POKER),
         Case::Year => Some(&YEAR),
+        Case::Higgs => Some(&HIGGS),
         _ => None,
     }
 }
@@ -103,6 +104,14 @@ impl Split {
 
 pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
     let split = match job.case {
+        Case::Higgs => {
+            return Ok(Some(numeric::prepare(
+                job,
+                MultiGzDecoder::new(HIGGS.open(0)?),
+                job.case.spec().3,
+                tempfile::tempdir_in("target")?,
+            )?));
+        }
         Case::Year => {
             let mut archive = zip::ZipArchive::new(YEAR.open(0)?)?;
             let input = archive.by_name("YearPredictionMSD.txt")?;

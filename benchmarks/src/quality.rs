@@ -55,7 +55,7 @@ type Metric = (&'static str, bool, f64);
 fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
     let width = match job.case {
         Case::Scale => job.features,
-        Case::Logistic | Case::Adult => 2,
+        Case::Logistic | Case::Adult | Case::Higgs => 2,
         _ => 1,
     };
     ensure!(
@@ -86,7 +86,7 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
                 ),
             ]
         }
-        Case::Digits | Case::Logistic | Case::Covertype | Case::Adult => {
+        Case::Digits | Case::Logistic | Case::Covertype | Case::Adult | Case::Higgs => {
             let y = truth.mapv(|v| v as usize);
             let mut scores = vec![];
             let classes = if job.case == Case::Covertype {
@@ -106,6 +106,14 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
                     loss -= p[class].max(f64::EPSILON).ln();
                 }
                 scores.push(("Log loss", false, loss / n));
+                if job.case.online() {
+                    let positive = Vector::from_iter(probabilities.iter().map(|p| p[1]));
+                    scores.push((
+                        "ROC AUC",
+                        true,
+                        metrics::roc_auc_score(&y, &positive).map_err(Error::msg)?,
+                    ));
+                }
                 Labels::from_iter(probabilities.iter().map(|p| usize::from(p[1] > p[0])))
             } else {
                 ensure!(
@@ -251,6 +259,7 @@ mod tests {
         let job = Job {
             case: Case::Logistic,
             batch_rows: None,
+            average: None,
             train: 10,
             test: 2,
             features: 3,

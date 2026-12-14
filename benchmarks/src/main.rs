@@ -15,6 +15,18 @@ mod quality;
 mod real;
 mod report;
 
+// Publishing is deliberately limited to the original suite. Newly added
+// real-world cases always require an explicit name, even on a warm cache.
+const DEFAULT_SUITE: &[Case] = &[
+    Case::Ridge,
+    Case::Logistic,
+    Case::Digits,
+    Case::Kmeans,
+    Case::Scale,
+    Case::Kde,
+    Case::Forest,
+];
+
 #[derive(Parser)]
 #[command(
     name = "cargo xtask benchmark",
@@ -35,12 +47,15 @@ struct Args {
     /// Cap synthetic splits at 2,048/256 or use a 1,000-row public training prefix.
     #[arg(long)]
     quick: bool,
-    /// Training prefix (at least 1,000) for covertype or year. Test rows stay fixed.
+    /// Training prefix (at least 1,000) for covertype, year or online SGD. Test rows stay fixed.
     #[arg(long, conflicts_with_all=["quick", "publish"])]
     train_rows: Option<NonZeroUsize>,
-    /// Stream Rust Ridge training on year; the reference stays dense.
+    /// Stream updates for both online classifiers (default 8,192), or Rust Ridge on year.
     #[arg(long)]
     batch_rows: Option<NonZeroUsize>,
+    /// Average online SGD iterates. See the scikit-learn 1.10 intercept caveat in BENCHMARKS.md.
+    #[arg(long)]
+    average: bool,
     /// Write the HTML, Markdown, CSV and JSON reports here.
     #[arg(long, value_name = "DIR")]
     output: Option<PathBuf>,
@@ -169,13 +184,18 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let args = Args::parse();
-    let prefix = matches!(args.case, Some(Case::Covertype | Case::Year));
+    let online = args.case.is_some_and(Case::online);
+    ensure!(!args.average || online, "--average requires online SGD");
+    let prefix = online || matches!(args.case, Some(Case::Covertype | Case::Year));
     ensure!(
-        args.batch_rows.is_none() || args.case == Some(Case::Year),
-        "--batch-rows requires the year case"
+        args.batch_rows.is_none() || online || args.case == Some(Case::Year),
+        "--batch-rows requires year or online SGD"
     );
     if let Some(rows) = args.train_rows {
-        ensure!(prefix, "--train-rows requires covertype or year");
+        ensure!(
+            prefix,
+            "--train-rows requires covertype, year or online SGD"
+        );
         let max = args.case.unwrap().spec().3;
         ensure!(
             (1000..=max).contains(&rows.get()),
@@ -201,13 +221,11 @@ fn main() -> Result<()> {
     let reference = prepare(matches!(args.case, None | Some(Case::Digits)))?;
     let mut results = Vec::new();
     let mut versions = None;
-    for &case in Case::value_variants() {
-        if args
-            .case
-            .map_or_else(|| real::source(case).is_some(), |selected| selected != case)
-        {
-            continue;
-        }
+    let cases = args
+        .case
+        .as_ref()
+        .map_or(DEFAULT_SUITE, std::slice::from_ref);
+    for &case in cases {
         let (name, model, _, mut train, mut test, features) = case.spec();
         if prefix {
             train = if args.quick {
@@ -227,13 +245,21 @@ fn main() -> Result<()> {
             seed: args.seed,
             threads: args.threads.get(),
             repeats: args.repeats.get(),
-            batch_rows: args.batch_rows.map(NonZeroUsize::get),
+            average: online.then_some(args.average),
+            batch_rows: args
+                .batch_rows
+                .map(NonZeroUsize::get)
+                .or_else(|| online.then_some(sklearn_bench::BATCH_ROWS)),
         };
-        let prepared = real::prepare(&job)?;
         eprintln!(
             "{name} · {model} · {train} train / {test} test × {}",
             job.features
         );
+        let start = std::time::Instant::now();
+        let prepared = real::prepare(&job)?;
+        let prepare_ms = prepared
+            .as_ref()
+            .map(|_| start.elapsed().as_secs_f64() * 1e3);
         let request = Request {
             job,
             prepared: prepared.as_ref().map(|p| p.dir.path().to_owned()),
@@ -253,7 +279,7 @@ fn main() -> Result<()> {
             &python.predictions,
         )?;
         results.push(report::Experiment::new(
-            job, rust, python, scores, comparison,
+            job, rust, python, scores, comparison, prepare_ms,
         ));
     }
     report::write(

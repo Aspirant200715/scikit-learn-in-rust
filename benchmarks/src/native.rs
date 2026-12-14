@@ -5,7 +5,8 @@ use sklearn_rust::{
     cluster::{CentroidInit, KMeans},
     ensemble::RandomForestRegressor,
     linear_model::{
-        LogisticRegression, Ridge, RidgeStats, SGDClassifier, SgdLoss, SgdOptions, SgdRate,
+        LogisticRegression, Ridge, RidgeStats, SGDClassifier, SgdClassifierFit, SgdLoss,
+        SgdOptions, SgdRate,
     },
     neighbors::{KNeighborsClassifier, KernelDensity},
     preprocessing::StandardScaler,
@@ -68,12 +69,75 @@ fn stream_ridge(request: &Request, rows: usize) -> Result<Worker> {
     })
 }
 
+fn sgd(seed: u32, average: bool) -> SGDClassifier {
+    SGDClassifier {
+        loss: SgdLoss::LogLoss,
+        options: SgdOptions {
+            learning_rate: SgdRate::Constant(0.01),
+            max_iter: 1,
+            average: average.then_some(1),
+            shuffle: false,
+            tol: None,
+            seed,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn online(request: &Request) -> Result<Worker> {
+    let job = &request.job;
+    let rows = job.batch_rows.context("missing online batch size")?;
+    let (fit, model) = measure_passes(job.train, job.repeats, |_| {
+        let start = Instant::now();
+        let classifier = sgd(job.seed, job.average.unwrap_or(false));
+        let mut elapsed = start.elapsed();
+        let mut model: Option<SgdClassifierFit> = None;
+        training_batches(request, rows, |x, y| {
+            let y = y.mapv_into_any(|v| v as usize);
+            let start = Instant::now();
+            match &mut model {
+                Some(m) => m.partial_fit(&x, &y, None).map_err(Error::msg)?,
+                None => {
+                    model = Some(
+                        classifier
+                            .partial_fit(&x, &y, &[0, 1], None)
+                            .map_err(Error::msg)?,
+                    )
+                }
+            }
+            elapsed += start.elapsed();
+            Ok(())
+        })?;
+        let model = model.context("no training rows")?;
+        anyhow::ensure!(
+            model.samples_seen() == job.train,
+            "incorrect SGD sample count"
+        );
+        Ok((elapsed, model))
+    })?;
+    let test = request.split(false)?.0;
+    let (inference, out) = measure(job.test, job.repeats, || {
+        model.predict_proba(&test).map_err(Error::msg)
+    })?;
+    Ok(Worker {
+        fit,
+        inference,
+        predictions: out.into_iter().collect(),
+        versions: None,
+    })
+}
+
 pub fn run(request: &Request) -> Result<Worker> {
+    if request.job.case.online() {
+        return online(request);
+    }
     if let (Case::Year, Some(rows)) = (request.job.case, request.job.batch_rows) {
         return stream_ridge(request, rows);
     }
     let (x, y) = request.split(true)?;
     match request.job.case {
+        Case::Higgs => unreachable!(),
         Case::Poker => {
             let job = &request.job;
             let y = y.mapv_into_any(|v| v as usize);
@@ -135,19 +199,7 @@ pub fn run(request: &Request) -> Result<Worker> {
             |p| p.mapv(|v| v as f64).to_vec(),
         ),
         Case::Covertype => {
-            let classifier = SGDClassifier {
-                loss: SgdLoss::LogLoss,
-                options: SgdOptions {
-                    learning_rate: SgdRate::Constant(0.01),
-                    max_iter: 1,
-                    average: Some(1),
-                    shuffle: false,
-                    tol: None,
-                    seed: request.job.seed,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
+            let classifier = sgd(request.job.seed, true);
             bench(
                 request,
                 (x, y.mapv_into_any(|v| v as usize)),

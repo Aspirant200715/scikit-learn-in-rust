@@ -192,8 +192,9 @@ function display(report) {
   el("system").textContent=`${report.system} · ${report.reference}`;
   if (first.dataset) el("provenance").textContent=`${first.dataset.source} · UCI, CC BY 4.0. Dummy predictions use only training labels. See the raw trials for file hashes.`;
   el("command").textContent=`cargo xtask benchmark ${cases.length===1?first.case:"all"}`+
-    (report.quick?" --quick":["covertype","year"].includes(first.case)?` --train-rows ${first.train}`:"")+
-    (first.batch_rows?` --batch-rows ${first.batch_rows}`:"")+(first.threads===1?"":` --threads ${first.threads}`)+
+    (report.quick?" --quick":["covertype","year","higgs"].includes(first.case)?` --train-rows ${first.train}`:"")+
+    (first.batch_rows?` --batch-rows ${first.batch_rows}`:"")+(first.average?" --average":"")+
+    (first.threads===1?"":` --threads ${first.threads}`)+
     (first.seed===42?"":` --seed ${first.seed}`)+(first.repeats===7?"":` --repeats ${first.repeats}`);
   cases.forEach(c=>select.add(new Option(c.name,c.case)));
   if(cases.some(c=>c.case===location.hash.slice(1))) select.value=location.hash.slice(1);
@@ -204,6 +205,7 @@ function display(report) {
       pair.setAttribute("aria-pressed",i===select.selectedIndex);
     el("model").textContent=`${c.model} · ${c.parameters}`;
     el("shape").textContent=`${integer(c.train)} training · ${integer(c.test)} test · ${c.features} features`;
+    if (c.prepare_ms!=null) el("shape").textContent+=` · ${integer(c.prepare_ms)} ms shared input preparation`;
     const time=(phase,k)=>`${phase}: ${k>=1?"Rust":"Python"} ${(k>=1?k:1/k).toFixed(2)}× as fast`;
     el("ratio").textContent=`${time("Fit",c.fit_ratio)} · ${time("Test",c.inference_ratio)}`;
     const t=el("performance");

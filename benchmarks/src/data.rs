@@ -21,6 +21,7 @@ pub enum Case {
     Bike,
     Poker,
     Year,
+    Higgs,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -34,6 +35,8 @@ pub struct Job {
     pub repeats: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch_rows: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub average: Option<bool>,
 }
 
 /// A private directory is shared by the two workers, never published in reports.
@@ -68,6 +71,10 @@ impl Request {
 }
 
 impl Case {
+    pub fn online(self) -> bool {
+        self == Self::Higgs
+    }
+
     pub fn spec(
         self,
     ) -> (
@@ -174,6 +181,14 @@ impl Case {
                 463_715,
                 51_630,
                 90,
+            ),
+            Self::Higgs => (
+                "UCI HIGGS",
+                "SGDClassifier",
+                "Log loss, L2 α = 1e-4, constant η = 0.01, one epoch, original order",
+                10_500_000,
+                500_000,
+                28,
             ),
         }
     }
