@@ -2,7 +2,8 @@
 //! multiple epochs; `partial_fit` runs one and retains the learning clock.
 use super::LinearModel;
 use crate::{
-    Array1, Axis, Labels, Matrix, Result, Vector, argmax, csr::Features, mt19937::Mt19937,
+    Array1, Axis, Labels, Matrix, Result, Vector, argmax, csr::Features,
+    logit::binary_probabilities, mt19937::Mt19937,
 };
 use rayon::prelude::*;
 
@@ -388,20 +389,29 @@ impl SgdClassifierFit {
     }
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let mut scores = self.decision_function(x)?;
-        match self.config.loss {
-            SgdLoss::LogLoss => scores.mapv_inplace(|v| 1. / (1. + (-v).exp())),
-            SgdLoss::ModifiedHuber => scores.mapv_inplace(|v| 0.5 * (v.clamp(-1., 1.) + 1.)),
+        let probabilities: fn(f64) -> [f64; 2] = match self.config.loss {
+            SgdLoss::LogLoss => binary_probabilities,
+            SgdLoss::ModifiedHuber => |v| {
+                let p = 0.5 * (v.clamp(-1., 1.) + 1.);
+                [1. - p, p]
+            },
             _ => return Err("probabilities require log loss or modified Huber"),
-        }
+        };
         if scores.ncols() == 1 {
-            return Ok(Matrix::from_shape_fn((scores.nrows(), 2), |(i, j)| {
-                if j == 0 {
-                    1. - scores[[i, 0]]
-                } else {
-                    scores[[i, 0]]
-                }
-            }));
+            let mut out = Matrix::zeros((scores.nrows(), 2));
+            for (row, &z) in out
+                .as_slice_mut()
+                .unwrap()
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(&scores)
+            {
+                *row = probabilities(z);
+            }
+            return Ok(out);
         }
+        scores.mapv_inplace(|v| probabilities(v)[1]);
         for mut row in scores.rows_mut() {
             let total = row.sum();
             if total == 0. {

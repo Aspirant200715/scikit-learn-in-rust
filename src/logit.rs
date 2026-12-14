@@ -39,18 +39,27 @@ pub(crate) fn likelihood(scores: &mut [f64], truth: usize) -> f64 {
         scores[0] = gradient;
         return loss;
     }
-    let best = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // Keep one unit term out of the sum. Even if 1 + tail rounds to 1,
+    // both log1p(tail) and the winning class residual are representable.
+    let winner = argmax((&*scores).into());
+    let best = scores[winner];
     let missing = best - scores[truth];
-    let mut sum = 0.;
-    for v in scores.iter_mut() {
+    let mut tail = 0.;
+    for (j, v) in scores.iter_mut().enumerate() {
         *v = (*v - best).exp();
-        sum += *v;
+        if j != winner {
+            tail += *v;
+        }
     }
     for v in scores.iter_mut() {
-        *v /= sum;
+        *v /= 1. + tail;
     }
-    scores[truth] -= 1.;
-    missing + sum.ln()
+    if truth == winner {
+        scores[truth] = -tail / (1. + tail);
+    } else {
+        scores[truth] -= 1.;
+    }
+    missing + tail.ln_1p()
 }
 
 pub(crate) fn log_probabilities(mut scores: Matrix) -> Matrix {
@@ -69,9 +78,16 @@ pub(crate) fn log_probabilities(mut scores: Matrix) -> Matrix {
         return out;
     }
     for mut row in scores.rows_mut() {
-        let max = row[argmax(row.view())];
+        let winner = argmax(row.view());
+        let max = row[winner];
         row -= max;
-        row -= row.iter().map(|v| v.exp()).sum::<f64>().ln();
+        let tail: f64 = row
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != winner)
+            .map(|(_, v)| v.exp())
+            .sum();
+        row -= tail.ln_1p();
     }
     scores
 }

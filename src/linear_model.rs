@@ -159,8 +159,19 @@ impl RidgeStats {
         if !crate::finite_matrix(x) || y.iter().any(|v| !v.is_finite()) {
             return Err("X and y must be finite");
         }
-        let mx = x.mean_axis(Axis(0)).unwrap();
-        let my = y.mean().unwrap();
+        // Accumulate deviations, so summing a large common offset cannot
+        // introduce spurious variation even in an exactly constant column.
+        let base = x.row(0);
+        let mut mx = Vector::zeros(x.ncols());
+        for row in x.rows() {
+            Zip::from(&mut mx)
+                .and(row)
+                .and(base)
+                .for_each(|sum, &v, &origin| *sum += v - origin);
+        }
+        mx /= x.nrows() as f64;
+        mx += &base;
+        let my = y[0] + y.iter().map(|v| v - y[0]).sum::<f64>() / y.len() as f64;
         // Center before multiplying, even for inputs with large offsets.
         // Reuse at most 128 KiB (or one wide row) for the centered design.
         let p = x.ncols();
