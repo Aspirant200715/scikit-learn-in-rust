@@ -113,5 +113,5 @@ impl Learner {
 
 fn predict(model: &SgdRegressorFit, x: &Matrix) -> Result<f64> {
     ensure!(x.nrows() == 1, "expected one row for a prediction");
-    Ok(model.predict(x).map_err(Error::msg)?[0])
+    model.predict_one(x.row(0)).map_err(Error::msg)
 }

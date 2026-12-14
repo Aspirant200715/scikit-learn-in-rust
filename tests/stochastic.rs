@@ -7,6 +7,37 @@ use sklearn_rust::{
 };
 
 #[test]
+fn streaming_predictions_match_averaged_batches_on_strided_rows() -> Result<()> {
+    for width in [1, 2, 17, 1025] {
+        // Each observation is a non-contiguous column in the original layout.
+        let x = Matrix::from_shape_fn((width, 4), |(j, i)| ((i * 5 + j) as f64).cos() * 0.01)
+            .reversed_axes();
+        let cfg = SGDRegressor {
+            options: SgdOptions {
+                average: Some(2),
+                shuffle: false,
+                ..SGDRegressor::default().options
+            },
+            ..Default::default()
+        };
+        let fit = cfg.partial_fit(&x, &array![3., -1., 2., 4.], None)?;
+        let batch = fit.predict(&x)?;
+        for (row, y) in x.rows().into_iter().zip(batch) {
+            assert!((fit.predict_one(row)? - y).abs() < 1e-12);
+        }
+        let mut sample = vec![0.; width];
+        assert_eq!(fit.predict_one(&sample)?, fit.intercept);
+        assert!(fit.predict_one(&sample[..width - 1]).is_err());
+        sample[width - 1] = f64::INFINITY;
+        assert!(fit.predict_one(&sample).is_err());
+        sample[width - 1] = f64::NAN;
+        assert!(fit.predict_one(&sample).is_err());
+        assert_eq!(fit.samples_seen(), x.nrows());
+    }
+    Ok(())
+}
+
+#[test]
 fn binary_intercept_average_is_independent_of_partial_fit_boundaries() -> Result<()> {
     let cfg = SGDClassifier {
         loss: SgdLoss::LogLoss,
