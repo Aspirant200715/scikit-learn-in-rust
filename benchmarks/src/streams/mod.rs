@@ -30,6 +30,10 @@ const MAX_MINUTES: u32 = 1440;
 enum Command {
     /// Run short, repeatable offline trials and optionally compare with a saved baseline.
     Bench(bench::Settings),
+    /// Alternate local release binaries in A/B and B/A order. Defaults to a same-build control.
+    Paired(bench::paired::Settings),
+    /// Recompute a paired comparison from saved trials, without running either binary.
+    Pairs { file: PathBuf },
     /// Choose a rate using just a prefix, then check forecasts issued later.
     Holdout {
         /// A completed capture or immutable preview directory.
@@ -104,6 +108,8 @@ enum Command {
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     match Command::parse_from(args) {
         Command::Bench(settings) => bench::run(settings),
+        Command::Paired(settings) => bench::paired::run(settings),
+        Command::Pairs { file } => bench::paired::review(&file),
         Command::Holdout {
             directory,
             prefix_minutes,

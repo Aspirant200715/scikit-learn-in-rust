@@ -52,6 +52,53 @@ The nine-hour paced experiment uses the earlier implementation.
 of 384. Traffic MAE fell 0.041 vehicles/h, but traffic RMSE rose 0.370 and
 bike MAE rose 0.031. A faster recovery is not a universal improvement.
 
+### Are we measuring the change or the machine?
+
+Even with identical inputs an idle processor and a busy one can give very
+different timings. First compare the same binary with itself. Then alternate
+two release binaries: A then B, B then A, and repeat. The default `paired`
+command is a same-build control. To check an edit, build a baseline in a
+separate target directory **before editing**:
+
+```sh
+cargo build --locked --release -p sklearn-bench --bin sklearn-bench --target-dir target/a
+# Edit the solver, then:
+cargo xtask streams paired --baseline target/a/release/sklearn-bench --output target/paired.json
+cargo xtask streams pairs target/paired.json
+```
+
+Each process discards one warm-up and keeps five trials by default. Compare
+the median throughput of B divided by that of A **within each pair**. Report
+the median ratio and the medians of the lower and upper halves. Tail changes
+are medians of within-pair differences of per-process median p99s. Starting
+processes, compilation and loading files are outside the timers. The runner
+checks the binary hashes before and after, and requires all processes to
+agree on workload, environment, error scores and drift results.
+
+**Measured repeat.** We built `c2095ea` and `bd8fe19` in separate checkouts
+on the same M5 Pro, using `cargo build --release --locked -p sklearn-bench
+--bin sklearn-bench`. Set `--pairs 8 --repeats 7` and pass their executable
+paths as `--baseline` and `--candidate`. For the control use the optimized
+binary twice. Each entry is the median [lower, upper quartile] of eight
+ratios. The last column counts pairs in which the second build was faster.
+
+| A → B | Sensor loop | Seeded load | Wins (sensor / seeded) |
+|---|---:|---:|---:|
+| [Optimized → same](../../docs/streams/control.json) | 0.999 [0.993, 1.009] | 1.006 [1.000, 1.011] | 4 / 6 |
+| [Original → optimized](../../docs/streams/paired.json) | 9.336 [8.754, 9.659] | 9.126 [8.865, 9.223] | 8 / 8 |
+
+Median paired update p99 fell 3,064 ns on the sensor loop and 3,117 ns on
+the seeded load. Median prediction p99 differences were zero. These runs
+were later on the same shared host as the first two-process comparison.
+Both experiments favor the update change; their effect sizes differ. A
+near-one control measures noise during that run only. It cannot establish
+a portable speedup or predict waiting time on a scheduled stream.
+
+```sh
+cargo xtask streams pairs docs/streams/control.json
+cargo xtask streams pairs docs/streams/paired.json
+```
+
 ### What each trial measures
 
 - **Sensor loop:** read and check the log once, then measure whole passes

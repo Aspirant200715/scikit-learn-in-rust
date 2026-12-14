@@ -18,6 +18,7 @@ use std::{
 
 const ROWS: usize = 32_768;
 const VERSION: u32 = 1;
+pub(super) mod paired;
 pub(super) const FIXTURE_SHA256: &str =
     "c318c0d076df2cf08153b3450b7cdf5c965a7afc1154c27ed9858a6d57bbc9d9";
 
@@ -224,25 +225,30 @@ impl Workload {
 impl Report {
     fn load(path: &Path) -> Result<Self> {
         let saved: Self = serde_json::from_slice(&read_bounded(path, 128 * 1024)?)?;
-        let repeats = saved.sensors.trials.len() as u32;
+        saved.validate()?;
+        Ok(saved)
+    }
+
+    fn validate(&self) -> Result<()> {
+        let repeats = self.sensors.trials.len() as u32;
         ensure!(
-            saved.version == VERSION
+            self.version == VERSION
                 && (3..=31).contains(&repeats)
-                && (1..=4320).contains(&saved.polls_per_pass)
-                && saved.passes_per_trial == ROWS.div_ceil(saved.polls_per_pass)
-                && saved.events_sha256.len() == 64
-                && saved.events_sha256.bytes().all(|b| b.is_ascii_hexdigit())
-                && saved.eta > 0.
-                && saved.eta <= 0.5,
+                && (1..=4320).contains(&self.polls_per_pass)
+                && self.passes_per_trial == ROWS.div_ceil(self.polls_per_pass)
+                && self.events_sha256.len() == 64
+                && self.events_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                && self.eta > 0.
+                && self.eta <= 0.5,
             "invalid bench settings"
         );
         let mut accepted = 0;
         for feed in FEEDS {
-            let q = saved.quality.get(&feed).context("missing feed")?;
+            let q = self.quality.get(&feed).context("missing feed")?;
             ensure!(
                 q.scored <= q.updates as usize
                     && q.updates <= q.accepted
-                    && q.accepted as usize <= saved.polls_per_pass
+                    && q.accepted as usize <= self.polls_per_pass
                     && if q.scored == 0 {
                         q.errors.is_empty()
                     } else {
@@ -257,14 +263,13 @@ impl Report {
             accepted += q.accepted as usize;
         }
         ensure!(
-            (1..=saved.polls_per_pass).contains(&accepted),
+            (1..=self.polls_per_pass).contains(&accepted),
             "invalid accepted count"
         );
-        saved
-            .sensors
-            .validate(accepted * saved.passes_per_trial, repeats)?;
-        saved.generated.validate(ROWS, repeats)?;
-        Ok(saved)
+        self.sensors
+            .validate(accepted * self.passes_per_trial, repeats)?;
+        self.generated.validate(ROWS, repeats)?;
+        Ok(())
     }
 
     fn compatible(&self, new: &Self, repeats: u32) -> Result<()> {
