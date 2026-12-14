@@ -152,4 +152,38 @@ theorem imputation_bounds (lo hi y pred : Int) (hl : lo ≤ y) (hh : y ≤ hi) :
   rw [Int.min_eq_right (by omega : pred ≤ hi), Int.max_eq_right (by omega : lo ≤ pred)]
   exact Int.le_refl _
 
+-- Adjusted Rand index for two partitions on the same observations.
+-- For each unordered pair, count whether it is grouped in both partitions
+-- (joint), only the first (left), or only the second (right).
+-- Multiply numerator and denominator by 2 * total to clear the expected
+-- agreement and the mean. Their difference counts discordant pairs.
+def randNumerator (total joint left right : Int) :=
+  2 * (total*joint - (joint+left)*(joint+right))
+
+def randDenominator (total joint left right : Int) :=
+  total * ((joint+left) + (joint+right)) - 2*(joint+left)*(joint+right)
+
+theorem rand_gap (total joint left right : Int) :
+    randDenominator total joint left right - randNumerator total joint left right =
+    total * (left+right) := by
+  unfold randDenominator randNumerator
+  grind
+
+-- For a nonzero denominator, ARI = 1 exactly when the two partitions
+-- agree on every pair, regardless of the names assigned to the clusters.
+theorem rand_perfect (total joint left right : Int) (ht : 0 < total)
+    (hl : 0 ≤ left) (hr : 0 ≤ right) :
+    randDenominator total joint left right = randNumerator total joint left right ↔
+    left = 0 ∧ right = 0 := by
+  have gap := rand_gap total joint left right
+  constructor
+  · intro equal
+    by_cases same : left + right = 0
+    · omega
+    have := Int.mul_pos ht (show 0 < left + right by omega)
+    omega
+  · rintro ⟨rfl, rfl⟩
+    simp at gap
+    omega
+
 end Baselines
