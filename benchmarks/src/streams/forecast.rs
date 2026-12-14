@@ -23,16 +23,16 @@ impl Feed {
     }
 
     // Fixed units, chosen before collection; no fitting on future rows.
-    fn features(self, value: f64, change: f64) -> Matrix {
+    pub(super) fn features(self, value: f64, change: f64) -> [f64; 2] {
         let (level, delta) = match self {
             Self::Weather => (50., 1.),
             Self::Traffic => (6000., 120.),
             Self::Bikes => (10000., 10.),
         };
-        array![[
+        [
             (value / level).clamp(-1., 1.),
-            (change / delta).clamp(-1., 1.)
-        ]]
+            (change / delta).clamp(-1., 1.),
+        ]
     }
 }
 
@@ -124,6 +124,22 @@ impl Track {
         received_ms: i64,
         issue_time: impl FnOnce() -> Result<i64>,
     ) -> Result<Step> {
+        self.observe_with_features(feed, reading, received_ms, issue_time, |r, change, _| {
+            let [level, delta] = feed.features(r.value, change);
+            array![[level, delta]]
+        })
+    }
+
+    // A feature experiment can see the current accepted reading, the last
+    // change and the gap flag. Eligibility and delayed updates stay shared.
+    pub fn observe_with_features(
+        &mut self,
+        feed: Feed,
+        reading: Result<Reading, Failure>,
+        received_ms: i64,
+        issue_time: impl FnOnce() -> Result<i64>,
+        features: impl FnOnce(Reading, f64, bool) -> Matrix,
+    ) -> Result<Step> {
         let mut step = Step {
             status: self.status(feed, reading, received_ms),
             reset: false,
@@ -170,7 +186,7 @@ impl Track {
                 step.late = true;
             }
         }
-        let x = feed.features(r.value, change);
+        let x = features(r, change, step.reset);
         let trained = self.learner.updates() > 0;
         let start = Instant::now();
         let delta = self.learner.predict(&x)?;

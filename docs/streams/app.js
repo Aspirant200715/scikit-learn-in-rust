@@ -95,9 +95,31 @@ function chart(id, xs, series, {label, cursor, flip, log = false, maxGap = Infin
   }
 }
 
-function replay(reports, timeline, holdout) {
+function trafficStudy({total, blocks, forecasts, unit}) {
+  const select = el('lag-block');
+  text('lag-rule', `Both models learned from the start. We counted forecasts issued from minute ${total.from_minute} onward. The extra input uses the closest reading to five minutes earlier, within 90 seconds. If none was available, we used zero for the change.`);
+  blocks.forEach((b, i) => select.add(new Option(`Minutes ${b.from_minute}–${b.until_minute - 1}`, i)));
+  function render() {
+    const b = select.value === '' ? total : blocks[select.value];
+    text('lag-scope', `${b.targets} targets · ${b.missing_lookback} without a lookback · ${unit}`);
+    el('lag-scores').replaceChildren();
+    for (const [key, name] of Object.entries({online:'Original', lookback:'With lookback', frozen:'Frozen', persistence:'Last reading'})) {
+      const values = ['mae', 'rmse'].map(k => b.scores ? number(b.scores[key][k], 3) : '—');
+      row('lag-scores', [name, ...values], key === 'lookback');
+    }
+    if (!b.scores) return text('lag-example', 'No shared targets in this block.');
+    const p = forecasts.find(f => f.issue_minute >= b.from_minute && f.issue_minute < b.until_minute);
+    const history = p.past ? `${p.source_s - p.past.event_s} seconds earlier it was ${p.past.value}` : 'there was no eligible earlier reading';
+    text('lag-example', `First example · minute ${p.issue_minute}. The latest reading was ${p.persistence}; ${history}. The original model predicted ${number(p.online, 2)}, the extra feature model predicted ${number(p.lookback, 2)}, and the next reading was ${p.observed} ${unit}.`);
+  }
+  select.onchange = render;
+  render();
+}
+
+function replay(reports, timeline, holdout, traffic) {
   const slider = el('target');
   let track, report, timer;
+  if (traffic) trafficStudy(traffic);
   function groups() {
     const {selected_eta, later, later_targets} = holdout.feeds[report.feed];
     const mode = el('cost').value;
@@ -154,6 +176,7 @@ function replay(reports, timeline, holdout) {
     el('method').disabled = !track.length;
     const {scheduled, skipped, accepted, outcomes, updates, scored, errors, unit} = report;
     el('split-panel').hidden = el('change-panel').hidden = true;
+    el('traffic-panel').hidden = !traffic || report.feed !== 'traffic';
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
       .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
@@ -328,14 +351,14 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
-    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json'
+    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
-  const renderers = [replay(reports, timeline, holdout), drift(shift), loadTest({
+  const renderers = [replay(reports, timeline, holdout, traffic), drift(shift), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   })];

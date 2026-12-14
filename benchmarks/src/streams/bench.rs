@@ -92,7 +92,7 @@ struct Report {
     generated: Workload,
 }
 
-fn input(capture: Option<&Path>) -> Result<(String, u32, Vec<Poll>)> {
+pub(super) fn input(capture: Option<&Path>) -> Result<(String, u32, Vec<Poll>)> {
     if let Some(dir) = capture {
         return replay::development_input(dir);
     }

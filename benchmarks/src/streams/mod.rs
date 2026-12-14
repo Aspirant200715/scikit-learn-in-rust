@@ -47,6 +47,18 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Compare a five-minute traffic feature with the original forecasts offline.
+    Traffic {
+        /// A completed capture or immutable preview.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// First forecast issue minute to score. Earlier observations still train.
+        #[arg(long, default_value_t = replay::traffic::FROM, value_parser = clap::value_parser!(u32).range(0..1440))]
+        from_minute: u32,
+        /// Save every matched forecast and the 30-minute blocks to a new file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Inspect two saved bench reports without rerunning the workloads.
     Compare {
         baseline: PathBuf,
@@ -126,6 +138,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             prefix_minutes,
             output,
         } => replay::holdout::run(&directory, prefix_minutes, output.as_deref()),
+        Command::Traffic {
+            directory,
+            from_minute,
+            output,
+        } => replay::traffic::run(&directory, from_minute, output.as_deref()),
         Command::Compare {
             baseline,
             candidate,

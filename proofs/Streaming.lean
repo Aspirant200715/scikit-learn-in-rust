@@ -359,4 +359,19 @@ theorem forecast_group_cost {Row : Type} (rows : List Row)
   | cons r rows ih =>
     by_cases h : last r = observed r <;> simp [h] <;> omega
 
+-- Pruning history at the oldest admissible traffic reading (300 + 90
+-- seconds ago) preserves every later candidate, including its order.
+theorem lookback_pruning (times : List Int) (now next : Int) (advances : now ≤ next) :
+    let eligible := fun t => decide (210 ≤ next - t ∧ next - t ≤ 390)
+    ((times.filter (fun t => decide (now - 390 ≤ t))).filter eligible) =
+      times.filter eligible := by
+  dsimp
+  rw [List.filter_filter]
+  congr 1
+  funext t
+  by_cases h : now - 390 ≤ t
+  · simp [h]
+  · have old : ¬ (next - t ≤ 390) := by omega
+    simp [old]
+
 end Streaming

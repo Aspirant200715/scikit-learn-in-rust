@@ -8,6 +8,9 @@ use sklearn_bench::online::{Learner, Signal};
 use sklearn_rust::{Matrix, Vector, array};
 use std::{fs, path::Path};
 
+#[path = "stream_reference/traffic.rs"]
+mod traffic;
+
 struct Reference<'py> {
     model: Bound<'py, PyAny>,
     frozen: Option<Bound<'py, PyAny>>,
@@ -257,11 +260,12 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
         .collect();
     let reports: Vec<serde_json::Value> =
         serde_json::from_slice(&fs::read(capture.join("report.json"))?).unwrap();
-    let split_file = if preview.is_some() {
-        capture.join("holdout.json")
+    let results = if preview.is_some() {
+        capture.clone()
     } else {
-        root.join("docs/streams/holdout.json")
+        root.join("docs/streams")
     };
+    let split_file = results.join("holdout.json");
     let holdout: Option<serde_json::Value> = if preview.is_none() || split_file.try_exists()? {
         let result: serde_json::Value = serde_json::from_slice(&fs::read(split_file)?).unwrap();
         assert_eq!(result["prefix_minutes"], 54);
@@ -278,6 +282,12 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
     };
     Python::initialize();
     Python::attach(|py| {
+        let traffic_file = results.join("traffic.json");
+        let mut lookback = if preview.is_none() || traffic_file.try_exists()? {
+            Some(traffic::Check::new(py, &traffic_file, preview.is_none())?)
+        } else {
+            None
+        };
         for (feed, horizon, age_limit, scale, speed) in [
             ("weather", 3, 1080, 50., 1.),
             ("traffic", 1, 300, 6000., 120.),
@@ -345,6 +355,11 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
                 if let Some(v) = frozen {
                     close(recorded.frozen.unwrap(), v);
                 }
+                if feed == "traffic"
+                    && let Some(check) = &mut lookback
+                {
+                    check.observe(&segment, r, poll.received_ms, &x)?;
+                }
                 segment.push(Example {
                     minute: poll.minute,
                     time: r.event_s,
@@ -381,6 +396,9 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
                     (squares[i] / f64::from(compared)).sqrt(),
                 );
             }
+        }
+        if let Some(check) = lookback {
+            check.finish();
         }
         Ok(())
     })

@@ -12,6 +12,7 @@ use sklearn_bench::online::RATE;
 use std::{collections::BTreeMap, path::Path};
 
 pub(super) mod holdout;
+pub(super) mod traffic;
 
 pub(super) fn events(dir: &Path) -> Result<Vec<u8>> {
     read_bounded(&dir.join("events.jsonl"), 4 * 1024 * 1024)
@@ -98,6 +99,19 @@ pub(super) fn timeline(reports: &[Summary]) -> BTreeMap<Feed, &[Point]> {
 pub(super) struct Errors {
     pub mae: f64,
     pub rmse: f64,
+}
+
+fn errors<T>(rows: &[T], residual: impl Fn(&T) -> f64) -> Errors {
+    let (mut absolute, mut squares) = (0., 0.);
+    for row in rows {
+        let e = residual(row);
+        absolute += e.abs();
+        squares += e * e;
+    }
+    Errors {
+        mae: absolute / rows.len() as f64,
+        rmse: (squares / rows.len() as f64).sqrt(),
+    }
 }
 
 fn matches(actual: Option<Forecast>, saved: Option<Forecast>, check_values: bool) -> bool {

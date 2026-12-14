@@ -18,6 +18,7 @@ cargo xtask streams bench --compare target/before.json --eta 0.1
 cargo xtask streams compare docs/streams/before.json docs/streams/after.json --require-equivalent
 cargo xtask streams pairs docs/streams/paired.json
 cargo xtask streams holdout
+cargo xtask streams traffic
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`
@@ -54,6 +55,30 @@ For example, three unchanged readings with misses 0, 1 and 2 contribute
 and its miss was 4. The total MAE is `0.75 + 1 = 1.75`. The two group
 averages, 1 and 4, have different denominators.
 
+### A five-minute traffic feature
+
+Fintraffic reports a rolling five-minute flow. Adjacent readings overlap.
+Does adding the change over a whole window help predict the next reading?
+We [specified this test](https://github.com/dmoliveira/scikit-learn-in-rust/issues/55)
+before minute 180. It is a separate offline comparison at rate 0.05, with
+the original two inputs and one additional input:
+
+1. At each accepted traffic reading, find the earlier source timestamp
+   closest to 300 seconds ago, within 90 seconds. Take the earlier reading
+   on a tie. Clear the history on gaps over 180 seconds.
+2. Add `(current − past) / 120`, clipped to `[-1, 1]`, or zero if no
+   candidate exists. Store these features when issuing the prediction.
+3. Learn from the start. Score **only forecasts issued from scheduled
+   minute 180 onward**, using the same warm-up, issue clocks and eligible
+   answers as the original model, frozen model and persistence. Use MAE
+   first and RMSE second, both in vehicles/hour. Do not reselect a model.
+
+[Every forecast](traffic.json) includes the past reading if available.
+Blocks cover 30 minutes of issue times. The overall MAE weights each target
+equally, so a block with more answers has more influence. The extra feature
+was reconstructed from information available at issuance; it did not run
+in the collector. These are dependent observations from one station.
+
 ## Reproduce the evidence
 
 From a checkout with stable Rust, run:
@@ -71,7 +96,7 @@ cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 [manifest](capture/manifest.json), validates poll order and reconstructs
 all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
-[rate choices](holdout.json), [drift windows](drift.json) and
+[rate choices](holdout.json), [traffic experiment](traffic.json), [drift windows](drift.json) and
 [repeated draws](drift-seeds.json) to the saved results (absolute tolerance
 `1e-9` for model outputs). It also reproduces the development scores and
 checks the standalone, paired and control trials for both optimizations.
@@ -107,7 +132,9 @@ checks that folding the prefix is independent of future labels
 with intercept at rate 1/20 (`online_sgd_response`). `forecast_partition`
 separates early, crossing and later predictions. `prefix_selection` checks
 the MAE decision on equal-length prefixes. `forecast_group_cost` shows why
-the two groups account for the full absolute error. `scheduled_accounting` partitions
+the two groups account for the full absolute error. `lookback_pruning`
+checks that discarding timestamps older than 390 seconds preserves every
+later candidate in order. `scheduled_accounting` partitions
 offered rows into on-time, late and dropped. These are mathematical identities.
 The Rust tests exercise the implementation and clock ordering.
 
@@ -270,6 +297,7 @@ directory to check the available data without interrupting collection:
 cargo xtask streams preview --capture target/streams/new --paced target/streams/paced --rate 1000 --output target/streams/preview
 cargo xtask streams view target/streams/preview --output target/preview.html
 cargo xtask streams holdout target/streams/preview --output target/streams/preview/holdout.json
+cargo xtask streams traffic target/streams/preview --output target/streams/preview/traffic.json
 SKLEARN_STREAM_PREVIEW=target/streams/preview cargo xtask reference stream_reference
 ```
 
@@ -279,9 +307,10 @@ warm-up, with no error estimate until all three methods share a target.
 `timeline.json` contains the matched targets. `preview.json` records hashes
 of these prefixes, measured throughput, misses and the **worst individual
 window p99**. The counts can change with more
-observations. Run the optional `holdout` command only once there are later
-targets. The reference check includes both rates and the split when that
-file exists. Only a completed run supplies the final manifests and pooled percentiles.
+observations. The optional `holdout` and `traffic` commands need targets
+issued from minutes 54 and 180 respectively. The reference check tests each
+file when present. Only a completed run supplies final manifests and pooled
+percentiles.
 
 ## Source credits and transformations
 

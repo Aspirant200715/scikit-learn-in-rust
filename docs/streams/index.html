@@ -106,6 +106,21 @@
         <p id="denominator" class="note"></p>
         <p class="note">We can only sort these targets <b>after</b> seeing the answer. The learner did not know which readings would change. An unchanged value at a new timestamp is a fresh observation.</p>
       </details>
+      <details id="traffic-panel" hidden>
+        <summary>Does remembering five minutes of traffic help?</summary>
+        <p>Each flow reading covers five minutes. Adjacent readings can count many of the same vehicles. What if the model also saw how much traffic changed over a whole window?</p>
+        <p id="lag-rule"></p>
+        <label>When was the forecast issued?
+          <select id="lag-block"><option value="">All test forecasts</option></select>
+        </label>
+        <table>
+          <caption id="lag-scope"></caption>
+          <thead><tr><th>Method</th><th>MAE</th><th>RMSE</th></tr></thead>
+          <tbody id="lag-scores"></tbody>
+        </table>
+        <p id="lag-example" class="note"></p>
+        <p class="note">The extra feature was tested offline. Both learners used a fixed rate of 0.05, independent of the earlier rate exercise. Compare different half hours: a win in one block can disappear in the next. <a href="traffic.json" download>Every matched forecast ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/55">Experiment plan ↗</a></p>
+      </details>
       <details>
         <summary>What was skipped? How fresh were the readings?</summary>
         <p id="quality"></p>
@@ -247,6 +262,7 @@ cargo xtask streams pairs docs/streams/paired.json</code></pre>
 cargo xtask streams replay docs/streams/capture
 cargo xtask streams view docs/streams/capture --output target/replay.html
 cargo xtask streams holdout
+cargo xtask streams traffic
 cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
 cargo xtask streams drift
 cargo xtask streams drift --repeat-seeds</code></pre>

@@ -1,7 +1,7 @@
 //! Select on labels already received at the split. A forecast waiting for
 //! its label at that instant may still train the model, but cannot be used
 //! to judge the decision we just made.
-use super::{Errors, FEEDS, Feed, Point, Poll, RATE, development_input, evaluate_feed};
+use super::{Errors, FEEDS, Feed, Point, Poll, RATE, development_input, errors, evaluate_feed};
 use crate::streams::{bench, write_new};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -80,19 +80,6 @@ fn group(rows: &[Point], changed: bool) -> Group {
     }
 }
 
-fn errors(rows: &[Point], predict: fn(&Point) -> f64) -> Errors {
-    let (mut absolute, mut squares) = (0., 0.);
-    for p in rows {
-        let e = predict(p) - p.observed;
-        absolute += e.abs();
-        squares += e * e;
-    }
-    Errors {
-        mae: absolute / rows.len() as f64,
-        rmse: (squares / rows.len() as f64).sqrt(),
-    }
-}
-
 fn assess(
     feed: Feed,
     minutes: u32,
@@ -134,9 +121,9 @@ fn assess(
     let rows = [&base[index..], &faster[index..]];
     let later_targets = rows[0].len();
     let later = (later_targets > 0).then(|| Scores {
-        online: rows.map(|r| errors(r, |p| p.online)),
-        frozen: rows.map(|r| errors(r, |p| p.frozen)),
-        persistence: errors(rows[0], |p| p.persistence),
+        online: rows.map(|r| errors(r, |p| p.online - p.observed)),
+        frozen: rows.map(|r| errors(r, |p| p.frozen - p.observed)),
+        persistence: errors(rows[0], |p| p.persistence - p.observed),
         unchanged: group(rows[chosen], false),
         changed: group(rows[chosen], true),
     });

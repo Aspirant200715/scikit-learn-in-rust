@@ -75,6 +75,10 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             root.join("holdout.json"),
             serde_json::to_value(replay::holdout::archive(&capture)?)?,
         ),
+        (
+            root.join("traffic.json"),
+            serde_json::to_value(replay::traffic::evaluate(&capture, replay::traffic::FROM)?)?,
+        ),
     ] {
         let saved = serde_json::from_slice(&read_bounded(&path, 1024 * 1024)?)?;
         ensure!(
@@ -92,7 +96,7 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     soak::verify(&root.join("unpaced"), false)?;
     super::bench::paired::archive(root)?;
     println!(
-        "Verified three forecast streams, rate selection, drift by seed, three load reports, matched windows and both optimization studies"
+        "Verified three forecast streams, rate selection, traffic lookback, drift by seed, three load reports, matched windows and both optimization studies"
     );
     Ok(())
 }
