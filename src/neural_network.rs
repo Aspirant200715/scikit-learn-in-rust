@@ -2,6 +2,7 @@
 //!
 //! See `docs/mlp.md` for options, continuation semantics and an example.
 use crate::{Array1, Labels, Matrix, Result, Vector, check, classes, mt19937::Mt19937, supervised};
+use ndarray::{ArrayView2, Axis};
 
 pub mod rbm;
 /// The original FerroLearn neural-network backend.
@@ -123,14 +124,18 @@ impl Network {
         }
     }
 
-    fn forward(&self, x: &Matrix, classification: bool) -> Vec<Matrix> {
-        let mut activations = vec![x.clone()];
+    // The input is borrowed: only the layer outputs are needed by backprop.
+    fn forward(&self, x: ArrayView2<'_, f64>, softmax: bool) -> Vec<Matrix> {
+        let mut activations: Vec<Matrix> = Vec::with_capacity(self.layers.len());
         for (i, layer) in self.layers.iter().enumerate() {
-            let mut z = activations[i].dot(&layer.weights);
+            let mut z = match activations.last() {
+                Some(previous) => previous.dot(&layer.weights),
+                None => x.dot(&layer.weights),
+            };
             z += &layer.biases;
             if i + 1 < self.layers.len() {
                 z.mapv_inplace(|v| activate(v, self.options.activation));
-            } else if classification {
+            } else if softmax {
                 for mut row in z.rows_mut() {
                     let max = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     row.mapv_inplace(|v| (v - max).exp());
@@ -143,30 +148,34 @@ impl Network {
         activations
     }
 
-    // Cross entropy is computed from logits rather than clipped probabilities.
-    fn loss_gradient(&self, x: &Matrix, y: &Matrix, classification: bool) -> (f64, Vec<Layer>) {
-        let acts = self.forward(x, classification);
-        let output = acts.last().unwrap();
+    // Evaluate the final parameters of the epoch, without storing activations
+    // for the entire dataset or computing another round of gradients.
+    fn loss(&self, x: &Matrix, y: &Matrix, classification: bool) -> f64 {
         let n = x.nrows() as f64;
         let mut loss = 0.;
-        if classification {
-            let last = self.layers.last().unwrap();
-            let logits = acts[acts.len() - 2].dot(&last.weights) + &last.biases;
-            for (z, target) in logits.rows().into_iter().zip(y.rows()) {
-                let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let log_sum = z.iter().map(|v| (v - max).exp()).sum::<f64>().ln();
-                for (&v, &t) in z.iter().zip(target) {
-                    if t != 0. {
-                        loss += t * ((max - v) + log_sum);
+        let size = self.options.batch_size.min(x.nrows());
+        for (bx, by) in x
+            .axis_chunks_iter(Axis(0), size)
+            .zip(y.axis_chunks_iter(Axis(0), size))
+        {
+            let outputs = self.forward(bx, false);
+            let output = outputs.last().unwrap();
+            if classification {
+                // Compute cross entropy from logits, even for saturated probabilities.
+                for (z, target) in output.rows().into_iter().zip(by.rows()) {
+                    let max = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                    let log_sum = z.iter().map(|v| (v - max).exp()).sum::<f64>().ln();
+                    for (&v, &t) in z.iter().zip(target) {
+                        if t != 0. {
+                            loss += t * ((max - v) + log_sum);
+                        }
                     }
                 }
+            } else {
+                for (a, b) in output.iter().zip(by) {
+                    loss += 0.5 * (a - b).powi(2);
+                }
             }
-        } else {
-            loss = output
-                .iter()
-                .zip(y)
-                .map(|(a, b)| 0.5 * (a - b).powi(2))
-                .sum();
         }
         loss /= n;
         loss += self
@@ -176,40 +185,73 @@ impl Network {
             .sum::<f64>()
             * self.options.alpha
             / (2. * n);
-        let mut delta = output - y;
+        loss
+    }
+
+    fn gradient(
+        &self,
+        x: ArrayView2<'_, f64>,
+        y: ArrayView2<'_, f64>,
+        classification: bool,
+    ) -> Vec<Layer> {
+        let mut acts = self.forward(x, classification);
+        let mut delta = acts.pop().unwrap();
+        delta -= &y;
+        let n = x.nrows() as f64;
         let mut gradients = Vec::with_capacity(self.layers.len());
         for i in (0..self.layers.len()).rev() {
-            let mut weights = acts[i].t().dot(&delta);
-            weights += &self.layers[i].weights.mapv(|v| self.options.alpha * v);
+            let mut weights = if i == 0 {
+                x.t().dot(&delta)
+            } else {
+                acts[i - 1].t().dot(&delta)
+            };
+            weights.scaled_add(self.options.alpha, &self.layers[i].weights);
             weights /= n;
             let biases = delta.sum_axis(crate::Axis(0)) / n;
             gradients.push(Layer { weights, biases });
             if i > 0 {
                 delta = delta.dot(&self.layers[i].weights.t());
-                delta.zip_mut_with(&acts[i], |d, &a| {
+                delta.zip_mut_with(&acts[i - 1], |d, &a| {
                     *d *= derivative(a, self.options.activation)
                 });
             }
         }
         gradients.reverse();
-        (loss, gradients)
+        gradients
     }
 
     fn train(&mut self, x: &Matrix, y: &Matrix, classification: bool) -> Result<()> {
-        let mut ids: Vec<_> = (0..x.nrows()).collect();
+        let mut ids = Vec::new();
         for _ in 0..self.options.max_iter {
-            // Start each epoch from canonical row order, including after continuation.
-            ids.iter_mut().enumerate().for_each(|(i, v)| *v = i);
             if self.options.shuffle {
+                // Start each epoch from canonical row order, including after continuation.
+                ids.clear();
+                ids.extend(0..x.nrows());
                 self.rng.shuffle(&mut ids);
             }
-            for batch in ids.chunks(self.options.batch_size) {
-                let bx = x.select(crate::Axis(0), batch);
-                let by = y.select(crate::Axis(0), batch);
-                let (_, gradients) = self.loss_gradient(&bx, &by, classification);
+            for start in (0..x.nrows()).step_by(self.options.batch_size) {
+                let rows = start..start.saturating_add(self.options.batch_size).min(x.nrows());
+                let gradients = if self.options.shuffle {
+                    let batch = &ids[rows];
+                    self.gradient(
+                        x.select(Axis(0), batch).view(),
+                        y.select(Axis(0), batch).view(),
+                        classification,
+                    )
+                } else {
+                    self.gradient(
+                        x.slice_axis(Axis(0), rows.clone().into()),
+                        y.slice_axis(Axis(0), rows.into()),
+                        classification,
+                    )
+                };
                 for (layer, grad) in self.layers.iter_mut().zip(gradients) {
-                    layer.weights -= &grad.weights.mapv(|v| self.options.learning_rate * v);
-                    layer.biases -= &grad.biases.mapv(|v| self.options.learning_rate * v);
+                    layer
+                        .weights
+                        .scaled_add(-self.options.learning_rate, &grad.weights);
+                    layer
+                        .biases
+                        .scaled_add(-self.options.learning_rate, &grad.biases);
                 }
                 if self.layers.iter().any(|l| {
                     l.weights
@@ -220,7 +262,7 @@ impl Network {
                     return Err("non-finite MLP parameters during training");
                 }
             }
-            let (loss, _) = self.loss_gradient(x, y, classification);
+            let loss = self.loss(x, y, classification);
             if !loss.is_finite() {
                 return Err("non-finite MLP loss during training");
             }
@@ -297,7 +339,7 @@ impl MLPRegressor {
 impl MlpRegressorFit {
     pub fn predict(&self, x: &Matrix) -> Result<Vector> {
         check(x, self.network.layers[0].weights.nrows())?;
-        let a = self.network.forward(x, false);
+        let a = self.network.forward(x.view(), false);
         let result = a.last().unwrap().column(0).to_owned();
         if result.iter().any(|v| !v.is_finite()) {
             return Err("non-finite MLP prediction");
@@ -364,8 +406,7 @@ impl MLPClassifier {
 impl MlpClassifierFit {
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.network.layers[0].weights.nrows())?;
-        let a = self.network.forward(x, true);
-        let result = a.last().unwrap().clone();
+        let result = self.network.forward(x.view(), true).pop().unwrap();
         if result.iter().any(|v| !v.is_finite()) {
             return Err("non-finite MLP prediction");
         }
@@ -419,6 +460,7 @@ mod tests {
                     hidden_layer_sizes: vec![3],
                     activation,
                     alpha: 0.2,
+                    batch_size: 2, // exercise a partial final batch in the loss
                     ..Default::default()
                 };
                 let mut net = Network::new(2, 2, &options);
@@ -427,7 +469,7 @@ mod tests {
                 } else {
                     array![[0.1, 0.3], [-0.2, 0.5], [0.4, -0.1]]
                 };
-                let (_, grad) = net.loss_gradient(&x, &y, classification);
+                let grad = net.gradient(x.view(), y.view(), classification);
                 let eps = 1e-6;
                 for i in 0..net.layers.len() {
                     for k in 0..net.layers[i].weights.len() {
@@ -436,9 +478,9 @@ mod tests {
                             k % net.layers[i].weights.ncols(),
                         );
                         net.layers[i].weights[[r, c]] += eps;
-                        let plus = net.loss_gradient(&x, &y, classification).0;
+                        let plus = net.loss(&x, &y, classification);
                         net.layers[i].weights[[r, c]] -= 2. * eps;
-                        let minus = net.loss_gradient(&x, &y, classification).0;
+                        let minus = net.loss(&x, &y, classification);
                         net.layers[i].weights[[r, c]] += eps;
                         assert!(
                             ((plus - minus) / (2. * eps) - grad[i].weights[[r, c]]).abs() < 1e-7
@@ -446,9 +488,9 @@ mod tests {
                     }
                     for k in 0..net.layers[i].biases.len() {
                         net.layers[i].biases[k] += eps;
-                        let plus = net.loss_gradient(&x, &y, classification).0;
+                        let plus = net.loss(&x, &y, classification);
                         net.layers[i].biases[k] -= 2. * eps;
-                        let minus = net.loss_gradient(&x, &y, classification).0;
+                        let minus = net.loss(&x, &y, classification);
                         net.layers[i].biases[k] += eps;
                         assert!(((plus - minus) / (2. * eps) - grad[i].biases[k]).abs() < 1e-7);
                     }
@@ -476,9 +518,14 @@ mod tests {
         net.layers[0].weights.fill(0.);
         net.layers[0].biases = array![1000., -1000.];
         let x = array![[1.]];
-        let (loss, grad) = net.loss_gradient(&x, &array![[0., 1.]], true);
+        let y = array![[0., 1.]];
+        let loss = net.loss(&x, &y, true);
+        let grad = net.gradient(x.view(), y.view(), true);
         assert!((loss - 2000.).abs() < 1e-10);
         assert!(grad[0].biases.iter().all(|v| v.is_finite()));
-        assert_eq!(net.forward(&x, true).last().unwrap(), &array![[1., 0.]]);
+        assert_eq!(
+            net.forward(x.view(), true).last().unwrap(),
+            &array![[1., 0.]]
+        );
     }
 }
