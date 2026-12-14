@@ -234,6 +234,61 @@ fn check_motion(browser: &mut Browser) -> Result<()> {
     Ok(())
 }
 
+fn check_benchmarks(browser: &mut Browser, url: &str) -> Result<()> {
+    let link = browser.eval(
+        "const menu=el('workload');
+         menu.value='digits';menu.dispatchEvent(new Event('change'));
+         if (el('comparison').hidden || menu.length!==7 || el('pairedRows').rows.length!==4 ||
+             !el('pairedInfo').textContent.includes('Accuracy')) throw Error('home comparison');
+         return el('compareLink').href",
+    )?;
+    ensure!(
+        link == format!("{url}benchmarks/#digits"),
+        "benchmark link: {link}"
+    );
+    browser.open(link.as_str().unwrap())?;
+    for width in [1280, 390] {
+        browser.resize(width, 900, 1.)?;
+        let ok = browser.eval(
+            "const end=performance.now()+5000;
+             while(!el('pairs').children.length && performance.now()<end) await frame();
+             const select=el('experiment'), menu=el('metrics');
+             if (select.value!=='digits' || !el('agreement').textContent.startsWith('Label agreement') ||
+                 menu.children.length!==7) throw Error('benchmark deep link');
+             const {experiments}=await (await fetch('report.json')).json();
+             for (const button of menu.children) {
+                 button.click();
+                 if (el('measure').textContent!==button.textContent ||
+                     el('pairs').children.length!==experiments.length ||
+                     document.querySelectorAll('.track i').length!==2*experiments.length)
+                     throw Error('benchmark chart '+button.textContent);
+             }
+             el('spread').open=true;
+             for (const [i,c] of experiments.entries()) {
+                 el('pairs').children[i].click();
+                 const rows=el('performance').rows;
+                 if (select.value!==c.case || rows[0].cells[1].textContent!==c.rust.fit.median_ms.toFixed(4) ||
+                     rows[6].cells[2].textContent!==c.python.inference.peak_mib.toFixed(2) ||
+                     el('quality').rows.length!==c.scores.length || document.documentElement.scrollWidth>innerWidth)
+                     throw Error('benchmark readout or overflow: '+c.case);
+             }
+             select.value='digits';select.dispatchEvent(new Event('change'));
+             return el('quality').textContent.includes('Macro F1')",
+        )?;
+        ensure!(ok == true, "benchmark selector failed at {width}px");
+    }
+    for file in ["report.csv", "report.json"] {
+        let bytes = browser.download(&format!(
+            "document.querySelector('a[href=\"{file}\"]').click()"
+        ))?;
+        ensure!(
+            bytes == fs::read(format!("docs/benchmarks/{file}"))?,
+            "wrong benchmark download: {file}"
+        );
+    }
+    Ok(())
+}
+
 fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
@@ -481,6 +536,7 @@ pub fn lessons() -> Result<()> {
         }
     }
     check_motion(&mut browser)?;
+    check_benchmarks(&mut browser, &url)?;
     check_books(&mut browser, &url)?;
     browser.call("Page.addScriptToEvaluateOnNewDocument",json!({"source":"
         const get=HTMLCanvasElement.prototype.getContext;
@@ -501,7 +557,7 @@ pub fn lessons() -> Result<()> {
         .collect();
     super::external(&code, false, true)?;
     println!(
-        "Verified {} Rust lessons, {} animated notebooks, 3D playback, downloads, WebP fallback and both layouts",
+        "Verified {} Rust lessons, {} animated notebooks, paired benchmarks, 3D playback, downloads, WebP fallback and both layouts",
         snippets.len(),
         BOOKS.len()
     );
@@ -530,6 +586,9 @@ pub fn live() -> Result<()> {
         "highlight.js",
         "motion.js",
         "notebooks.css",
+        "benchmarks/index.html",
+        "benchmarks/report.json",
+        "benchmarks/report.csv",
     ] {
         let deployed = browser.eval(&format!(
             "return (await fetch('{filename}',{{cache:'no-store'}})).text()"
@@ -559,7 +618,7 @@ pub fn live() -> Result<()> {
         "unexpected ridge prediction"
     );
     println!(
-        "Published inventory, {} interactive models, {} notebooks and {count} lessons verified",
+        "Published inventory, paired benchmarks, {} interactive models, {} notebooks and {count} lessons verified",
         ids.len(),
         BOOKS.len()
     );

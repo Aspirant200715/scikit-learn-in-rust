@@ -17,6 +17,7 @@ cargo clippy --locked --workspace --exclude sklearn-rust-python --all-targets --
 cargo test --locked
 cargo test --locked --features full,serde
 cargo test --locked -p sklearn-cli
+cargo test --locked -p sklearn-bench
 cargo xtask catalog
 cargo xtask terrain
 lake build
@@ -37,6 +38,23 @@ uv venv --python 3.12
 uv pip install . pytest scikit-learn==1.10.0 'numpy>=2.3,<2.4'
 uv run --no-project pytest -q tests
 ```
+
+## Compare Rust and scikit-learn
+
+With `uv` installed, `cargo xtask benchmark all --quick --repeats 2` runs the
+seven paired experiments on small inputs. The [integration test](tools/tests/benchmarks.rs)
+runs that command and checks numerical agreement and report contents without
+setting timing thresholds:
+
+```sh
+cargo test --locked -p xtask --test benchmarks -- --ignored
+```
+
+For a new public snapshot, run `cargo xtask benchmark all --publish` on an
+otherwise idle machine. Review the generated tables, CSV and JSON under
+`docs/benchmarks/` and update the highlights in the README and
+[benchmark guide](BENCHMARKS.md). Staging uses this saved run, so CI and
+local previews show the same measurements.
 
 ## Preview the playbook
 

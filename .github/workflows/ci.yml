@@ -32,6 +32,7 @@ jobs:
       - run: cargo test --locked
       - run: cargo test --locked --features full,serde
       - run: cargo test --locked -p sklearn-cli
+      - run: cargo test --locked -p sklearn-bench
       - run: cargo run --locked --example workflow --features full
       - run: cargo xtask catalog
       - run: cargo xtask terrain
@@ -52,6 +53,7 @@ jobs:
       # sklearn 1.10's HDBSCAN epsilon traversal uses NumPy's legacy scalar coercion.
       - run: uv pip install . pytest scikit-learn==1.10.0 'numpy>=2.3,<2.4'
       - run: uv run --no-project pytest -q tests
+      - run: cargo test --locked -p xtask --test benchmarks -- --ignored
   lean:
     runs-on: ubuntu-latest
     timeout-minutes: 10
