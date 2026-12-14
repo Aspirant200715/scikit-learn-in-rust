@@ -1,0 +1,47 @@
+# Visual Rust notebooks
+
+[Play the charts](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks)
+or pick a three-minute notebook. Each has three short sections, two saved
+figures and one experiment. Uncheck **Show Rust cells** to read through the
+figures first. **Save animation as SVG** gives you a replay for offline use.
+
+| Question | Look for | Rust notebook |
+|---|---|---|
+| [One rush hour or two?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/kde.html) | Two density peaks merging as bandwidth grows | [kde.ipynb](kde.ipynb) |
+| [Where should the shuttle stop?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/kmeans.html) | The drop in squared distance after each new stop | [kmeans.ipynb](kmeans.ipynb) |
+| [How much is a five-star review worth?](https://dmoliveira.github.io/scikit-learn-in-rust/notebooks/target-encoding.html) | A single review moving toward the city mean | [target-encoding.ipynb](target-encoding.ipynb) |
+
+## Run in Jupyter
+
+Open the reader and choose **Download .ipynb**. In a Jupyter environment
+with stable Rust, install the [Evcxr kernel](https://github.com/evcxr/evcxr/tree/main/evcxr_jupyter)
+once. For Rust installed via rustup:
+
+```sh
+rustup component add rust-src
+cargo install --locked evcxr_jupyter
+evcxr_jupyter --install
+```
+
+Open the file, select **Rust** and run the cells from the top. The first
+cell downloads this repository as a Cargo dependency. The initial build
+can take a few minutes. Change the frame index in the last cell to
+compare settings, or edit the input rows and rerun from section 01.
+To replay the frames inside Jupyter, run `sklearn_notebooks::play(&frames);`
+in a new Rust cell. The animation uses a self-contained SVG.
+
+The small [chart crate](src/lib.rs) re-exports `sklearn_rust` and draws
+SVGs from its predictions. All examples use synthetic data.
+For the math behind two of the charts, see the Lean proofs for
+[moving a stop to the mean](../proofs/Streaming.lean#L93-L105) and
+[shrinking a rating toward the city average](../proofs/Streaming.lean#L82-L85).
+
+## Run from a checkout
+
+```sh
+cargo xtask notebooks
+```
+
+This runs the Rust cells locally and checks their saved results. To use
+the checkout in Jupyter too, replace the `:dep` line with
+`:dep sklearn_notebooks = { path = "/absolute/path/to/notebooks" }`.

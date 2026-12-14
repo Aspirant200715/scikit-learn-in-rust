@@ -4,6 +4,7 @@ use std::{env, fs, path::Path, process::Command};
 
 mod catalog;
 mod chrome;
+mod notebooks;
 mod playbook;
 mod site;
 mod terrain;
@@ -15,6 +16,7 @@ Usage: cargo xtask <command>
   site                              Stage Rust documentation and the Three.js playbook
   serve [PORT]                      Preview target/site on loopback (default 8000)
   lessons                           Run Rust lessons and check the interactive viewer
+  notebooks [--write]               Run Rust notebooks and check or refresh saved charts
   live                              Compare the published playbook with this checkout
   figures [--write] [ID ...]        Export PNGs and WebP previews from the staged lab
   cover [--write]                   Render the README banner from the staged playbook
@@ -33,30 +35,37 @@ fn run(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
-// Compile as a downstream crate: a private item or an accidental dependency
-// on the bindings will fail here even if the main workspace compiles.
-fn external(source: &str, full: bool, test: bool) -> Result<()> {
+fn project(name: &str, dependency: &str) -> Result<tempfile::TempDir> {
     let dir = tempfile::Builder::new()
         .prefix("xtask-")
         .tempdir_in("target")?;
-    let features = if full { "[\"full\"]" } else { "[]" };
     fs::write(
         dir.path().join("Cargo.toml"),
         format!(
             r#"[workspace]
 [package]
-name="playbook_check"
+name="{name}"
 version="0.0.0"
 edition="2024"
-[lib]
-path="lib.rs"
 [dependencies]
-scikit-learn-in-rust={{path="../..",features={features}}}
+{dependency}
 "#
         ),
     )?;
     fs::copy("Cargo.lock", dir.path().join("Cargo.lock"))?;
-    fs::write(dir.path().join("lib.rs"), source)?;
+    fs::create_dir(dir.path().join("src"))?;
+    Ok(dir)
+}
+
+// Compile as a downstream crate: a private item or an accidental dependency
+// on the bindings will fail here even if the main workspace compiles.
+fn external(source: &str, full: bool, test: bool) -> Result<()> {
+    let features = if full { "[\"full\"]" } else { "[]" };
+    let dir = project(
+        "playbook_check",
+        &format!(r#"scikit-learn-in-rust={{path="../..",features={features}}}"#),
+    )?;
+    fs::write(dir.path().join("src/lib.rs"), source)?;
     let mut cmd = cargo();
     cmd.current_dir(dir.path()).args([
         if test { "test" } else { "check" },
@@ -83,6 +92,11 @@ fn main() -> Result<()> {
         ["catalog", "--write"] => catalog::check(true),
         ["terrain"] | ["terrain", "--write"] => terrain::render(args.len() == 2),
         ["lessons"] => playbook::lessons(),
+        ["notebooks"] | ["notebooks", "--write"] => {
+            // Cache core dependencies before running the offline cell project.
+            run(cargo().args(["check", "--quiet", "--locked", "-p", "sklearn_notebooks"]))?;
+            notebooks::build(Path::new("target/notebooks"), args.len() == 2)
+        }
         ["live"] => playbook::live(),
         ["cover"] | ["cover", "--write"] => playbook::cover(args.len() == 2),
         ["figures", "--write", ids @ ..] => playbook::figures(ids, true),

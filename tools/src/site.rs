@@ -105,6 +105,7 @@ pub fn stage() -> Result<()> {
     let out = build.path();
     copy_tree(Path::new("docs"), out)?;
     three(&out.join("three"))?;
+    super::notebooks::build(&out.join("notebooks"), false)?;
     for (name, example) in [
         ("forest", "forest_surface"),
         ("kernel", "kernel_surfaces"),
@@ -173,6 +174,7 @@ fn file(root: &Path, url: &str) -> Option<(fs::File, &'static str)> {
         "css" => "text/css",
         "js" | "mjs" => "text/javascript",
         "json" => "application/json",
+        "ipynb" => "application/x-ipynb+json",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
         "png" => "image/png",

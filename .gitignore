@@ -9,3 +9,4 @@ __pycache__/
 .DS_Store
 /.lake/
 /node_modules/
+.ipynb_checkpoints/

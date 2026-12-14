@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{title} · Scikit-learn in Rust</title>
+  <meta name="description" content="{title} A visual Rust notebook with an animated chart, runnable code and a short exercise.">
+  <meta name="theme-color" content="#101417">
+  <link rel="icon" href="../mark.svg">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="../notebooks.css">
+  <script defer src="../highlight.js"></script>
+  <script type="module" src="../motion.js"></script>
+</head>
+<body>
+  <header>
+    <nav class="wrap" aria-label="Notebook">
+      <a class="brand" href="../#notebooks"><img src="../mark.svg" alt="" width="31" height="31">All notebooks</a>
+      <a class="repo" href="{id}.ipynb" download>Download .ipynb ↓</a>
+    </nav>
+  </header>
+  <main class="wrap reader">
+    <div class="eyebrow">Scikit-learn in Rust / Notebook</div>
+    {intro}
+    <div class="reading">
+      <label><input id="showCode" type="checkbox" checked> Show Rust cells</label>
+      <a href="#chart">Jump to chart ↓</a>
+    </div>
+    {body}
+    <a class="textlink" href="{id}-motion.svg" download>Save animation as SVG ↓</a>
+  </main>
+</body>
+</html>

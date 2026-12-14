@@ -1,0 +1,239 @@
+//! Small, self-contained SVG figures for the Rust notebooks and playbook.
+pub use sklearn_rust;
+use sklearn_rust::{Matrix, Vector, cluster::Clusters};
+use std::fmt::Write;
+
+const MINT: &str = "#91e8d0";
+const ORANGE: &str = "#ff875a";
+const TEXT: &str = "#f5f1e9";
+const MUTED: &str = "#adbac0";
+const GRID: &str = "#303c42";
+const BG: &str = "#101619";
+
+pub struct Chart {
+    pub summary: String,
+    pub svg: String,
+}
+
+impl Chart {
+    /// Evcxr displays the SVG inline. No server, fonts or JavaScript required.
+    pub fn show(&self) {
+        println!(
+            "EVCXR_BEGIN_CONTENT image/svg+xml\n{}\nEVCXR_END_CONTENT",
+            self.svg
+        );
+    }
+}
+
+/// Play a single sweep in an Evcxr cell. The final chart is also the
+/// fallback in viewers that disable animation or prefer reduced motion.
+pub fn play(frames: &[Chart]) {
+    let Some((last, earlier)) = frames.split_last() else {
+        return;
+    };
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="480" height="308" viewBox="0 0 480 308"><title>{}</title><style>@media(prefers-reduced-motion:reduce){{.step{{display:none}}}}</style>{}"#,
+        last.summary, last.svg
+    );
+    let ms = 5500 / frames.len();
+    for (i, chart) in earlier.iter().enumerate() {
+        write!(svg,r#"<g class="step" visibility="hidden"><set attributeName="visibility" to="visible" begin="{}ms" dur="{ms}ms"/>{}</g>"#,i*ms,chart.svg).unwrap();
+    }
+    println!("EVCXR_BEGIN_CONTENT image/svg+xml\n{svg}</svg>\nEVCXR_END_CONTENT");
+}
+
+#[derive(Default)]
+struct Plot(String);
+
+impl Plot {
+    fn finish(self, summary: String) -> Chart {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="480" height="308" viewBox="0 0 480 308" font-family="monospace" font-size="16" fill="{MUTED}"><title>{summary}</title><rect width="480" height="308" rx="14" fill="{BG}"/>{}</svg>"#,
+            self.0
+        );
+        Chart { summary, svg }
+    }
+
+    fn label(&mut self, x: f64, y: f64, anchor: &str, color: &str, text: &str) {
+        write!(
+            self.0,
+            r#"<text x="{x:.1}" y="{y:.1}" text-anchor="{anchor}" fill="{color}">{text}</text>"#
+        )
+        .unwrap();
+    }
+
+    fn line(&mut self, a: (f64, f64), b: (f64, f64), color: &str, width: f64) {
+        let ((x, y), (u, v)) = (a, b);
+        write!(
+            self.0,
+            r#"<path d="M{x:.1} {y:.1}L{u:.1} {v:.1}" stroke="{color}" stroke-width="{width}"/>"#
+        )
+        .unwrap();
+    }
+
+    fn dot(&mut self, x: f64, y: f64, r: f64, color: &str) {
+        write!(self.0, r#"<circle cx="{x:.1}" cy="{y:.1}" r="{r}" fill="{color}" stroke="{BG}" stroke-width="2"/>"#).unwrap();
+    }
+
+    fn grid(&mut self, y: f64, value: &str) {
+        self.line((53., y), (450., y), GRID, 1.);
+        self.label(44., y + 5., "end", MUTED, value);
+    }
+}
+
+fn path(points: impl Iterator<Item = (f64, f64)>) -> String {
+    let mut d = String::from("M");
+    for (x, y) in points {
+        write!(d, "{x:.1} {y:.1} ").unwrap();
+    }
+    d
+}
+
+/// Arrival times in hours. Keep the same vertical scale across bandwidths.
+pub fn arrivals(times: &Matrix, grid: &Matrix, density: &Vector, h: f64) -> Chart {
+    let mut p = Plot::default();
+    let x = |hour: f64| 53. + (hour - 6.) * 39.7;
+    let y = |d: f64| 249. - 410. * d;
+    for d in [0., 0.1, 0.2, 0.3, 0.4] {
+        p.grid(y(d), &format!("{d:.1}"));
+    }
+    for hour in (6..=16).step_by(2) {
+        p.label(
+            x(hour as f64),
+            288.,
+            "middle",
+            MUTED,
+            &format!("{hour:02}:00"),
+        );
+    }
+    let curve = path(grid.iter().zip(density).map(|(&t, &d)| (x(t), y(d))));
+    write!(p.0, r##"<defs><linearGradient id="area-{h:.2}" x2="0" y2="1"><stop stop-color="{ORANGE}" stop-opacity=".44"/><stop offset="1" stop-color="{ORANGE}" stop-opacity=".03"/></linearGradient></defs><path d="{curve}V249H53Z" fill="url(#area-{h:.2})"/><path d="{curve}" fill="none" stroke="{ORANGE}" stroke-width="3.5" stroke-linejoin="round"/>"##).unwrap();
+    for &t in times {
+        p.line((x(t), 245.), (x(t), 260.), MINT, 3.);
+    }
+    let mut count = 0;
+    for i in 1..density.len() - 1 {
+        if density[i] > density[i - 1] && density[i] >= density[i + 1] {
+            p.dot(x(grid[[i, 0]]), y(density[i]), 6.5, ORANGE);
+            count += 1;
+        }
+    }
+    let peaks = format!("{count} peak{}", if count == 1 { "" } else { "s" });
+    p.label(22., 33., "start", MINT, &format!("Bandwidth {h:.2} h"));
+    p.label(458., 33., "end", TEXT, &peaks);
+    p.finish(format!(
+        "Arrival density per hour. Bandwidth {h:.2} hours, {peaks}. Mint ticks mark arrivals."
+    ))
+}
+
+/// Nearest-center connections and the corresponding sum of squared distances.
+pub fn stops(sites: &Matrix, fits: &[Clusters], k: usize) -> Chart {
+    let fit = &fits[k - 1];
+    let colors = [ORANGE, MINT, "#aeb5ff", "#f7d688", "#ff99c5"];
+    let mut p = Plot::default();
+    let position = |m: &Matrix, i| (17. + 238. * m[[i, 0]], 286. - 238. * m[[i, 1]]);
+    for i in 0..=5 {
+        let v = 47.6 * i as f64;
+        p.line((17. + v, 48.), (17. + v, 286.), GRID, 1.);
+        p.line((17., 48. + v), (255., 48. + v), GRID, 1.);
+    }
+    p.label(
+        20.,
+        30.,
+        "start",
+        TEXT,
+        &format!("{k} center{}", if k == 1 { "" } else { "s" }),
+    );
+    p.label(
+        458.,
+        30.,
+        "end",
+        MINT,
+        &format!("Inertia {:.3}", fit.inertia),
+    );
+    for (i, &c) in fit.labels.iter().enumerate() {
+        let (x, y) = position(sites, i);
+        let color = colors[c % colors.len()];
+        p.line((x, y), position(&fit.centers, c), color, 1.7);
+        p.dot(x, y, 5.8, color);
+    }
+    for c in 0..k {
+        let (x, y) = position(&fit.centers, c);
+        let color = colors[c % colors.len()];
+        write!(p.0, r#"<path d="M{x:.1} {y:.1}m-10 0 10-10 10 10-10 10Z" fill="{BG}" stroke="{color}" stroke-width="2.5"/>"#).unwrap();
+        p.dot(x, y, 4., color);
+    }
+    p.label(280., 74., "start", MUTED, "k");
+    p.label(310., 74., "start", MUTED, "Total d² (km²)");
+    for (i, m) in fits.iter().enumerate() {
+        let cy = 104. + i as f64 * 38.;
+        let color = if k == i + 1 { MINT } else { "#60767e" };
+        p.label(
+            285.,
+            cy + 5.,
+            "middle",
+            if k == i + 1 { MINT } else { MUTED },
+            &(i + 1).to_string(),
+        );
+        p.line((310., cy), (459., cy), GRID, 12.);
+        p.line(
+            (310., cy),
+            (310. + 149. * m.inertia / fits[0].inertia, cy),
+            color,
+            12.,
+        );
+    }
+    p.finish(format!(
+        "{} sites linked to {k} pickup center{}. Total squared distance {:.3} km².",
+        sites.nrows(),
+        if k == 1 { "" } else { "s" },
+        fit.inertia
+    ))
+}
+
+/// A moving cursor compares two shrunk estimates against the same city mean.
+pub fn ratings(scores: &[[f64; 2]], mean: f64, prior: usize) -> Chart {
+    let mut p = Plot::default();
+    let x = |i: usize| 53. + i as f64 * 397. / (scores.len() - 1) as f64;
+    let y = |v: f64| 236. - (v - 3.) * 81.;
+    for stars in [3., 3.5, 4., 4.5, 5.] {
+        p.grid(y(stars), &format!("{stars:.1}"));
+    }
+    for i in (0..scores.len()).step_by(5) {
+        p.label(x(i), 268., "middle", MUTED, &i.to_string());
+    }
+    p.label(
+        250.,
+        294.,
+        "middle",
+        TEXT,
+        &format!("Prior reviews: {prior}"),
+    );
+    let baseline = y(mean);
+    write!(
+        p.0,
+        r#"<path d="M53 {baseline:.1}H450" stroke="{MUTED}" stroke-dasharray="4 6"/>"#
+    )
+    .unwrap();
+    p.line((x(prior), 60.), (x(prior), 244.), MUTED, 1.4);
+    for (i, (color, label)) in [(ORANGE, "1 review"), (MINT, "60 reviews")]
+        .into_iter()
+        .enumerate()
+    {
+        let d = path(scores.iter().enumerate().map(|(j, v)| (x(j), y(v[i]))));
+        let cy = y(scores[prior][i]);
+        write!(p.0,r#"<path d="{d}" fill="none" stroke="{color}" stroke-width="3.5" stroke-linejoin="round"/>"#).unwrap();
+        p.dot(x(prior), cy, 7., color);
+        let left = 23. + i as f64 * 225.;
+        p.line((left, 29.), (left + 18., 29.), color, 4.);
+        p.label(
+            left + 28.,
+            34.,
+            "start",
+            color,
+            &format!("{label}  {:.2}", scores[prior][i]),
+        );
+    }
+    let [one, many] = scores[prior];
+    p.finish(format!("{prior} prior reviews. One review: {one:.2} stars. Sixty reviews: {many:.2} stars. City mean {mean:.2}."))
+}
