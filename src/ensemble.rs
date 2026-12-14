@@ -6,6 +6,9 @@ pub use histogram::{
     HistTree,
 };
 
+mod isolation_forest;
+mod random_partition;
+mod random_trees_embedding;
 pub use crate::tree::{
     ClassificationCriterion, MaxFeatures,
     boosting::{
@@ -22,6 +25,8 @@ use crate::{Array1, Axis, Labels, Matrix, Result, Vector, check, classes, folds,
 pub use ferrolearn_tree as backend;
 #[cfg(feature = "full")]
 pub use ferrolearn_tree::*;
+pub use isolation_forest::{FittedIsolationForest, IsolationForest};
+pub use random_trees_embedding::{FittedRandomTreesEmbedding, RandomTreesEmbedding};
 
 pub type Predictor<T> = Box<dyn Fn(&Matrix) -> Result<Array1<T>> + Send + Sync>;
 pub type Trainer<T> = Box<dyn Fn(&Matrix, &Array1<T>) -> Result<Predictor<T>>>;
