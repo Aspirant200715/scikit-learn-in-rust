@@ -1,5 +1,10 @@
 //! Tree ensembles and stacking with out-of-fold predictions.
+mod adaboost;
 mod bagging;
+pub use adaboost::{
+    AdaBoostClassifier, AdaBoostLoss, AdaBoostOptions, AdaBoostRegressor, FittedAdaBoostClassifier,
+    FittedAdaBoostRegressor,
+};
 pub use bagging::{
     BaggingClassifier, BaggingOptions, BaggingRegressor, FittedBaggingClassifier,
     FittedBaggingRegressor,
