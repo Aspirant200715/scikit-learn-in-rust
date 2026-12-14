@@ -211,6 +211,32 @@ impl Split {
                 (e.map(|v| v * v).sum::<f64>() / n).sqrt(),
             );
         }
+        let index = usize::from(selected == 0.1);
+        for (name, i) in [("online", index), ("frozen", index + 2), ("persistence", 4)] {
+            let mut reconstructed = 0.;
+            for (label, unchanged) in [("unchanged", true), ("changed", false)] {
+                // The last-reading residual is zero exactly on unchanged values.
+                let group = self.later.iter().filter(|e| (e[4] == 0.) == unchanged);
+                let count = group.clone().count();
+                let total = group.map(|e| e[i].abs()).sum::<f64>();
+                assert_eq!(q[label]["targets"], count);
+                let cost = &q[label][name];
+                let contribution = cost["contribution"].as_f64().unwrap();
+                close(contribution, total / n);
+                reconstructed += contribution;
+                if count == 0 {
+                    assert!(cost["mae"].is_null());
+                } else {
+                    close(cost["mae"].as_f64().unwrap(), total / count as f64);
+                }
+            }
+            let overall = if name == "persistence" {
+                &q[name]
+            } else {
+                &q[name][index]
+            };
+            close(reconstructed, overall["mae"].as_f64().unwrap());
+        }
     }
 }
 

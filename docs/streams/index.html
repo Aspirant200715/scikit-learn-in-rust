@@ -22,6 +22,7 @@
       <div class="tag">Field notes / Online learning</div>
       <h1>Can you beat the<br><em>last reading?</em></h1>
       <p>A road sensor just reported 192 vehicles per hour. Your simplest forecast is 192 again. Try to beat it with a model that learns from every new answer.</p>
+      <p class="note">New to online learning? <a href="../streaming-lesson.html">Walk through one update in Rust →</a></p>
       <p id="status" role="status">Loading the recorded experiment…</p>
       <noscript><p>Enable JavaScript to play the charts, or <a href="README.md">read the experiment notes</a>.</p></noscript>
     </div>
@@ -87,6 +88,23 @@
           <tbody id="holdout"></tbody>
         </table>
         <p class="note">✓ marks the choice made on early data. Are the later errors consistent with that choice? Switch the source above to try another feed.</p>
+      </details>
+      <details id="change-panel" hidden>
+        <summary>What happens when the reading stays the same?</summary>
+        <p id="change-scope"></p>
+        <label>How should we count the errors?
+          <select id="cost">
+            <option value="contribution">Contribution to overall MAE</option>
+            <option value="mae">MAE within each group</option>
+          </select>
+        </label>
+        <table>
+          <caption id="cost-unit"></caption>
+          <thead><tr><th>Target</th><th>Count</th><th>Online</th><th>Frozen</th><th>Last</th></tr></thead>
+          <tbody id="groups"></tbody>
+        </table>
+        <p id="denominator" class="note"></p>
+        <p class="note">We can only sort these targets <b>after</b> seeing the answer. The learner did not know which readings would change. An unchanged value at a new timestamp is a fresh observation.</p>
       </details>
       <details>
         <summary>What was skipped? How fresh were the readings?</summary>

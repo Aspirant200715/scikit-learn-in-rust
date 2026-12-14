@@ -1,6 +1,7 @@
 # Can you beat the last reading?
 
 [Interactive lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/) ·
+[Introductory Rust exercise](../streaming-lesson.html) ·
 [Rust code](../../benchmarks/src/streams/) · [Tracker #40](https://github.com/dmoliveira/scikit-learn-in-rust/issues/40)
 
 Three different experiments use the same native `SGDRegressor`. We recorded
@@ -36,6 +37,22 @@ The 0.10 forecasts are offline alternatives using the original issue times.
 The [rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/49)
 was fixed before inspecting later scores. Reusing those later scores to
 pick new settings would turn them into development data too.
+
+**Where did those later errors come from?** Split the later targets by
+whether their value differs from the last observation available at issue.
+This grouping is retrospective. We never supply it to a model or use it
+to choose the rate. Compare the selected online learner, its frozen
+snapshot and persistence. For a group with `k` of `N` targets and a total
+absolute miss `S`:
+
+- `S / k` is its own MAE, undefined for an empty group.
+- `S / N` is its contribution to later MAE, in the original units. Add the
+  contributions for changed and unchanged readings to recover the total MAE.
+
+For example, three unchanged readings with misses 0, 1 and 2 contribute
+`3 / 4 = 0.75` to MAE if there are four targets. The fourth reading changed
+and its miss was 4. The total MAE is `0.75 + 1 = 1.75`. The two group
+averages, 1 and 4, have different denominators.
 
 ## Reproduce the evidence
 
@@ -89,7 +106,8 @@ checks that folding the prefix is independent of future labels
 (`forecast_excess`), and the exact response of an unpenalized SGD update
 with intercept at rate 1/20 (`online_sgd_response`). `forecast_partition`
 separates early, crossing and later predictions. `prefix_selection` checks
-the MAE decision on equal-length prefixes. `scheduled_accounting` partitions
+the MAE decision on equal-length prefixes. `forecast_group_cost` shows why
+the two groups account for the full absolute error. `scheduled_accounting` partitions
 offered rows into on-time, late and dropped. These are mathematical identities.
 The Rust tests exercise the implementation and clock ordering.
 

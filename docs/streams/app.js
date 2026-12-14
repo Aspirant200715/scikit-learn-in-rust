@@ -98,6 +98,21 @@ function chart(id, xs, series, {label, cursor, flip, log = false, maxGap = Infin
 function replay(reports, timeline, holdout) {
   const slider = el('target');
   let track, report, timer;
+  function groups() {
+    const {selected_eta, later, later_targets} = holdout.feeds[report.feed];
+    const mode = el('cost').value;
+    const share = mode === 'contribution';
+    text('change-scope', `Of ${later_targets} later targets, ${later.unchanged.targets} equaled the last reading at issue time. Repeating it was exact on those targets. The online and frozen models use the rate chosen on early data (${selected_eta.toFixed(2)}).`);
+    text('cost-unit', `${el('cost').selectedOptions[0].text} · ${report.unit}`);
+    text('denominator', share ?
+      'Divide each group’s absolute misses by the total count. Add the two entries in a column to get that method’s later MAE, up to rounding.' :
+      'Divide each group’s absolute misses by its own count. An empty group has no MAE. Do not add these two averages.');
+    el('groups').replaceChildren();
+    for (const [name, group] of [['Unchanged', later.unchanged], ['Changed', later.changed]]) {
+      const values = Object.keys(methods).map(key => group[key][mode]);
+      row('groups', [name, group.targets, ...values.map(v => v == null ? '—' : number(v, 4))]);
+    }
+  }
   function render() {
     if (!track.length) {
       chart('trace', [], [], {});
@@ -138,6 +153,7 @@ function replay(reports, timeline, holdout) {
     el('play').disabled = slider.disabled = track.length < 2;
     el('method').disabled = !track.length;
     const {scheduled, skipped, accepted, outcomes, updates, scored, errors, unit} = report;
+    el('split-panel').hidden = el('change-panel').hidden = true;
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
       .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
@@ -162,8 +178,9 @@ function replay(reports, timeline, holdout) {
     const result = Math.abs(diff) < 1e-9 ? 'matched the last reading' :
       `was ${delta} ${unit} ${diff < 0 ? 'lower' : 'higher'} than repeating the last reading`;
     text('comparison', `Across ${scored} targets, online mean absolute error ${result}. Compare the frozen model to see what changed after warm-up.`);
-    if (!holdout) return;
-    el('split-panel').hidden = false;
+    if (!holdout?.feeds[report.feed].later) return;
+    el('split-panel').hidden = el('change-panel').hidden = false;
+    groups();
     const split = holdout.feeds[report.feed];
     const {prefix_targets, crossing_targets, later_targets, rates, selected_eta, later} = split;
     text('selection', `The first ${holdout.prefix_minutes} minutes supplied ${prefix_targets} shared targets. ${prefix_targets ? 'Lower MAE wins, with ties going to 0.05.' : 'With no scores we kept 0.05.'} We chose ${selected_eta.toFixed(2)}. ${crossing_targets} pending forecasts crossed the split. They could still train the model but counted in neither score.`);
@@ -191,6 +208,7 @@ function replay(reports, timeline, holdout) {
   slider.oninput = () => { pause(); render(); };
   el('feed').onchange = select;
   el('method').onchange = render;
+  el('cost').onchange = groups;
   select();
   return render;
 }

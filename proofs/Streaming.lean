@@ -345,4 +345,18 @@ theorem scheduled_accounting (offered done late dropped : Nat)
     (done - late) + late + dropped = offered := by
   omega
 
+-- A target is grouped only after its value is known. Both sums have the
+-- same denominator (the entire later set) when contributing to overall MAE.
+theorem forecast_group_cost {Row : Type} (rows : List Row)
+    (last observed predict : Row → Int) :
+    let miss := fun r => (predict r - observed r).natAbs
+    ((rows.filter (fun r => last r == observed r)).map miss).sum +
+    ((rows.filter (fun r => last r != observed r)).map miss).sum =
+    (rows.map miss).sum := by
+  dsimp
+  induction rows with
+  | nil => simp
+  | cons r rows ih =>
+    by_cases h : last r = observed r <;> simp [h] <;> omega
+
 end Streaming

@@ -35,6 +35,49 @@ struct Scores {
     online: [Errors; 2],
     frozen: [Errors; 2],
     persistence: Errors,
+    unchanged: Group,
+    changed: Group,
+}
+
+#[derive(Serialize)]
+struct Group {
+    targets: usize,
+    online: Cost,
+    frozen: Cost,
+    persistence: Cost,
+}
+
+#[derive(Serialize)]
+struct Cost {
+    mae: Option<f64>,
+    contribution: f64,
+}
+
+// For interpretation only: a target's group is unknowable at issue time.
+// Sum absolute misses before dividing, so an empty group contributes zero
+// without claiming its conditional MAE is zero.
+fn group(rows: &[Point], changed: bool) -> Group {
+    let mut targets = 0;
+    let mut absolute = [0.; 3];
+    for p in rows
+        .iter()
+        .filter(|p| (p.observed != p.persistence) == changed)
+    {
+        targets += 1;
+        for (total, prediction) in absolute.iter_mut().zip([p.online, p.frozen, p.persistence]) {
+            *total += (prediction - p.observed).abs();
+        }
+    }
+    let [online, frozen, persistence] = absolute.map(|sum| Cost {
+        mae: (targets > 0).then(|| sum / targets as f64),
+        contribution: sum / rows.len() as f64,
+    });
+    Group {
+        targets,
+        online,
+        frozen,
+        persistence,
+    }
 }
 
 fn errors(rows: &[Point], predict: fn(&Point) -> f64) -> Errors {
@@ -66,11 +109,8 @@ fn assess(
     let (prefix_targets, default) = prefix_mae(RATE)?;
     let (n, fast) = prefix_mae(FAST)?;
     ensure!(n == prefix_targets, "different prefix labels");
-    let selected_eta = if matches!((fast, default), (Some(a), Some(b)) if a < b) {
-        FAST
-    } else {
-        RATE
-    };
+    let rates = [RATE, FAST];
+    let chosen = usize::from(matches!((fast, default), (Some(a), Some(b)) if a < b));
 
     // Replay from the beginning to keep the exact state of each learner,
     // including delayed updates and the original frozen snapshot.
@@ -97,13 +137,15 @@ fn assess(
         online: rows.map(|r| errors(r, |p| p.online)),
         frozen: rows.map(|r| errors(r, |p| p.frozen)),
         persistence: errors(rows[0], |p| p.persistence),
+        unchanged: group(rows[chosen], false),
+        changed: group(rows[chosen], true),
     });
     Ok(ResultByFeed {
         unit: feed.unit(),
         prefix_targets,
         prefix_mae: [default, fast],
-        rates: [RATE, FAST],
-        selected_eta,
+        rates,
+        selected_eta: rates[chosen],
         crossing_targets,
         later_targets,
         later,
@@ -187,6 +229,24 @@ pub(in crate::streams) fn run(
                 "  Last reading · MAE {:.4} · RMSE {:.4}",
                 scores.persistence.mae, scores.persistence.rmse
             );
+            println!("  After scoring only · group MAE (contribution to later MAE)");
+            println!("                     selected online       frozen       last reading");
+            for (name, g) in [
+                ("Unchanged", &scores.unchanged),
+                ("Changed", &scores.changed),
+            ] {
+                let cell = |c: &Cost| {
+                    let value = c.mae.map_or("—".to_owned(), |v| format!("{v:.4}"));
+                    format!("{value} ({:.4})", c.contribution)
+                };
+                println!(
+                    "  {name:<10} {:>4} {:>18} {:>18} {:>18}",
+                    g.targets,
+                    cell(&g.online),
+                    cell(&g.frozen),
+                    cell(&g.persistence)
+                );
+            }
         } else {
             println!("  No shared targets yet. Selected η={}", q.selected_eta);
         }
@@ -224,6 +284,17 @@ mod tests {
             (0, 1, 3)
         );
         assert_eq!(warm.selected_eta, RATE);
+        let mixed = warm.later.unwrap();
+        assert_eq!((mixed.changed.targets, mixed.unchanged.targets), (1, 2));
+        assert_eq!(mixed.changed.persistence.mae, Some(13.));
+        assert_eq!(mixed.changed.persistence.contribution, 13. / 3.);
+        assert_eq!(mixed.unchanged.persistence.mae, Some(0.));
+        assert!(
+            (mixed.changed.online.contribution + mixed.unchanged.online.contribution
+                - mixed.online[0].mae)
+                .abs()
+                < 1e-12
+        );
         let tie = eval(14)?;
         assert_eq!(tie.prefix_mae, [Some(13.); 2]);
         assert_eq!(tie.selected_eta, RATE);
@@ -232,6 +303,10 @@ mod tests {
         assert_eq!(scores.persistence.mae, 0.);
         assert_ne!(scores.online[0].mae, 0.);
         assert_ne!(scores.online[0].mae, scores.online[1].mae);
+        assert_eq!(scores.changed.targets, 0);
+        assert_eq!(scores.changed.online.mae, None);
+        assert_eq!(scores.changed.online.contribution, 0.);
+        assert_eq!(scores.unchanged.online.mae, Some(scores.online[0].mae));
         Ok(())
     }
 }
