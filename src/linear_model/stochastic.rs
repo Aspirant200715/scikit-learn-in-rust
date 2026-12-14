@@ -118,6 +118,8 @@ impl Default for SGDRegressor {
 pub struct SgdRegressorFit {
     config: SGDRegressor,
     state: State,
+    // A full solver call invalidates the sparse singleton norm bound.
+    sparse_bounded: bool,
 }
 
 impl std::ops::Deref for SgdRegressorFit {
@@ -175,6 +177,7 @@ impl SGDRegressor {
         Ok(SgdRegressorFit {
             state,
             config: *self,
+            sparse_bounded: false,
         })
     }
 }
@@ -185,7 +188,13 @@ impl SgdRegressorFit {
         y: &Vector,
         w: Option<&Vector>,
     ) -> Result<()> {
-        *self = self.config.train(x.into(), y, w, Some(&self.state), true)?;
+        let x = x.into();
+        if let (Features::Sparse(row), None) = (x, w)
+            && self.try_sparse_row(row, y)
+        {
+            return Ok(());
+        }
+        *self = self.config.train(x, y, w, Some(&self.state), true)?;
         Ok(())
     }
     pub fn n_iter(&self) -> usize {

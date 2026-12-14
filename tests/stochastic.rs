@@ -3,6 +3,7 @@ use sklearn_rust::{
     csr::{CsrMatrix, Features},
     linear_model::{
         SGDClassifier, SGDOneClassSVM, SGDRegressor, SgdLoss, SgdOptions, SgdPenalty, SgdRate,
+        SolverStop,
     },
 };
 
@@ -34,6 +35,111 @@ fn streaming_predictions_match_averaged_batches_on_strided_rows() -> Result<()> 
         assert!(fit.predict_one(&sample).is_err());
         assert_eq!(fit.samples_seen(), x.nrows());
     }
+    Ok(())
+}
+
+#[test]
+fn single_sparse_steps_preserve_inactive_columns_and_match_the_ordered_batch() -> Result<()> {
+    let offsets = [0, 2, 2, 4, 5, 7, 8];
+    let ids = [1, 8, 2, 8, 1, 0, 4, 8];
+    let data = [0.25, -2., 0., 3., 0.5, -0.5, 1., -0.1];
+    let y = array![1., -2., 3., 5e13, -4., 0.5];
+    let x = CsrMatrix::new((y.len(), 9), offsets.into(), ids.into(), data.into())?;
+    for fit_intercept in [true, false] {
+        let cfg = SGDRegressor {
+            options: SgdOptions {
+                penalty: SgdPenalty::None,
+                learning_rate: SgdRate::Constant(0.05),
+                shuffle: false,
+                fit_intercept,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let batch = cfg.partial_fit(&x, &y, None)?;
+        let mut stream = None;
+        let mut coef = Vector::zeros(9);
+        let mut bias = 0.;
+        for i in 0..y.len() {
+            let range = offsets[i]..offsets[i + 1];
+            let row = CsrMatrix::new(
+                (1, 9),
+                vec![0, range.len()],
+                ids[range.clone()].to_vec(),
+                data[range].to_vec(),
+            )?;
+            let dense = row.to_dense();
+            let prediction = dense.row(0).dot(&coef) + bias;
+            let step = 0.05 * (y[i] - prediction).clamp(-1e12, 1e12);
+            coef.scaled_add(step, &dense.row(0));
+            if fit_intercept {
+                bias += 0.01 * step;
+            }
+            let fit = match &mut stream {
+                None => stream.insert(cfg.partial_fit(&row, &array![y[i]], None)?),
+                Some(fit) => {
+                    fit.partial_fit(&row, &array![y[i]], None)?;
+                    fit
+                }
+            };
+            assert_eq!(fit.samples_seen(), i + 1);
+            assert_eq!(fit.n_iter(), 1);
+            assert_eq!(fit.stop_reason(), SolverStop::PartialFit);
+            assert_eq!(fit.coef, coef);
+            assert_eq!(fit.intercept, bias);
+        }
+        let fit = stream.unwrap();
+        assert_eq!(fit.coef, batch.coef);
+        assert_eq!(fit.intercept, batch.intercept);
+    }
+    Ok(())
+}
+
+#[test]
+fn rejected_sparse_row_does_not_commit_an_earlier_coordinate_or_advance_time() -> Result<()> {
+    let cfg = SGDRegressor {
+        options: SgdOptions {
+            penalty: SgdPenalty::None,
+            learning_rate: SgdRate::Constant(0.05),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let row = CsrMatrix::new((1, 4), vec![0, 1], vec![0], vec![1.])?;
+    let bad = CsrMatrix::new((1, 4), vec![0, 2], vec![0, 3], vec![2., 1e200])?;
+    let mut fit = cfg.partial_fit(&row, &array![1.], None)?;
+    fit.partial_fit(&row, &array![3.], None)?;
+    let mut clean = fit.clone();
+    assert!(fit.partial_fit(&bad, &array![7.], None).is_err());
+    assert!(fit.partial_fit(&row, &array![f64::MAX], None).is_err());
+    assert!(fit.partial_fit(&row, &array![f64::NAN], None).is_err());
+    assert!(fit.partial_fit(&row, &array![1., 2.], None).is_err());
+    assert!(
+        fit.partial_fit(&row, &array![1.], Some(&array![0.]))
+            .is_err()
+    );
+    assert_eq!(fit.samples_seen(), 2);
+    assert_eq!(fit.coef, clean.coef);
+    assert_eq!(fit.intercept, clean.intercept);
+    for weights in [None, Some(array![2.]), None] {
+        fit.partial_fit(&row, &array![2.], weights.as_ref())?;
+        // A unit weight forces the general solver for the same update.
+        clean.partial_fit(
+            &row,
+            &array![2.],
+            Some(weights.as_ref().unwrap_or(&array![1.])),
+        )?;
+        assert_eq!(fit.coef, clean.coef);
+        assert_eq!(fit.intercept, clean.intercept);
+        assert_eq!(fit.samples_seen(), clean.samples_seen());
+    }
+    // A very large but representable update is valid on the fallback path.
+    let large = CsrMatrix::new((1, 4), vec![0, 1], vec![2], vec![1e110])?;
+    fit.partial_fit(&large, &array![1.], None)?;
+    clean.partial_fit(&large, &array![1.], Some(&array![1.]))?;
+    assert!(fit.coef[2] > 1e100);
+    assert_eq!(fit.coef, clean.coef);
+    assert_eq!(fit.intercept, clean.intercept);
     Ok(())
 }
 

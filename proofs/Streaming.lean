@@ -402,4 +402,18 @@ theorem warning_counts (rows : List (Nat × Nat)) (short long : Nat)
     simp only [List.filter_cons, decide_eq_true_eq]
     split <;> split <;> split <;> grind
 
+-- Apply a single unpenalized step to the stored coordinates of a row.
+-- A coordinate absent from the row keeps its old value. This permits
+-- committing a validated sparse step without copying the dense vector.
+theorem sparse_untouched (row : List (Nat × Int)) (step : Int)
+    (w : Nat → Int) (j : Nat) (absent : ∀ r ∈ row, r.1 ≠ j) :
+    (row.foldl (fun weights r k =>
+      if r.1 = k then weights k + step * r.2 else weights k) w) j = w j := by
+  induction row generalizing w with
+  | nil => rfl
+  | cons head tail ih =>
+    simp only [List.forall_mem_cons] at absent
+    rw [List.foldl_cons, ih _ absent.2]
+    simp [absent.1]
+
 end Streaming

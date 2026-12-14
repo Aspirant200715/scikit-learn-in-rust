@@ -1,7 +1,15 @@
 //! One online optimizer per response. Scaling the weight vector and
 //! averaging it both take constant work apart from the current row.
 use super::{LinearModel, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop};
-use crate::{Result, Vector, csr::Features, logit::likelihood, mt19937::Mt19937};
+use crate::{
+    Result, Vector,
+    csr::{CsrMatrix, Features},
+    logit::likelihood,
+    mt19937::Mt19937,
+};
+
+const SPARSE_BIAS_RATE: f64 = 0.01;
+const GRADIENT_LIMIT: f64 = 1e12;
 
 impl SgdLoss {
     // Return loss and the negative derivative with respect to the prediction.
@@ -108,6 +116,67 @@ pub(super) struct State {
 impl State {
     pub fn model(&self) -> &LinearModel {
         self.mean.as_ref().unwrap_or(&self.last)
+    }
+}
+
+impl super::SgdRegressorFit {
+    // With no penalty or averaging, a single CSR update leaves all absent
+    // coordinates unchanged. Return false *before writing anything* to use
+    // the transactional solver, including its validation and overflow errors.
+    pub(super) fn try_sparse_row(&mut self, x: &CsrMatrix, y: &Vector) -> bool {
+        let cfg = self.config.options;
+        let SgdRate::Constant(eta) = cfg.learning_rate else {
+            return false;
+        };
+        let model = &mut self.state.last;
+        if self.config.loss != SgdLoss::SquaredError
+            || cfg.penalty != SgdPenalty::None
+            || cfg.average.is_some()
+            || x.shape() != (1, model.coef.len())
+            || y.len() != 1
+            || !y[0].is_finite()
+            || self.state.seen == usize::MAX
+        {
+            return false;
+        }
+
+        // The general solver checks the squared norm even with zero penalty.
+        // At this conservative bound even 2^64 terms of size (2e100)^2
+        // cannot overflow. Scan once, then maintain the bound on touched
+        // coordinates. Extreme values still go through the general solver.
+        const LIMIT: f64 = 1e100;
+        if !self.sparse_bounded && !model.coef.iter().all(|a| a.abs() <= LIMIT) {
+            return false;
+        }
+        let dot = x.row(0).fold(0., |d, (j, v)| d + model.coef[j] * v);
+        let (loss, gradient) = self.config.loss.step(y[0], dot + model.intercept);
+        let step = eta * gradient.clamp(-GRADIENT_LIMIT, GRADIENT_LIMIT);
+        let mut bias = model.intercept;
+        if cfg.fit_intercept {
+            bias += SPARSE_BIAS_RATE * step;
+        }
+        // CSR columns are distinct, so each candidate depends only on its
+        // old value. Preflight then recompute instead of cloning the vector.
+        if !loss.is_finite()
+            || !step.is_finite()
+            || !bias.is_finite()
+            || !x
+                .row(0)
+                .all(|(j, v)| (model.coef[j] + step * v).abs() <= LIMIT)
+        {
+            return false;
+        }
+        if step != 0. {
+            for (j, v) in x.row(0) {
+                model.coef[j] += step * v;
+            }
+        }
+        model.intercept = bias;
+        self.state.seen += 1;
+        self.state.iterations = 1;
+        self.state.stop_reason = SolverStop::PartialFit;
+        self.sparse_bounded = true;
+        true
     }
 }
 
@@ -226,7 +295,7 @@ impl Solver {
         };
         let bias_rate = match x {
             Features::Dense(_) => 1.,
-            Features::Sparse(_) => 0.01,
+            Features::Sparse(_) => SPARSE_BIAS_RATE,
         };
         let offset_cost = if self.one_class { cfg.alpha } else { 0. };
         let mut order = shuffle_seed.map(|seed| (seed, (0..n).collect::<Vec<_>>()));
@@ -286,7 +355,7 @@ impl Solver {
                             _ => adaptive,
                         };
                         objective += loss + l1 * w.l1 + 0.5 * l2 * w.l2 + offset_cost * bias;
-                        (eta, eta * gradient.clamp(-1e12, 1e12))
+                        (eta, eta * gradient.clamp(-GRADIENT_LIMIT, GRADIENT_LIMIT))
                     }
                 };
                 let step = step * weight;
