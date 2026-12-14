@@ -7,8 +7,8 @@ use sklearn_rust::{
     Axis, Matrix, Vector, array,
     csr::Features,
     linear_model::{
-        LogisticRegression, Ridge, SGDClassifier, SGDRegressor, SgdLoss, SgdOptions, SgdPenalty,
-        SgdRate, SolverStop,
+        LogisticRegression, Ridge, SGDClassifier, SGDOneClassSVM, SGDRegressor, SgdLoss,
+        SgdOptions, SgdPenalty, SgdRate, SolverStop,
     },
 };
 
@@ -314,6 +314,143 @@ fn weighted_sgd_epochs_and_patience() -> PyResult<()> {
             assert_eq!(rust.n_iter(), model.getattr("n_iter_")?.extract::<usize>()?);
             let prediction = values(&model.call_method1("predict", (&design,))?)?;
             near(rust.predict(&x).unwrap()[0], prediction[0], 1e-14);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn benchmark environment"]
+fn sgd_mixed_singletons_and_shuffled_batches() -> PyResult<()> {
+    use sklearn_rust::linear_model::{SgdClassifierFit, SgdOutlierFit, SgdRegressorFit};
+    reference(|py| {
+        let x = array![
+            [0.2, -0.5],
+            [1., 0.1],
+            [-0.4, 0.3],
+            [0.3, 1.1],
+            [0.9, -0.4],
+            [-1.1, -0.8],
+            [0.1, 0.6],
+            [-0.7, 0.5]
+        ];
+        let y = array![1., -1., 0.25, 0.5, -0.75, 0., 0.1, 1.2];
+        let queries = x.clone().into_pyarray(py);
+        let classes = py.import("sklearn.linear_model")?;
+        for shuffle in [false, true] {
+            let options = SgdOptions {
+                shuffle,
+                seed: 173,
+                learning_rate: SgdRate::Constant(0.125),
+                ..Default::default()
+            };
+            let kwargs = PyDict::new(py);
+            kwargs.set_item("shuffle", shuffle)?;
+            kwargs.set_item("random_state", 173)?;
+            kwargs.set_item("learning_rate", "constant")?;
+            kwargs.set_item("eta0", 0.125)?;
+            let check = |model: &Bound<'_, PyAny>,
+                         method: &str,
+                         actual: &[f64],
+                         seen: usize|
+             -> PyResult<()> {
+                let expected = values(&model.call_method1(method, (&queries,))?)?;
+                assert_eq!(actual.len(), expected.len());
+                assert_eq!(model.getattr("t_")?.extract::<f64>()?, (seen + 1) as f64);
+                for (&a, &b) in actual.iter().zip(&expected) {
+                    near(a, b, 1e-12);
+                }
+                Ok(())
+            };
+            let reg = classes.getattr("SGDRegressor")?.call((), Some(&kwargs))?;
+            let svm = classes.getattr("SGDOneClassSVM")?.call((), Some(&kwargs))?;
+            let mut native: Option<SgdRegressorFit> = None;
+            let mut novelty: Option<SgdOutlierFit> = None;
+            let batches: [&[usize]; 3] = [&[0], &[1, 2, 3, 4, 5, 6], &[7]];
+            for rows in batches {
+                let xb = x.select(Axis(0), rows);
+                let yb = y.select(Axis(0), rows);
+                let xp = xb.clone().into_pyarray(py);
+                reg.call_method1("partial_fit", (&xp, yb.clone().into_pyarray(py)))?;
+                svm.call_method1("partial_fit", (&xp,))?;
+                if let Some(m) = &mut native {
+                    m.partial_fit(&xb, &yb, None).unwrap();
+                } else {
+                    native = Some(
+                        SGDRegressor {
+                            options,
+                            ..Default::default()
+                        }
+                        .partial_fit(&xb, &yb, None)
+                        .unwrap(),
+                    );
+                }
+                if let Some(m) = &mut novelty {
+                    m.partial_fit(&xb, None).unwrap();
+                } else {
+                    novelty = Some(
+                        SGDOneClassSVM {
+                            options,
+                            ..Default::default()
+                        }
+                        .partial_fit(&xb, None)
+                        .unwrap(),
+                    );
+                }
+                let m = native.as_ref().unwrap();
+                check(
+                    &reg,
+                    "predict",
+                    &m.predict(&x).unwrap().to_vec(),
+                    m.samples_seen(),
+                )?;
+                let n = novelty.as_ref().unwrap();
+                check(
+                    &svm,
+                    "decision_function",
+                    &n.decision_function(&x).unwrap().to_vec(),
+                    n.samples_seen(),
+                )?;
+            }
+            kwargs.set_item("loss", "log_loss")?;
+            for k in [2, 3] {
+                let model = classes.getattr("SGDClassifier")?.call((), Some(&kwargs))?;
+                let declared: Vec<usize> = (0..k).collect();
+                let mut native: Option<SgdClassifierFit> = None;
+                for rows in batches {
+                    let xb = x.select(Axis(0), rows);
+                    let yb = sklearn_rust::Labels::from_iter(rows.iter().map(|i| i % k));
+                    model.call_method1(
+                        "partial_fit",
+                        (
+                            xb.clone().into_pyarray(py),
+                            yb.clone().into_pyarray(py),
+                            &declared,
+                        ),
+                    )?;
+                    if let Some(m) = &mut native {
+                        m.partial_fit(&xb, &yb, None).unwrap();
+                    } else {
+                        native = Some(
+                            SGDClassifier {
+                                options,
+                                loss: SgdLoss::LogLoss,
+                                ..Default::default()
+                            }
+                            .partial_fit(&xb, &yb, &declared, None)
+                            .unwrap(),
+                        );
+                    }
+                    let m = native.as_ref().unwrap();
+                    let margins = m.decision_function(&x).unwrap();
+                    check(
+                        &model,
+                        "decision_function",
+                        margins.as_slice().unwrap(),
+                        m.samples_seen(),
+                    )?;
+                }
+            }
         }
         Ok(())
     })

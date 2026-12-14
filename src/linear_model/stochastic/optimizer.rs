@@ -33,6 +33,12 @@ impl SgdLoss {
 }
 
 impl SgdOptions {
+    // Initializing NumPy's 624-word generator can dominate partial_fit.
+    // With no permutation, there is no dataset seed or index buffer to build.
+    pub(super) fn shuffle_rng(&self, rows: usize) -> Option<Mt19937> {
+        (self.shuffle && rows > 1).then(|| Mt19937::new(self.seed))
+    }
+
     pub(super) fn validate(&self, loss: SgdLoss, classification: bool) -> Result<()> {
         let positive = |v: f64| v.is_finite() && v > 0.;
         let valid_loss = match loss {
@@ -181,7 +187,7 @@ impl Solver {
         target: impl Fn(usize) -> (f64, f64),
         previous: Option<&State>,
         partial: bool,
-        seed: u32,
+        shuffle_seed: Option<u32>,
     ) -> Result<State> {
         let (n, p) = x.shape();
         let cfg = self.options;
@@ -223,7 +229,7 @@ impl Solver {
             Features::Sparse(_) => 0.01,
         };
         let offset_cost = if self.one_class { cfg.alpha } else { 0. };
-        let mut order = cfg.shuffle.then(|| (0..n).collect::<Vec<_>>());
+        let mut order = shuffle_seed.map(|seed| (seed, (0..n).collect::<Vec<_>>()));
         let mut adaptive = if let SgdRate::Adaptive(v) = cfg.learning_rate {
             v
         } else {
@@ -244,12 +250,12 @@ impl Solver {
         };
         let mut t = seen;
         for epoch in 1..=epochs {
-            if let Some(ids) = &mut order {
-                shuffle(ids, seed);
+            if let Some((seed, ids)) = &mut order {
+                shuffle(ids, *seed);
             }
             let mut objective = 0.;
             for row in 0..n {
-                let i = order.as_ref().map_or(row, |ids| ids[row]);
+                let i = order.as_ref().map_or(row, |(_, ids)| ids[row]);
                 let (y, weight) = target(i);
                 let mut dot = 0.;
                 x.visit(i, |j, v| dot += w.raw[j] * v);

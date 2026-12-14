@@ -170,7 +170,7 @@ impl SGDRegressor {
             |i| (y[i], w.map_or(1., |w| w[i])),
             old,
             partial,
-            seed(&mut Mt19937::new(self.options.seed)),
+            self.options.shuffle_rng(x.shape().0).as_mut().map(seed),
         )?;
         Ok(SgdRegressorFit {
             state,
@@ -302,22 +302,24 @@ impl SGDClassifier {
             one_class: false,
         };
         let binary = k == 2;
-        let mut rng = Mt19937::new(self.options.seed);
-        let seeds: Vec<_> = (0..if binary { 1 } else { k })
-            .map(|_| {
-                let mut dataset = Mt19937::new(if binary {
-                    self.options.seed
-                } else {
-                    seed(&mut rng)
-                });
+        // Draw in class order before parallel work. The binary dataset
+        // uses the original generator; one-vs-rest derives a seed per class.
+        let seeds = self.options.shuffle_rng(x.shape().0).map(|mut rng| {
+            let dataset_seed = |dataset: &mut Mt19937| {
                 dataset.interval(i32::MAX as usize - 2);
-                seed(&mut dataset)
-            })
-            .collect();
-        let states = seeds
+                seed(dataset)
+            };
+            if binary {
+                vec![dataset_seed(&mut rng)]
+            } else {
+                (0..k)
+                    .map(|_| dataset_seed(&mut Mt19937::new(seed(&mut rng))))
+                    .collect()
+            }
+        });
+        let states = (0..if binary { 1 } else { k })
             .into_par_iter()
-            .enumerate()
-            .map(|(j, s)| {
+            .map(|j| {
                 let positive = if binary { 1 } else { j };
                 let negative_weight = if binary { factors[0] } else { 1. };
                 solver.train(
@@ -332,7 +334,7 @@ impl SGDClassifier {
                     },
                     old.map(|v| &v[j]),
                     partial,
-                    s,
+                    seeds.as_ref().map(|v| v[j]),
                 )
             })
             .collect::<Result<Vec<_>>>()?;
@@ -525,7 +527,7 @@ impl SGDOneClassSVM {
             |i| (1., w.map_or(1., |w| w[i])),
             old,
             partial,
-            seed(&mut Mt19937::new(options.seed)),
+            options.shuffle_rng(x.shape().0).as_mut().map(seed),
         )?;
         Ok(SgdOutlierFit {
             state,
