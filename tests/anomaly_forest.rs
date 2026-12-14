@@ -9,7 +9,7 @@ fn known_paths_and_degenerate_samples() -> Result<()> {
     // per leaf. Their path length is 1 + c(2) = 2 independently of the seed.
     let x = array![[0.], [0.], [1.], [1.]];
     let model = IsolationForest::new().with_n_estimators(7).fit(&x)?;
-    let c4 = 2. * (3_f64.ln() + 0.577_215_664_901_532_9) - 1.5;
+    let c4 = 2. * (3_f64.ln() + statrs::consts::EULER_MASCHERONI) - 1.5;
     let expected = -2_f64.powf(-2. / c4);
     for score in model.score_samples(&x)? {
         assert!((score - expected).abs() < 1e-14);

@@ -2,6 +2,7 @@
 use super::random_partition::Tree;
 use crate::{Array1, Matrix, Result, Vector, check};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
+use statrs::consts::EULER_MASCHERONI;
 
 /// Random isolation trees. `max_samples = None` uses min(256, n).
 /// Scores are negative anomaly scores; smaller values are more anomalous.
@@ -31,9 +32,7 @@ fn average_path(n: usize) -> f64 {
     match n {
         0 | 1 => 0.,
         2 => 1.,
-        _ => {
-            2. * (((n - 1) as f64).ln() + 0.577_215_664_901_532_9) - 2. * (n - 1) as f64 / n as f64
-        }
+        _ => 2. * (((n - 1) as f64).ln() + EULER_MASCHERONI) - 2. * (n - 1) as f64 / n as f64,
     }
 }
 

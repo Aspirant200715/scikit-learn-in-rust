@@ -19,11 +19,11 @@ fn close(a: impl Iterator<Item = f64>, b: impl Iterator<Item = f64>) {
 }
 
 fn matrix_attr(model: &Bound<'_, PyAny>, name: &str) -> PyResult<Vec<f64>> {
-    Ok(model
+    model
         .getattr(name)?
         .call_method0("ravel")?
         .call_method0("tolist")?
-        .extract()?)
+        .extract()
 }
 
 #[test]
