@@ -381,4 +381,18 @@ theorem passive_margin (score label norm step : Int)
     (sign : label*label = 1) (move : step*norm = 1 - label*score) :
     label*(score + label*step*norm) = 1 := by grind
 
+-- Ridge lab: s and t are training SSE, u and v squared slope norms.
+-- Each fit beats the other under its own penalty. Clear denominators
+-- in the two objective comparisons; the intercept is outside the norm.
+theorem ridge_tradeoff (a b s t u v : Int) (ha : 0 ≤ a) (hab : a < b)
+    (first : s + a*u ≤ t + a*v) (second : t + b*v ≤ s + b*u) :
+    v ≤ u ∧ s ≤ t := by
+  have smaller : v ≤ u := by
+    by_cases h : v ≤ u
+    · exact h
+    · have := Int.mul_pos (show 0 < b-a by omega) (show 0 < v-u by omega)
+      grind
+  have := Int.mul_le_mul_of_nonneg_left smaller ha
+  exact ⟨smaller, by omega⟩
+
 end Coordinate
