@@ -235,8 +235,10 @@ impl<T: PartialOrd + Clone> ColumnTransform<T> {
             Output::Dense => {
                 let mut out = Matrix::zeros((rows, width));
                 let mut start = 0;
-                for block in &blocks {
-                    let values = block.to_dense();
+                for block in blocks {
+                    let Transformed::Dense(values) = block else {
+                        unreachable!("dense branches always produce dense blocks")
+                    };
                     let end = start + values.ncols();
                     out.slice_mut(ndarray::s![.., start..end]).assign(&values);
                     start = end;
