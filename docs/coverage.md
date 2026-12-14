@@ -30,6 +30,8 @@ Ridge together. A warm start or incremental update is in-memory state.
 | RFE, RFECV, SelectFromModel, SequentialFeatureSelector | Importance callbacks, absolute thresholds, contiguous CV folds, maximize scores | Dense | `selectors_reference` |
 | OneVsRestClassifier, OneVsOneClassifier, OutputCodeClassifier, MultiOutputClassifier, MultiOutputRegressor, ClassifierChain, RegressorChain | Sequential base fits, sorted classes, explicit or seeded chain order; optional held-out chain features | Dense, one column per output | `multi_reference` |
 | GaussianMixture, BayesianGaussianMixture | [Full covariance, one start](../src/mixture/guide.md); compare components after alignment | Dense | `mixtures_reference` |
+| GaussianProcessRegressor | Constant, RBF (shared or per-feature scale) and white kernels, sums and products, diagonal noise, optional bounded log-parameter optimization and seeded restarts | Dense, quadratic kernel storage | `gp_reference` |
+| GaussianProcessClassifier | Fixed kernels, logistic link, Laplace approximation, binary or one-vs-rest; check per-class convergence diagnostics | Dense, one quadratic factor per binary task | `gp_reference` |
 
 ## Migrating a `full` import
 
@@ -40,6 +42,21 @@ select the previous FerroLearn implementation, e.g.
 `sklearn_rust::svm::backend::SVC`. For composition use `pipeline::backend::Pipeline`,
 `pipeline::BackendFeatureUnion`, `compose::backend::ColumnTransformer` or
 `compose::BackendTransformedTargetRegressor`. Use `metrics::native` for a
-consistent score signature with either feature set. `GaussianProcessRegressor`
-is native; `GaussianProcessClassifier` still requires `full`. For both Gaussian
+consistent score signature with either feature set. For both Gaussian
 process estimators, the old types live under `gaussian_process::backend`.
+
+## Why do repeated observations change uncertainty?
+
+With two identical inputs, opposite labels and a unit RBF kernel, the
+classifier has no reason to prefer either label. At zero latent mean, each
+label contributes `p(1−p) = 1/4` to the precision. Starting at unit precision
+gives a latent variance of `1 / (1 + 1/4 + 1/4) = 2/3`. Both probabilities
+stay at `1/2`. The [duplicate-row test](../src/gaussian_process/classifier.rs)
+checks those values and the change in variance away from the training point.
+
+The [Lean checks](../proofs/Kernels.lean) cover one row of the Laplace
+linear solve and the completed square behind the regression variance
+correction. They assume the respective solves; they do not establish
+convergence, calibration or floating-point accuracy. Run `cargo xtask
+reference gp_reference` to compare five held-out queries per fixture
+against scikit-learn.
