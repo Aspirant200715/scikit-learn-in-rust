@@ -32,6 +32,7 @@ pub mod ensemble;
 pub mod feature_extraction;
 pub mod feature_selection;
 pub mod frozen;
+pub mod gaussian_process;
 pub mod impute;
 pub mod isotonic;
 pub mod kernel_approximation;

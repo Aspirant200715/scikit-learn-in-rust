@@ -1060,14 +1060,10 @@ the same Rust summaries.
 
 ## 🧭 Algorithm coverage
 
-The MVP compiles a Rust import for **every entry** in scikit-learn 1.10.0's
-[`all_estimators()` snapshot](docs/estimators.json). This includes transformers,
-selectors and meta-estimators. It does **not** imply full Python API or numerical parity.
-
-| Implementation | Paths | Examples |
-|---|---:|---|
-| Rust core in this repository | 205 | Linear models, clustering, histogram boosting, support vector machines, neural networks, mixtures, typed pipelines and model selection |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 2 | Gaussian process classifier and regressor |
+The default Rust build compiles imports for **all 207 paths** in scikit-learn
+1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
+transformers, selectors and meta-estimators. Options and numerical results
+can differ. Python bindings cover 146 of these paths.
 
 Start with [mixed columns and cross-validation](docs/model_selection.md),
 [saving and reloading a fitted workflow](docs/native-workflow.md), or
@@ -1075,7 +1071,8 @@ Start with [mixed columns and cross-validation](docs/model_selection.md),
 [coverage guide](docs/coverage.md) separates options, input formats,
 numerical checks and persistence, including how to reach the older backends.
 
-For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
+For optional [FerroLearn](https://github.com/dollspace-gay/ferrolearn)
+backends install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
 
 ```sh
@@ -1096,7 +1093,7 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
   [KD-tree pruning, voting and local density](proofs/Neighbors.lean),
   [tree split gains, histogram Newton steps, shared leaves and forest averaging](proofs/Baselines.lean),
   [naive Bayes likelihoods and Gaussian discriminants](proofs/NaiveBayes.lean),
-  [kernel centering, weighted dual regression and SVM updates](proofs/Kernels.lean) and
+  [kernel centering, SVM updates and Gaussian process solves](proofs/Kernels.lean) and
   [coordinate minimization and block inversion](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
 - [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers

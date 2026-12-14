@@ -385,6 +385,74 @@
       ]
     },
     {
+      "module": "gaussian_process",
+      "name": "GaussianProcessClassifier",
+      "tests": ["benchmarks/tests/gp_reference.rs"],
+      "theorems": [
+        {
+          "name": "laplace_newton_row",
+          "path": "proofs/Kernels.lean",
+          "scope": "Given the scaled linear solve, the coefficient update satisfies one row of the Newton equation. This does not establish convergence."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference gp_reference",
+          "date": "2026-12-15",
+          "options": "Binary logistic Laplace, fixed 2.3 × RBF(0.85, 1.4) + white noise 0.07. Check labels, probabilities, latent moments and evidence on a fixture with five queries.",
+          "report": "docs/reliability/runs/gp-reference-2026-12-15.txt",
+          "samples": 9,
+          "status": "passed",
+          "test": "binary_laplace",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference gp_reference",
+          "date": "2026-12-15",
+          "options": "Three one-vs-rest logistic Laplace tasks, fixed 2.3 × RBF(0.85, 1.4) + white noise 0.07. Check class order, probabilities and latent moments for five queries.",
+          "report": "docs/reliability/runs/gp-reference-2026-12-15.txt",
+          "samples": 9,
+          "status": "passed",
+          "test": "multiclass_one_vs_rest",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
+      "module": "gaussian_process",
+      "name": "GaussianProcessRegressor",
+      "tests": ["tests/gaussian_process.rs", "benchmarks/tests/gp_reference.rs"],
+      "theorems": [
+        {
+          "name": "gp_variance_square",
+          "path": "proofs/Kernels.lean",
+          "scope": "Completing the joint covariance square isolates the conditional variance term, assuming the triangular solve."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference gp_reference",
+          "date": "2026-12-15",
+          "options": "Normalized targets, fixed 2.3 × RBF(0.85, 1.4) + white noise 0.07, alpha 0.025. Compare mean and covariance on five held-out rows.",
+          "report": "docs/reliability/runs/gp-reference-2026-12-15.txt",
+          "samples": 9,
+          "status": "passed",
+          "test": "normalized_regression_with_ard_and_white_noise",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference gp_reference",
+          "date": "2026-12-15",
+          "options": "Optimize one RBF scale starting at 1 inside [0.2, 3], alpha 0.03. Compare means and standard deviations on five held-out rows to 1e-5.",
+          "report": "docs/reliability/runs/gp-reference-2026-12-15.txt",
+          "samples": 8,
+          "status": "passed",
+          "test": "optimized_rbf_regression",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
       "benchmarks": [
         {
           "case": "logistic"

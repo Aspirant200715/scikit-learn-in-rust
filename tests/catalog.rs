@@ -12,6 +12,7 @@ use sklearn_rust::{
         RandomTreesEmbedding, VotingClassifier,
     },
     feature_selection::backend::{RFE, RFECV, SelectFromModel, SequentialFeatureSelector},
+    gaussian_process::backend::{GaussianProcessClassifier, GaussianProcessRegressor},
     mixture::backend::{BayesianGaussianMixture, GaussianMixture},
     model_selection::backend::{
         FixedThresholdClassifier, GridSearchCV, RandomizedSearchCV, TunedThresholdClassifierCV,
