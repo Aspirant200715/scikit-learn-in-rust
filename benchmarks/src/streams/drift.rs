@@ -1,0 +1,103 @@
+use anyhow::{Context, Result};
+use serde::Serialize;
+use sklearn_bench::online::{Learner, RATE, SEED, SHIFT, Signal, WARMUP};
+
+const BLOCK: usize = 64;
+const THRESHOLD: f64 = 0.04;
+
+#[derive(Serialize)]
+pub(super) struct Report {
+    seed: u64,
+    rate: f64,
+    warmup: usize,
+    shift_after: usize,
+    window: usize,
+    threshold: f64,
+    recovered_after: Option<usize>,
+    windows: Vec<Window>,
+}
+
+#[derive(Serialize)]
+struct Window {
+    first_row: usize,
+    online_rmse: f64,
+    frozen_rmse: f64,
+    persistence_rmse: f64,
+}
+
+pub(super) fn run() -> Result<Report> {
+    let mut stream = Signal::default();
+    let mut learner = Learner::default();
+    let mut previous = 0.;
+    let mut windows = vec![];
+    let mut recovered_after = None;
+    let mut below = 0;
+    for offset in (0..2 * SHIFT).step_by(BLOCK) {
+        let mut sse = [0.; 3];
+        for _ in 0..BLOCK {
+            let (x, y) = stream.sample();
+            if offset >= WARMUP {
+                let online = learner.predict(&x)?;
+                let frozen = learner.frozen(&x)?.context("missing snapshot")?;
+                for (sum, p) in sse.iter_mut().zip([online, frozen, previous]) {
+                    *sum += (p - y[0]).powi(2);
+                }
+            }
+            learner.learn(&x, &y, WARMUP)?;
+            previous = y[0];
+        }
+        if offset >= WARMUP {
+            let [online_rmse, frozen_rmse, persistence_rmse] =
+                sse.map(|s| (s / BLOCK as f64).sqrt());
+            windows.push(Window {
+                first_row: offset + 1,
+                online_rmse,
+                frozen_rmse,
+                persistence_rmse,
+            });
+            if offset >= SHIFT {
+                below = if online_rmse <= THRESHOLD {
+                    below + 1
+                } else {
+                    0
+                };
+                if below == 2 {
+                    recovered_after.get_or_insert(offset + BLOCK - SHIFT);
+                }
+            }
+        }
+    }
+    Ok(Report {
+        seed: SEED,
+        rate: RATE,
+        warmup: WARMUP,
+        shift_after: SHIFT,
+        window: BLOCK,
+        threshold: THRESHOLD,
+        recovered_after,
+        windows,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_adaptive_predictor_recovers_after_the_sign_flip() -> Result<()> {
+        let report = run()?;
+        let flip = (SHIFT - WARMUP) / BLOCK;
+        let before = &report.windows[flip - 1];
+        let shock = &report.windows[flip];
+        let end = report.windows.last().unwrap();
+        assert!(before.online_rmse < THRESHOLD && before.frozen_rmse < THRESHOLD);
+        assert!(shock.online_rmse > 0.5 && shock.frozen_rmse > 1.);
+        assert!(
+            report
+                .recovered_after
+                .is_some_and(|n| (2 * BLOCK..SHIFT).contains(&n))
+        );
+        assert!(end.online_rmse < THRESHOLD && end.frozen_rmse > 1.);
+        Ok(())
+    }
+}

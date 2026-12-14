@@ -10,9 +10,11 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+mod drift;
 mod feeds;
 mod forecast;
 mod replay;
+mod soak;
 use feeds::{FEEDS, Failure, Feed, Reading};
 use forecast::{Forecast, Track};
 
@@ -35,6 +37,14 @@ enum Command {
     },
     /// Check a saved stream and reproduce each prediction without network access.
     Replay { directory: PathBuf },
+    /// Measure adaptation after a known coefficient change on a seeded stream.
+    Drift {
+        /// Save the diagnostic to a new JSON file instead of printing it.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Time a paced synthetic stream, or use --rate 0 for a short saturation run.
+    Soak(soak::Settings),
 }
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
@@ -45,6 +55,16 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&summary)?);
             Ok(())
         }
+        Command::Drift { output } => {
+            let report = drift::run()?;
+            if let Some(path) = output {
+                write_new(&path, &report)?;
+            } else {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            }
+            Ok(())
+        }
+        Command::Soak(settings) => soak::run(settings),
     }
 }
 

@@ -1,11 +1,49 @@
 //! A single ordered SGD pass, shared by the stream experiments and reference tests.
 use anyhow::{Error, Result, ensure};
+use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::{
-    Matrix, Vector,
+    Matrix, Vector, array,
     linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate, SgdRegressorFit},
 };
 
 pub const RATE: f64 = 0.05;
+pub const SEED: u64 = 42;
+pub const SHIFT: usize = 1024;
+pub const WARMUP: usize = SHIFT / 2;
+
+/// A fixed input distribution with a changing conditional mean. Flipping
+/// the first coefficient, rather than changing X, isolates concept drift.
+pub struct Signal {
+    rng: StdRng,
+    row: usize,
+}
+
+impl Default for Signal {
+    fn default() -> Self {
+        Self {
+            rng: StdRng::seed_from_u64(SEED),
+            row: 0,
+        }
+    }
+}
+
+impl Signal {
+    pub fn sample(&mut self) -> (Matrix, Vector) {
+        let sign = if (self.row / SHIFT).is_multiple_of(2) {
+            1.
+        } else {
+            -1.
+        };
+        self.row += 1;
+        let u = self.rng.random_range(-1.0..1.);
+        let v = self.rng.random_range(-1.0..1.);
+        let noise = self.rng.random_range(-0.02..0.02);
+        (
+            array![[u, v]],
+            array![0.25 + sign * 2. * u - 0.5 * v + noise],
+        )
+    }
+}
 
 /// The snapshot is an independent copy taken after exactly `warmup` labels.
 /// Prediction never changes the model or advances its learning clock.
