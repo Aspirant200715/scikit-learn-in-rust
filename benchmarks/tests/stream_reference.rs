@@ -82,21 +82,23 @@ fn close(a: f64, b: f64) {
 fn online_and_frozen_forecasts_through_drift() -> PyResult<()> {
     Python::initialize();
     Python::attach(|py| {
-        let mut upstream = Reference::new(py, 0.05)?;
-        let mut native = Learner::default();
-        let mut signal = Signal::default();
-        for i in 0..2048 {
-            let (x, y) = signal.sample();
-            let (online, frozen) = upstream.predictions(&x)?;
-            close(native.predict(&x).unwrap(), online);
-            let fixed = native.frozen(&x).unwrap();
-            assert_eq!(fixed.is_some(), i >= 512);
-            if i >= 512 {
-                close(fixed.unwrap(), frozen.unwrap());
+        for (seed, rate) in [(42, 0.05), (42, 0.10), (73, 0.05), (73, 0.10)] {
+            let mut upstream = Reference::new(py, rate)?;
+            let mut native = Learner::with_rate(rate);
+            let mut signal = Signal::with_seed(seed);
+            for i in 0..2048 {
+                let (x, y) = signal.sample();
+                let (online, frozen) = upstream.predictions(&x)?;
+                close(native.predict(&x).unwrap(), online);
+                let fixed = native.frozen(&x).unwrap();
+                assert_eq!(fixed.is_some(), i >= 512);
+                if i >= 512 {
+                    close(fixed.unwrap(), frozen.unwrap());
+                }
+                native.learn(&x, &y, 512).unwrap();
+                upstream.learn(&x, &y, 512)?;
+                assert_eq!(native.updates(), upstream.count);
             }
-            native.learn(&x, &y, 512).unwrap();
-            upstream.learn(&x, &y, 512)?;
-            assert_eq!(native.updates(), upstream.count);
         }
         Ok(())
     })

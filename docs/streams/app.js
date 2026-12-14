@@ -218,6 +218,24 @@ function drift(report) {
   return render;
 }
 
+function compareSeeds({draws, medians, lower_shock, lower_end, faster_recovery, both_recovered}) {
+  const select = el('seed');
+  for (const [d] of draws) select.add(new Option(`Seed ${d.seed}`, d.seed));
+  function render() {
+    const pair = draws.find(([a]) => a.seed === Number(select.value));
+    el('draws').replaceChildren();
+    medians.forEach((m, i) => {
+      const values = ['before', 'shock', 'end'].map(k =>
+        number(pair ? pair[i][k].online_rmse : m[`${k}_rmse`], 5));
+      row('draws', [number(m.rate, 2), ...values, (pair ? pair[i] : m).recovered_after ?? '—']);
+    });
+  }
+  el('seed-panel').hidden = false;
+  text('tradeoff', `Across ${draws.length} pairs, the larger step reduced shock error in ${lower_shock} and final error in ${lower_end}. Both rates recovered in ${both_recovered} pairs. The larger step recovered sooner in ${faster_recovery} of those.`);
+  select.onchange = render;
+  render();
+}
+
 function loadTest(runs) {
   const metrics = {
     memory: w => w.end_bytes / 2 ** 20,
@@ -292,11 +310,12 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
-    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json'
+    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json'
   ].map(load));
+  compareSeeds(seeds);
   compareLoad(comparison);
   const renderers = [replay(reports, timeline, holdout), drift(shift), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},

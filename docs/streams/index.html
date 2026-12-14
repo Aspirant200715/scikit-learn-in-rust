@@ -125,7 +125,21 @@
         <p id="errors"></p>
       </div>
       <p id="recovery"></p>
-      <p>The frozen weights come from the first 512 labels. Here each input is independent, so repeating the last target is a weak baseline. One seeded reversal shows how this learner adapts. It does not establish that any real feed changed its rule.</p>
+      <p>The frozen weights come from the first 512 labels. Here each input is independent, so repeating the last target is a weak baseline. The chart uses seed 42 and a learning rate of 0.05. A simulated reversal does not establish that a real feed changed its rule.</p>
+      <details id="seed-panel" hidden>
+        <summary>Does a bigger step help on other draws?</summary>
+        <p>We ran the same reversal 32 times. Each pair saw identical features and noise. The larger step gives the most recent error more influence. Compare the first 64 labels after the change with the last 64.</p>
+        <label>Compare learning rates
+          <select id="seed"><option value="">Median across seeds</option></select>
+        </label>
+        <table>
+          <caption>Online RMSE · labels needed to recover</caption>
+          <thead><tr><th>Rate</th><th>Before</th><th>Shock</th><th>End</th><th>Labels</th></tr></thead>
+          <tbody id="draws"></tbody>
+        </table>
+        <p id="tradeoff"></p>
+        <p class="note">The final errors are close. A larger step can also make the learner more sensitive to noise. These draws change the sample, not the type of drift. <a href="drift-seeds.json">Inspect all 32 pairs</a>.</p>
+      </details>
     </section>
 
     <!-- end offline lesson -->
@@ -210,7 +224,8 @@ cargo xtask streams replay docs/streams/capture
 cargo xtask streams view docs/streams/capture --output target/replay.html
 cargo xtask streams holdout
 cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
-cargo xtask streams drift</code></pre>
+cargo xtask streams drift
+cargo xtask streams drift --repeat-seeds</code></pre>
       <p>The <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/stream_reference.rs">reference test</a> uses scikit-learn 1.10.0 through PyO3. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/proofs/Streaming.lean">Lean</a> checks the training prefix and exact error and update identities. The proofs don’t cover Rust code or floating-point rounding.</p>
       <pre><code>cargo xtask reference stream_reference
 lake build</code></pre>

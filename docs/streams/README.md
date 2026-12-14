@@ -46,14 +46,16 @@ cargo xtask streams verify
 cargo xtask streams replay docs/streams/capture
 cargo xtask streams view docs/streams/capture --output target/replay.html
 cargo xtask streams drift
+cargo xtask streams drift --repeat-seeds
 cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 ```
 
 `verify` checks the SHA-256 of [events.jsonl](capture/events.jsonl) against the
 [manifest](capture/manifest.json), validates poll order and reconstructs
 all three models using the recorded issue times. It compares all issued
-predictions, [matched targets](timeline.json), [scores](capture/report.json)
-and [drift windows](drift.json) to the saved results (absolute tolerance
+predictions, [matched targets](timeline.json), [scores](capture/report.json),
+[rate choices](holdout.json), [drift windows](drift.json) and
+[repeated draws](drift-seeds.json) to the saved results (absolute tolerance
 `1e-9` for model outputs). Counts and integral clocks must match exactly.
 `replay` prints the summary. Add `--timeline target/targets.json` to export
 the scored rows separately. Replaying the log **preserves** the original
@@ -142,6 +144,25 @@ Recovery means two consecutive post-change blocks at or below `0.04` online
 RMSE. This run needed 384 new labels. Persistence was slightly better than
 online SGD in the first block after the change. This threshold is a diagnostic
 for a known shift, not a general-purpose detector or a claim about the sensors.
+
+### Does a larger step help on other draws?
+
+`cargo xtask streams drift --repeat-seeds` uses seeds 42–73. Each pair
+sees the same inputs and noise at both rates. The table shows medians over
+the [32 pairs](drift-seeds.json), using the same 64-row blocks as above.
+
+| Rate | Before RMSE | Shock RMSE | End RMSE | Labels to recovery | Unrecovered |
+|---|---:|---:|---:|---:|---:|
+| 0.05 | 0.01160 | 1.51832 | 0.01209 | 384 | 0 |
+| 0.10 | 0.01188 | 1.16710 | 0.01216 | 256 | 0 |
+
+The larger step reduced the initial shock and recovered sooner in all 32
+pairs. It gave a lower final-block error in **none**. The median final errors
+were close. A larger update can follow the change faster but also respond
+more to noise once the rule is stable. These seeds vary the random draws,
+not the type or size of the shift. Recovery medians use recovered runs only;
+paired recovery comparisons require both rates to recover. The independent
+scikit-learn check covers both rates at seeds 42 and 73.
 
 ## Load and memory
 

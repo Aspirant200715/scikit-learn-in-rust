@@ -105,6 +105,9 @@ enum Command {
     },
     /// Measure adaptation after a known coefficient change on a seeded stream.
     Drift {
+        /// Compare rates 0.05 and 0.10 on the same 32 seeds (42 through 73).
+        #[arg(long)]
+        repeat_seeds: bool,
         /// Save the diagnostic to a new JSON file instead of printing it.
         #[arg(long)]
         output: Option<PathBuf>,
@@ -153,7 +156,14 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             rate,
             output,
         } => verify::preview(&capture, &paced, rate, &output),
-        Command::Drift { output } => {
+        Command::Drift {
+            output,
+            repeat_seeds: true,
+        } => drift::replicates::run(output.as_deref()),
+        Command::Drift {
+            output,
+            repeat_seeds: false,
+        } => {
             let report = drift::run()?;
             if let Some(path) = output {
                 write_new(&path, &report)?;

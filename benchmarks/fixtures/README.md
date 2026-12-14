@@ -51,6 +51,8 @@ The nine-hour paced experiment uses the earlier implementation.
 **Try a parameter change.** At `--eta 0.1`, recovery took 256 labels instead
 of 384. Traffic MAE fell 0.041 vehicles/h, but traffic RMSE rose 0.370 and
 bike MAE rose 0.031. A faster recovery is not a universal improvement.
+Try `cargo xtask streams drift --repeat-seeds` to compare recovery and
+final errors [on 32 paired draws](../../docs/streams/README.md#does-a-larger-step-help-on-other-draws).
 
 ### Are we measuring the change or the machine?
 

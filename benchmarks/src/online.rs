@@ -20,14 +20,18 @@ pub struct Signal {
 
 impl Default for Signal {
     fn default() -> Self {
-        Self {
-            rng: StdRng::seed_from_u64(SEED),
-            row: 0,
-        }
+        Self::with_seed(SEED)
     }
 }
 
 impl Signal {
+    pub fn with_seed(seed: u64) -> Self {
+        Self {
+            rng: StdRng::seed_from_u64(seed),
+            row: 0,
+        }
+    }
+
     pub fn sample(&mut self) -> (Matrix, Vector) {
         let sign = if (self.row / SHIFT).is_multiple_of(2) {
             1.

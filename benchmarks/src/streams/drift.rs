@@ -5,6 +5,8 @@ use sklearn_bench::online::{Learner, RATE, SEED, SHIFT, Signal, WARMUP};
 const BLOCK: usize = 64;
 const THRESHOLD: f64 = 0.04;
 
+pub(super) mod replicates;
+
 #[derive(Serialize, Deserialize, PartialEq)]
 pub(super) struct Report {
     seed: u64,
@@ -45,7 +47,11 @@ pub(super) fn run() -> Result<Report> {
 }
 
 pub(super) fn with_rate(rate: f64) -> Result<Report> {
-    let mut stream = Signal::default();
+    scenario(rate, SEED)
+}
+
+fn scenario(rate: f64, seed: u64) -> Result<Report> {
+    let mut stream = Signal::with_seed(seed);
     let mut learner = Learner::with_rate(rate);
     let mut previous = 0.;
     let mut windows = vec![];
@@ -87,7 +93,7 @@ pub(super) fn with_rate(rate: f64) -> Result<Report> {
         }
     }
     Ok(Report {
-        seed: SEED,
+        seed,
         rate,
         warmup: WARMUP,
         shift_after: SHIFT,
