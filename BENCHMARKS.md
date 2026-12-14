@@ -40,7 +40,25 @@ upstream scikit-learn directly. The [native worker](benchmarks/src/native.rs)
 calls this crate with its default features. Both executables are built in
 release mode. No Python setup is needed for `cargo xtask benchmark` alone.
 
-### Seven experiments
+### Opt-in public datasets
+
+```sh
+cargo xtask dataset list
+cargo xtask dataset fetch covertype
+cargo xtask dataset verify covertype
+```
+
+`list` shows the sources, download sizes and SHA-256 pins. `fetch` streams
+one named dataset over HTTPS into `target/datasets/`, checks the length and
+digest, then atomically installs each file. It reuses valid files and repairs
+corrupted ones. `verify` checks the cache offline. `cargo xtask benchmark all`
+and CI do not download these datasets. Data files stay outside Git.
+
+[Covertype](https://doi.org/10.24432/C50K5N) by Jock Blackard, UCI Machine
+Learning Repository (1998), is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The compressed file uses the same SHA-256 pin as scikit-learn's `fetch_covtype`.
+
+### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.
 Six workloads simulate use cases with seeded `f64` data. The seventh uses

@@ -2420,7 +2420,10 @@ dependencies = [
  "scikit-learn-in-rust",
  "serde",
  "serde_json",
+ "sha2",
  "sysinfo",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]

@@ -1,0 +1,187 @@
+//! Opt-in public inputs. Only `dataset fetch` may contact the archive.
+use anyhow::{Context, Result, bail, ensure};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tempfile::NamedTempFile;
+
+pub struct Asset {
+    url: &'static str,
+    bytes: u64,
+    sha256: &'static str,
+}
+
+pub struct Dataset {
+    pub id: &'static str,
+    shape: &'static str,
+    source: &'static str,
+    files: &'static [Asset],
+}
+
+pub const COVERTYPE: Dataset = Dataset {
+    id: "covertype",
+    shape: "581,012 rows × 54 predictors",
+    source: "https://archive.ics.uci.edu/dataset/31/covertype",
+    files: &[Asset {
+        url: "https://archive.ics.uci.edu/ml/machine-learning-databases/covtype/covtype.data.gz",
+        bytes: 11_240_707,
+        sha256: "614360d0257557dd1792834a85a1cdebfadc3c4f30b011d56afee7ffb5b15771",
+    }],
+};
+
+const CATALOG: &[Dataset] = &[COVERTYPE];
+const CACHE: &str = "target/datasets";
+
+impl Asset {
+    fn name(&self) -> &str {
+        self.url.rsplit('/').next().unwrap()
+    }
+
+    // Verify both length and bytes, including cache hits. Read at most one
+    // byte past the pin even for a chunked response without Content-Length.
+    fn check(&self, mut input: impl Read, mut out: impl Write) -> Result<()> {
+        let mut hash = Sha256::new();
+        let mut buf = [0; 64 * 1024];
+        let mut left = self.bytes;
+        while left > 0 {
+            let size = left.min(buf.len() as u64) as usize;
+            let n = input.read(&mut buf[..size])?;
+            ensure!(n > 0, "truncated input: {left} bytes missing");
+            hash.update(&buf[..n]);
+            out.write_all(&buf[..n])?;
+            left -= n as u64;
+        }
+        ensure!(
+            input.read(&mut buf[..1])? == 0,
+            "input larger than expected"
+        );
+        let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        ensure!(digest == self.sha256, "SHA-256 mismatch: got {digest}");
+        Ok(())
+    }
+
+    fn verify(&self, path: &Path) -> Result<()> {
+        self.check(File::open(path)?, io::sink())
+    }
+
+    fn install(&self, path: &Path, data: impl Read) -> Result<()> {
+        let mut tmp = NamedTempFile::new_in(path.parent().unwrap())?;
+        self.check(data, &mut tmp)?;
+        tmp.persist(path)?;
+        Ok(())
+    }
+
+    fn fetch(&self, path: &Path) -> Result<()> {
+        if self.verify(path).is_ok() {
+            return Ok(());
+        }
+        fs::create_dir_all(path.parent().unwrap())?;
+        eprintln!("Fetching {} ({} bytes)", self.url, self.bytes);
+        let mut response = ureq::get(self.url)
+            .config()
+            .https_only(true)
+            .timeout_global(Some(Duration::from_secs(1800)))
+            .timeout_per_read(Some(Duration::from_secs(60)))
+            .build()
+            .call()?;
+        self.install(path, response.body_mut().as_reader())
+    }
+}
+
+impl Dataset {
+    fn paths(&self) -> impl Iterator<Item = (&Asset, PathBuf)> {
+        self.files.iter().map(|file| {
+            let path = Path::new(CACHE).join(self.id).join(file.name());
+            (file, path)
+        })
+    }
+
+    pub fn verify(&self) -> Result<()> {
+        for (file, path) in self.paths() {
+            file.verify(&path).with_context(|| {
+                format!(
+                    "invalid {} · run `cargo xtask dataset fetch {}`",
+                    path.display(),
+                    self.id
+                )
+            })?;
+        }
+        Ok(())
+    }
+}
+
+pub fn command(args: impl Iterator<Item = String>) -> Result<()> {
+    let args: Vec<_> = args.collect();
+    let args: Vec<_> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        [] | ["list" | "--help" | "-h"] => {
+            println!("cargo xtask dataset list | fetch NAME | verify NAME");
+            for dataset in CATALOG {
+                println!(
+                    "\n{} · {} · UCI · CC BY 4.0\n{}",
+                    dataset.id, dataset.shape, dataset.source
+                );
+                for (file, path) in dataset.paths() {
+                    println!(
+                        "{} · {} bytes · SHA-256 {}\n{}",
+                        path.display(),
+                        file.bytes,
+                        file.sha256,
+                        file.url
+                    );
+                }
+            }
+        }
+        [action @ ("fetch" | "verify"), id] => {
+            let dataset = CATALOG
+                .iter()
+                .find(|d| d.id == *id)
+                .with_context(|| format!("unknown dataset {id}; see `cargo xtask dataset list`"))?;
+            if *action == "fetch" {
+                for (file, path) in dataset.paths() {
+                    file.fetch(&path)
+                        .with_context(|| format!("fetching {}", file.url))?;
+                }
+            } else {
+                dataset.verify()?;
+            }
+            println!(
+                "Verified {id} · {} file(s) · {CACHE}/{id}",
+                dataset.files.len()
+            );
+        }
+        _ => bail!("usage: cargo xtask dataset list | fetch NAME | verify NAME"),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_complete_verified_inputs_replace_the_cached_file() -> Result<()> {
+        let asset = Asset {
+            url: "https://example.org/test",
+            bytes: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        };
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join(asset.name());
+        assert!(asset.verify(&path).is_err());
+        asset.install(&path, &b"abc"[..])?;
+        for bad in ["ab", "abcd", "xyz"] {
+            assert!(asset.install(&path, bad.as_bytes()).is_err());
+            assert_eq!(fs::read(&path)?, b"abc");
+        }
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+        asset.fetch(&path)?; // A valid cache hit needs no network.
+        fs::write(&path, b"xyz")?;
+        assert!(asset.verify(&path).is_err());
+        Ok(())
+    }
+}

@@ -21,6 +21,8 @@ Usage: cargo xtask <command>
   figures [--write] [ID ...]        Export PNGs and WebP previews from the staged lab
   cover [--write]                   Render the README banner from the staged playbook
   terrain [--write]                 Check or render the initial wireframe SVG
+  dataset list                      Show opt-in benchmark datasets and integrity pins
+  dataset fetch|verify NAME         Download a dataset or check local files offline
   benchmark [--rows N] [--repeats N]  Time native scaling, ridge and Gaussian KDE
   benchmark all [OPTIONS]           Compare native Rust with Python scikit-learn
   benchmark CASE [OPTIONS]          Run a single comparison (see benchmark --help)";
@@ -111,25 +113,10 @@ fn main() -> Result<()> {
                 std::thread::park();
             }
         }
-        ["benchmark", mode, flags @ ..]
-            if !mode.starts_with('-') || matches!(*mode, "--help" | "-h") =>
-        {
-            let mut command = cargo();
-            command.args([
-                "run",
-                "--quiet",
-                "--release",
-                "--locked",
-                "--package",
-                "sklearn-bench",
-                "--bin",
-                "sklearn-bench",
-                "--",
-            ]);
-            if *mode != "all" {
-                command.arg(mode);
-            }
-            run(command.args(flags))
+        ["dataset", ..] => paired(&args),
+        ["benchmark", "all", flags @ ..] => paired(flags),
+        ["benchmark", mode, ..] if !mode.starts_with('-') || matches!(*mode, "--help" | "-h") => {
+            paired(&args[1..])
         }
         ["benchmark", flags @ ..] => run(cargo()
             .args([
@@ -144,4 +131,20 @@ fn main() -> Result<()> {
             .args(flags)),
         _ => bail!("invalid arguments\n{HELP}"),
     }
+}
+
+fn paired(flags: &[&str]) -> Result<()> {
+    run(cargo()
+        .args([
+            "run",
+            "--quiet",
+            "--release",
+            "--locked",
+            "--package",
+            "sklearn-bench",
+            "--bin",
+            "sklearn-bench",
+            "--",
+        ])
+        .args(flags))
 }

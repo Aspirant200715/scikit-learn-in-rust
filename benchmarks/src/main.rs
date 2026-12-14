@@ -9,6 +9,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+mod cache;
 mod native;
 mod quality;
 mod report;
@@ -151,6 +152,9 @@ fn worker(job: &Job, reference: Option<&Path>) -> Result<Worker> {
 }
 
 fn main() -> Result<()> {
+    if env::args().nth(1).as_deref() == Some("dataset") {
+        return cache::command(env::args().skip(2));
+    }
     if env::args().nth(1).as_deref() == Some("__worker") {
         let job = serde_json::from_reader(io::stdin())?;
         serde_json::to_writer(io::stdout().lock(), &native::run(&job)?)?;
