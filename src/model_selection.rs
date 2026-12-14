@@ -1,4 +1,4 @@
-//! Reproducible cross-validation and sequential grid search.
+//! Reproducible cross-validation and sequential parameter search.
 //!
 //! Search fits a fresh estimator on each training partition and refits the
 //! winner on all rows. See `docs/model_selection.md` for usage and limitations.
@@ -6,6 +6,9 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::{Array1, Array2, Axis, Labels, Result, compose::MixedData, mt19937::Mt19937};
+
+mod randomized;
+pub use randomized::{RandomizedSearchCV, RandomizedSearchResult};
 
 /// The upstream backend remains accessible when the `full` feature is enabled.
 #[cfg(feature = "full")]
