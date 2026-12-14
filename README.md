@@ -24,7 +24,7 @@ Rust experience required. Pick a question and change one thing at a time:
 
 | Try it in the browser | What to look for |
 |---|---|
-| [📓 Where should the shuttle stop?](https://dmoliveira.github.io/scikit-learn-in-rust/#book-kmeans) | Play the K-means notebook. Pause before the next step and guess where each center will move. |
+| [📓 Where should the shuttle stop?](https://dmoliveira.github.io/scikit-learn-in-rust/#book-kmeans) | Play the K-means notebook. Does adding a fourth stop help as much as adding a third? |
 | [🌐 How does a model draw a boundary?](https://dmoliveira.github.io/scikit-learn-in-rust/#models/knn) | Rotate the 3D surface and change the number of neighbors. Which predictions change first? |
 | [📉 What does regularization cost?](https://dmoliveira.github.io/scikit-learn-in-rust/#lab) | Increase the ridge penalty and watch the fitted line and residuals. |
 | [🧭 Why center the data?](https://dmoliveira.github.io/scikit-learn-in-rust/#projection) | Shift the points and compare PCA with truncated SVD. |

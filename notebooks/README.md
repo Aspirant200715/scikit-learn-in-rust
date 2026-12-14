@@ -33,8 +33,8 @@ in a new Rust cell. The animation uses a self-contained SVG.
 The small [chart crate](src/lib.rs) re-exports `sklearn_rust` and draws
 SVGs from its predictions. All examples use synthetic data.
 For the math behind two of the charts, see the Lean proofs for
-[moving a stop to the mean](../proofs/Streaming.lean#L93-L105) and
-[shrinking a rating toward the city average](../proofs/Streaming.lean#L82-L85).
+[moving a stop to the mean](../proofs/Streaming.lean#L110-L122) and
+[shrinking a rating toward the city average](../proofs/Streaming.lean#L89-L92).
 
 ## Run from a checkout
 
