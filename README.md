@@ -11,11 +11,18 @@
 [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Support via Stripe](https://img.shields.io/badge/Support-Stripe-635bff?logo=stripe&logoColor=white)](https://buy.stripe.com/8x200i8bSgVe3Vl3g8bfO00)
 
-**A personal, experimental Rust project for studying how machine learning works.**
-I’m reimplementing scikit-learn algorithms in Rust to understand the math,
-try different implementations and share what I learn. You can follow along
-or use the examples for your own experiments. APIs and numerical behavior
-are still evolving.
+**An experimental, open-source Rust project for exploring the science behind machine learning.**
+
+The goal is to understand the mathematics behind scikit-learn algorithms,
+explore different implementations, and test ideas on real-world data.
+
+This project is developed collaboratively, with assistance from AI tools.
+It is intended for scientific learning, education, and experimentation.
+APIs and numerical behavior are still evolving.
+
+**Everyone is welcome to [contribute](CONTRIBUTING.md).** Whether you’re
+learning Rust, studying machine learning, improving documentation, or
+exploring new algorithms, there’s room for you here. 🦀
 
 ## 📘 [Start learning on GitHub Pages →](https://dmoliveira.github.io/scikit-learn-in-rust/)
 

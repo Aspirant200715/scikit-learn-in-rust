@@ -1,4 +1,7 @@
-//! An experimental Rust project for exploring classical machine learning.
+//! An experimental, community-driven Rust library for studying machine learning
+//! algorithms. Developed with AI assistance to support scientific learning,
+//! exploration, and collaboration.
+//!
 //! Explore the [interactive playbook](https://dmoliveira.github.io/scikit-learn-in-rust/)
 //! or try a fitted model on your own data:
 //! ```
