@@ -1,4 +1,11 @@
 //! Parallel tree ensembles, weighted voting and stacking with out-of-fold predictions.
+mod histogram;
+pub use histogram::{
+    FittedHistGradientBoostingClassifier, FittedHistGradientBoostingRegressor, HistBoostedTrees,
+    HistBoostingOptions, HistGradientBoostingClassifier, HistGradientBoostingRegressor, HistNode,
+    HistTree,
+};
+
 pub use crate::tree::{
     ClassificationCriterion, MaxFeatures,
     boosting::{
