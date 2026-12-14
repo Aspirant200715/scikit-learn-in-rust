@@ -33,7 +33,7 @@ pub(super) fn preview(capture: &Path, paced: &Path, rate: u64, output: &Path) ->
 
 // A saved prediction must be reproducible with a different target CPU. Never
 // apply a relative tolerance to sample counts, timestamps or integral clocks.
-fn agrees(a: &Value, b: &Value) -> bool {
+pub(super) fn agrees(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) if x.is_f64() && y.is_f64() => {
             (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() <= 1e-9
@@ -90,8 +90,9 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     )?)?;
     ensure!(agrees(&comparison, &saved), "stale load comparison");
     soak::verify(&root.join("unpaced"), false)?;
+    super::bench::paired::archive(root)?;
     println!(
-        "Verified all three forecast streams, drift windows, three load reports and matched windows"
+        "Verified three forecast streams, rate selection, drift by seed, three load reports, matched windows and both optimization studies"
     );
     Ok(())
 }

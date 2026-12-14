@@ -74,6 +74,13 @@ fn quartiles(mut sample: Vec<f64>) -> [f64; 3] {
 }
 
 impl Study {
+    fn load(path: &Path) -> Result<Self> {
+        Ok(serde_json::from_slice(&read_bounded(
+            path,
+            6 * 1024 * 1024,
+        )?)?)
+    }
+
     fn check(&self) -> Result<()> {
         let n = self.pairs.len();
         ensure!(
@@ -163,8 +170,52 @@ impl Study {
 }
 
 pub(in crate::streams) fn review(path: &Path) -> Result<()> {
-    let study: Study = serde_json::from_slice(&read_bounded(path, 6 * 1024 * 1024)?)?;
-    study.print()
+    Study::load(path)?.print()
+}
+
+// Compare saved measurements only by their inputs and numerical results.
+// Rebuilding the binaries or matching old timing values is not a CI check.
+pub(in crate::streams) fn archive(root: &Path) -> Result<()> {
+    let (hash, minutes, polls) = super::input(None)?;
+    let scores = serde_json::to_value(super::scores(minutes, &polls, super::RATE)?)?;
+    let drift = serde_json::to_value(super::drift::run()?)?;
+    for prefix in ["", "scalar-"] {
+        let file = |name: &str| root.join(format!("{prefix}{name}.json"));
+        let old = Report::load(&file("before"))?;
+        let new = Report::load(&file("after"))?;
+        old.compatible(&new, new.sensors.trials.len() as u32)?;
+        let control = Study::load(&file("control"))?;
+        let paired = Study::load(&file("paired"))?;
+        control.check()?;
+        paired.check()?;
+        ensure!(
+            control.baseline_sha256 == control.candidate_sha256
+                && control.baseline_sha256 == paired.candidate_sha256
+                && paired.baseline_sha256 != paired.candidate_sha256
+                && control.pairs.len() == paired.pairs.len(),
+            "mismatched same-build control"
+        );
+        let base = &paired.pairs[0].baseline;
+        let same = &control.pairs[0].baseline;
+        base.compatible(same, same.sensors.trials.len() as u32)?;
+        for r in [&old, &new, base, same] {
+            ensure!(
+                r.events_sha256 == hash
+                    && r.polls_per_pass == polls.len()
+                    && r.eta == super::RATE
+                    && r.system == old.system
+                    && r.quality == old.quality
+                    && r.drift == old.drift,
+                "different inputs or scores for {prefix}trials"
+            );
+        }
+        ensure!(
+            crate::streams::verify::agrees(&scores, &serde_json::to_value(&old.quality)?)
+                && crate::streams::verify::agrees(&drift, &serde_json::to_value(&old.drift)?),
+            "could not reproduce archived {prefix}scores"
+        );
+    }
+    Ok(())
 }
 
 pub(in crate::streams) fn run(settings: Settings) -> Result<()> {
@@ -251,23 +302,8 @@ pub(in crate::streams) fn run(settings: Settings) -> Result<()> {
 #[test]
 fn matched_trials_keep_one_control_binary_and_reject_wrong_order_or_changed_scores() -> Result<()> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/streams");
-    let load = |name| -> Result<Study> {
-        Ok(serde_json::from_slice(&read_bounded(
-            &dir.join(name),
-            6 * 1024 * 1024,
-        )?)?)
-    };
-    let control = load("control.json")?;
-    let mut paired = load("paired.json")?;
-    control.check()?;
-    paired.check()?;
-    assert_eq!(control.baseline_sha256, control.candidate_sha256);
-    assert_eq!(control.baseline_sha256, paired.candidate_sha256);
-    assert_ne!(paired.baseline_sha256, paired.candidate_sha256);
-    assert_eq!(
-        paired.pairs[0].baseline.events_sha256,
-        super::FIXTURE_SHA256
-    );
+    archive(&dir)?;
+    let mut paired = Study::load(&dir.join("paired.json"))?;
     let p = &mut paired.pairs[0];
     std::mem::swap(&mut p.baseline, &mut p.candidate);
     assert!(paired.check().is_err());

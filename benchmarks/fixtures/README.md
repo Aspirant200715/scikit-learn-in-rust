@@ -101,6 +101,39 @@ cargo xtask streams pairs docs/streams/control.json
 cargo xtask streams pairs docs/streams/paired.json
 ```
 
+### Second iteration: predict a single row
+
+For a single dense observation, `fit.predict_one(row)` returns the scalar
+directly. The [previous loop](https://github.com/dmoliveira/scikit-learn-in-rust/commit/06f2fd9)
+allocated a one-element vector for each online and frozen prediction.
+The [new loop](https://github.com/dmoliveira/scikit-learn-in-rust/commit/24067f9)
+borrows the same row. Both check the inputs. Feature generation and model
+updates still allocate.
+
+Use the same build commands as above at `06f2fd9` and `24067f9`, this time
+with `--pairs 8 --repeats 7` for both comparisons. Use the new executable
+twice for the control. Both ran on the same shared M5 Pro with Rust 1.100.1.
+
+| Median B/A [quartiles] | Sensor loop | Seeded load | Wins (sensor / seeded) |
+|---|---:|---:|---:|
+| [Scalar → same](../../docs/streams/scalar-control.json) | 0.997 [0.994, 1.008] | 0.999 [0.995, 1.002] | 3 / 3 |
+| [Vector → scalar](../../docs/streams/scalar-paired.json) | 1.127 [1.118, 1.136] | 1.082 [1.071, 1.086] | 8 / 8 |
+
+The [standalone baseline](../../docs/streams/scalar-before.json) and
+[standalone candidate](../../docs/streams/scalar-after.json) gave 6,042,132
+→ 7,488,702 readings/s and 6,140,067 → 7,142,564 seeded rows/s across seven
+trials each. In both studies, median prediction and update p99 changes
+were zero. Some individual predictions read **0 ns**: the clock did not
+advance between reads. Use total work over elapsed time for this comparison.
+All forecast scores and drift windows matched. Both long paced runs started
+before this second change.
+
+```sh
+cargo xtask streams compare docs/streams/scalar-before.json docs/streams/scalar-after.json --require-equivalent
+cargo xtask streams pairs docs/streams/scalar-control.json
+cargo xtask streams pairs docs/streams/scalar-paired.json
+```
+
 ### What each trial measures
 
 - **Sensor loop:** read and check the log once, then measure whole passes

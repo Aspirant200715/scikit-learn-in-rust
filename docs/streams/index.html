@@ -218,6 +218,12 @@ cargo xtask streams bench --eta 0.1 --compare target/before.json</code></pre>
         <pre><code>cargo xtask streams compare docs/streams/before.json docs/streams/after.json --require-equivalent
 cargo xtask streams pairs docs/streams/paired.json</code></pre>
       </details>
+      <details>
+        <summary>Why return a vector for just one prediction?</summary>
+        <p>We tried returning a single number with <code>predict_one</code>. Skipping one output allocation raised median throughput by 12.7% on the sensor loop and 8.2% on generated rows across <a href="scalar-paired.json">eight paired runs</a>. The <a href="scalar-control.json">same-build control</a> stayed close to 1×. All scores matched.</p>
+        <p>Median paired prediction p99 did not change. Some calls even measured zero nanoseconds: the clock didn’t tick between reads. Throughput over thousands of calls exposed a difference that one timer reading could miss. Both long runs predate this edit.</p>
+        <pre><code>cargo xtask streams pairs docs/streams/scalar-paired.json</code></pre>
+      </details>
       <p>From a checkout, verify the saved experiment, replay every issued prediction or run the seeded reversal. These commands use no live feeds.</p>
       <pre><code>cargo xtask streams verify
 cargo xtask streams replay docs/streams/capture

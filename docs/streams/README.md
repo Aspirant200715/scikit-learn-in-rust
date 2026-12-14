@@ -20,7 +20,7 @@ cargo xtask streams holdout
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`
-reads saved trials. See [the measured SGD optimization](../../benchmarks/fixtures/README.md)
+reads saved trials. See [the two measured optimizations](../../benchmarks/fixtures/README.md)
 for the tradeoff between throughput and tail latency. Use `--capture docs/streams/capture`
 to benchmark this entire overnight recording instead. The development
 sample is a prefix of the recording, not a separate test set.
@@ -56,7 +56,9 @@ all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [drift windows](drift.json) and
 [repeated draws](drift-seeds.json) to the saved results (absolute tolerance
-`1e-9` for model outputs). Counts and integral clocks must match exactly.
+`1e-9` for model outputs). It also reproduces the development scores and
+checks the standalone, paired and control trials for both optimizations.
+Counts and integral clocks must match exactly.
 `replay` prints the summary. Add `--timeline target/targets.json` to export
 the scored rows separately. Replaying the log **preserves** the original
 service times. Checksums detect changed bytes; they don't authenticate a provider.
