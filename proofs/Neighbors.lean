@@ -43,6 +43,18 @@ theorem vote_order (a b scale : Nat) (positive : 0 < scale) :
     scale * a ≤ scale * b ↔ a ≤ b :=
   Nat.mul_le_mul_left_iff positive
 
+-- Pixel differences are signed. Changing the common unit of every pixel
+-- multiplies the squared distance by the square of that unit. In particular
+-- scaling normalized pixels back by 255 preserves exact distance order.
+theorem pixel_units (deltas : List Int) (unit : Int) :
+    (deltas.map (fun d => (unit*d) * (unit*d))).sum =
+      (unit*unit) * (deltas.map (fun d => d*d)).sum := by
+  induction deltas with
+  | nil => simp
+  | cons d ds ih =>
+    simp only [List.map_cons, List.sum_cons, ih]
+    grind
+
 -- Every nonzero-distance neighbor has zero influence when an exact match exists.
 def exactVotes (pairs : List (Nat × Nat)) (label : Nat) : Nat :=
   pairs.countP (fun p => decide (p.1 = 0 ∧ p.2 = label))

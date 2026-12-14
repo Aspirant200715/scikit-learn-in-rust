@@ -21,10 +21,14 @@ pub struct Dataset {
     pub id: &'static str,
     shape: &'static str,
     source: &'static str,
+    terms: &'static str,
     files: &'static [Asset],
 }
 
+const UCI: &str = "UCI · CC BY 4.0";
+
 pub const COVERTYPE: Dataset = Dataset {
+    terms: UCI,
     id: "covertype",
     shape: "581,012 rows × 54 predictors",
     source: "https://archive.ics.uci.edu/dataset/31/covertype",
@@ -36,6 +40,7 @@ pub const COVERTYPE: Dataset = Dataset {
 };
 
 pub const ADULT: Dataset = Dataset {
+    terms: UCI,
     id: "adult",
     shape: "48,842 rows × 14 predictors",
     source: "https://archive.ics.uci.edu/dataset/2/adult",
@@ -54,6 +59,7 @@ pub const ADULT: Dataset = Dataset {
 };
 
 pub const BIKE: Dataset = Dataset {
+    terms: UCI,
     id: "bike",
     shape: "17,379 hourly observations",
     source: "https://archive.ics.uci.edu/dataset/275/bike+sharing+dataset",
@@ -65,6 +71,7 @@ pub const BIKE: Dataset = Dataset {
 };
 
 pub const POKER: Dataset = Dataset {
+    terms: UCI,
     id: "poker",
     shape: "1,025,010 hands × 10 predictors",
     source: "https://archive.ics.uci.edu/dataset/158/poker+hand",
@@ -83,6 +90,7 @@ pub const POKER: Dataset = Dataset {
 };
 
 pub const YEAR: Dataset = Dataset {
+    terms: UCI,
     id: "year",
     shape: "515,345 songs × 90 predictors",
     source: "https://archive.ics.uci.edu/dataset/203/yearpredictionmsd",
@@ -94,6 +102,7 @@ pub const YEAR: Dataset = Dataset {
 };
 
 pub const HIGGS: Dataset = Dataset {
+    terms: UCI,
     id: "higgs",
     shape: "11,000,000 rows × 28 predictors",
     source: "https://archive.ics.uci.edu/dataset/280/higgs",
@@ -105,6 +114,7 @@ pub const HIGGS: Dataset = Dataset {
 };
 
 pub const SUSY: Dataset = Dataset {
+    terms: UCI,
     id: "susy",
     shape: "5,000,000 rows × 18 predictors",
     source: "https://archive.ics.uci.edu/dataset/279/susy",
@@ -115,7 +125,67 @@ pub const SUSY: Dataset = Dataset {
     }],
 };
 
-const CATALOG: &[Dataset] = &[COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY];
+pub const MNIST: Dataset = Dataset {
+    id: "mnist",
+    shape: "70,000 images × 784 pixels",
+    source: "https://www.tensorflow.org/datasets/catalog/mnist",
+    terms: "LeCun, Cortes & Burges · see original MNIST attribution and terms",
+    files: &[
+        Asset {
+            url: "https://storage.googleapis.com/cvdf-datasets/mnist/train-images-idx3-ubyte.gz",
+            bytes: 9_912_422,
+            sha256: "440fcabf73cc546fa21475e81ea370265605f56be210a4024d2ca8f203523609",
+        },
+        Asset {
+            url: "https://storage.googleapis.com/cvdf-datasets/mnist/train-labels-idx1-ubyte.gz",
+            bytes: 28_881,
+            sha256: "3552534a0a558bbed6aed32b30c495cca23d567ec52cac8be1a0730e8010255c",
+        },
+        Asset {
+            url: "https://storage.googleapis.com/cvdf-datasets/mnist/t10k-images-idx3-ubyte.gz",
+            bytes: 1_648_877,
+            sha256: "8d422c7b0a1c1c79245a5bcf07fe86e33eeafee792b84584aec276f5a2dbc4e6",
+        },
+        Asset {
+            url: "https://storage.googleapis.com/cvdf-datasets/mnist/t10k-labels-idx1-ubyte.gz",
+            bytes: 4_542,
+            sha256: "f7ae60f92e00ec6debd23a6088c31dbd2371eca3ffa0defaefb259924204aec6",
+        },
+    ],
+};
+
+pub const FASHION: Dataset = Dataset {
+    id: "fashion-mnist",
+    shape: "70,000 images × 784 pixels",
+    source: "https://github.com/zalandoresearch/fashion-mnist",
+    terms: "Zalando SE · MIT (see upstream LICENSE)",
+    files: &[
+        Asset {
+            url: "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion/train-images-idx3-ubyte.gz",
+            bytes: 26_421_880,
+            sha256: "3aede38d61863908ad78613f6a32ed271626dd12800ba2636569512369268a84",
+        },
+        Asset {
+            url: "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion/train-labels-idx1-ubyte.gz",
+            bytes: 29_515,
+            sha256: "a04f17134ac03560a47e3764e11b92fc97de4d1bfaf8ba1a3aa29af54cc90845",
+        },
+        Asset {
+            url: "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion/t10k-images-idx3-ubyte.gz",
+            bytes: 4_422_102,
+            sha256: "346e55b948d973a97e58d2351dde16a484bd415d4595297633bb08f03db6a073",
+        },
+        Asset {
+            url: "https://raw.githubusercontent.com/zalandoresearch/fashion-mnist/master/data/fashion/t10k-labels-idx1-ubyte.gz",
+            bytes: 5_148,
+            sha256: "67da17c76eaffca5446c3361aaab5c3cd6d1c2608764d35dfb1850b086bf8dd5",
+        },
+    ],
+};
+
+const CATALOG: &[Dataset] = &[
+    COVERTYPE, ADULT, BIKE, POKER, YEAR, HIGGS, SUSY, MNIST, FASHION,
+];
 const CACHE: &str = "target/datasets";
 
 impl Asset {
@@ -209,8 +279,8 @@ pub fn command(args: impl Iterator<Item = String>) -> Result<()> {
             println!("cargo xtask dataset list | fetch NAME | verify NAME");
             for dataset in CATALOG {
                 println!(
-                    "\n{} · {} · UCI · CC BY 4.0\n{}",
-                    dataset.id, dataset.shape, dataset.source
+                    "\n{} · {} · {}\n{}",
+                    dataset.id, dataset.shape, dataset.terms, dataset.source
                 );
                 for (file, path) in dataset.paths() {
                     println!(

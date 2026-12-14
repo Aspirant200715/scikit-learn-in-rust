@@ -190,9 +190,14 @@ function display(report) {
   const date=new Date(report.unix_seconds*1000).toISOString().slice(0,10);
   el("run").textContent=`${date} · ${first.threads} thread${first.threads===1?"":"s"} per engine · median of ${first.repeats} · seed ${first.seed}${report.quick?" · quick run":""}`;
   el("system").textContent=`${report.system} · ${report.reference}`;
-  if (first.dataset) el("provenance").textContent=`${first.dataset.source} · UCI, CC BY 4.0. Dummy predictions use only training labels. See the raw trials for file hashes.`;
+  if (first.dataset) {
+    const note=el("provenance");
+    note.replaceChildren();
+    add(note,"a","Dataset source").href=first.dataset.source;
+    note.append(` · ${first.dataset.terms}. Dummy predictions use only training labels. See the raw trials for file hashes.`);
+  }
   el("command").textContent=`cargo xtask benchmark ${cases.length===1?first.case:"all"}`+
-    (report.quick?" --quick":["covertype","year","higgs","susy"].includes(first.case)?` --train-rows ${first.train}`:"")+
+    (report.quick?" --quick":first.train_prefix?` --train-rows ${first.train_prefix}`:"")+
     (first.case==="susy"&&first.features===8?" --low-level":"")+
     (first.batch_rows?` --batch-rows ${first.batch_rows}`:"")+(first.average?" --average":"")+
     (first.threads===1?"":` --threads ${first.threads}`)+
@@ -228,8 +233,9 @@ function display(report) {
     el("quality").replaceChildren();
     el("dummy").hidden=!c.dataset;
     for(const s of c.scores) {
-      const tr=row(el("quality"),`${s.name} ${s.higher_is_better?"↑":"↓"}`,s.rust.toFixed(5),s.python.toFixed(5));
-      if (s.dummy!=null) add(tr,"td",s.dummy.toFixed(5));
+      const show=s.name.endsWith(" errors")?integer:v=>v.toFixed(5);
+      const tr=row(el("quality"),`${s.name} ${s.higher_is_better?"↑":"↓"}`,show(s.rust),show(s.python));
+      if (s.dummy!=null) add(tr,"td",show(s.dummy));
     }
     el("agreement").textContent=c.comparison.name+": "+Number(c.comparison.value.toPrecision(5));
     if (c.comparison.test_counts)

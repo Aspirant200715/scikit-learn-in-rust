@@ -234,6 +234,42 @@ tests whether training resumes correctly. Changing the seed is a
 negative control: with fixed input order and zero initialization it
 should have no effect. These runs do not estimate variation across splits.
 
+#### MNIST and Fashion-MNIST: how does the same classifier handle different images?
+
+```sh
+cargo xtask dataset fetch mnist
+cargo xtask dataset fetch fashion-mnist
+cargo xtask benchmark mnist --threads 8 --repeats 3
+cargo xtask benchmark fashion-mnist --threads 8 --repeats 3
+cargo xtask benchmark mnist-knn --threads 8 --repeats 3
+cargo xtask benchmark fashion-mnist-knn --threads 8 --repeats 3
+```
+
+The first two runs use one epoch of averaged, unshuffled one-vs-rest
+logistic SGD. The `-knn` runs use exact Euclidean search with five
+uniform votes. Each full k-NN pass compares **600 million pairs**. Try
+`--quick` first (1,000 training images), or `--train-rows 10000` for
+an intermediate step. Set `--output` to keep separate reports.
+
+[MNIST](https://www.tensorflow.org/datasets/catalog/mnist) by LeCun,
+Cortes and Burges contains handwritten digits. [Fashion-MNIST](https://github.com/zalandoresearch/fashion-mnist)
+by Xiao, Rasul and Vollgraf (Zalando SE, [MIT](https://github.com/zalandoresearch/fashion-mnist/blob/master/LICENSE))
+contains clothing and accessories. The download pins match TensorFlow
+Datasets. Allow about 42 MiB for both downloads and 420 MiB for a full
+temporary split. The [IDX reader](benchmarks/src/real/idx.rs) checks
+magic numbers, counts, 28 × 28 dimensions, payload lengths and class
+IDs before converting pixels to `f64` divided by 255. [Lean checks the
+distance scaling identity](proofs/Neighbors.lean) in exact arithmetic;
+floating-point ties at the fifth neighbor can still affect predictions.
+
+Use the original 60,000 training images or a prefix. All 10,000 official
+test images stay in file order. k-NN receives at most 256 queries per
+call, including a final 16-row batch. Timing covers all 40 calls. The
+fitted model retains the training images. Compare per-class error counts
+with each class's test count and the training majority. For Fashion-MNIST,
+IDs 0–9 mean T-shirt/top, trouser, pullover, dress, coat, sandal, shirt,
+sneaker, bag and ankle boot.
+
 ### Seven default experiments
 
 The same [Rust data generator](benchmarks/src/data.rs) runs in both workers.
@@ -309,9 +345,10 @@ exercise rounding, memory layouts and solver tolerances.
    Rayon, BLAS and OpenMP thread limits and the Python forest job count.
    This is a requested budget, not CPU affinity. Some operations are serial.
 2. **Time.** Each phase has one profiled warm-up. The [same Rust clock](benchmarks/src/lib.rs)
-   then measures fresh estimator construction and fitting, or a batch call
-   on the final fitted model. Inference uses `predict`, `predict_proba` for
-   churn, `transform` for scaling and `score_samples` for density. Estimator
+   then measures fitting a fresh model or inference on the final fitted
+   model. For batched runs it sums the estimator calls for a complete pass.
+   Inference uses `predict`, `predict_proba` for binary probability models,
+   `transform` for scaling and `score_samples` for density. Estimator
    validation, internal copies and result allocation count. Startup, imports,
    generating arrays, moving them into NumPy, dropping prior results, extracting
    predictions and scoring are outside the timers. Throughput is rows divided
@@ -321,7 +358,8 @@ exercise rounding, memory layouts and solver tolerances.
    output still alive. Sampling stops before timed trials. Peak includes
    runtime, libraries, inputs and allocator pages; extra is peak minus that
    phase's baseline. The test phase starts after releasing caller-owned training
-   inputs, with the fitted model and test batch present. Models may retain
+   inputs, with the fitted model and any dense test input present. For
+   streamed inputs, batch buffers are allocated during the pass. Models may retain
    data, and allocators can retain pages. A zero increase can reflect reuse
    or a missed short peak. This measures the worker, not the whole machine,
    helper processes or serialized model size.

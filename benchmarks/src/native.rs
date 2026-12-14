@@ -1,7 +1,7 @@
 use anyhow::{Context, Error, Result};
 use sklearn_bench::{Case, Request, Worker, measure, measure_passes, training_batches};
 use sklearn_rust::{
-    Matrix,
+    Labels, Matrix,
     cluster::{CentroidInit, KMeans},
     ensemble::RandomForestRegressor,
     linear_model::{
@@ -128,6 +128,36 @@ fn online(request: &Request) -> Result<Worker> {
     })
 }
 
+fn batch_classifier<M>(
+    request: &Request,
+    x: Matrix,
+    y: Labels,
+    fit: impl Fn(&Matrix, &Labels) -> sklearn_rust::Result<M>,
+    predict: impl Fn(&M, &Matrix) -> sklearn_rust::Result<Labels>,
+) -> Result<Worker> {
+    let job = &request.job;
+    let (fit, model) = measure(job.train, job.repeats, || fit(&x, &y).map_err(Error::msg))?;
+    drop((x, y));
+    let (inference, predictions) = sklearn_bench::predict_batches(
+        request,
+        "rust",
+        std::convert::identity,
+        |batch| predict(&model, batch).map_err(Error::msg),
+        |labels| {
+            Ok(labels
+                .into_iter()
+                .map(u8::try_from)
+                .collect::<Result<_, _>>()?)
+        },
+    )?;
+    Ok(Worker {
+        fit,
+        inference,
+        predictions,
+        versions: None,
+    })
+}
+
 pub fn run(request: &Request) -> Result<Worker> {
     if request.job.case.online() {
         return online(request);
@@ -138,36 +168,25 @@ pub fn run(request: &Request) -> Result<Worker> {
     let (x, y) = request.split(true)?;
     match request.job.case {
         Case::Higgs | Case::Susy => unreachable!(),
-        Case::Poker => {
-            let job = &request.job;
-            let y = y.mapv_into_any(|v| v as usize);
-            let (fit, tree) = measure(job.train, job.repeats, || {
+        Case::MnistKnn | Case::FashionMnistKnn => batch_classifier(
+            request,
+            x,
+            y.mapv_into_any(|v| v as usize),
+            |x, y| KNeighborsClassifier::new().fit(x, y),
+            |m, q| m.predict(q),
+        ),
+        Case::Poker => batch_classifier(
+            request,
+            x,
+            y.mapv_into_any(|v| v as usize),
+            |x, y| {
                 DecisionTreeClassifier::new()
                     .with_max_depth(Some(12))
-                    .with_random_state(job.seed.into())
-                    .fit(&x, &y)
-                    .map_err(Error::msg)
-            })?;
-            drop((x, y));
-            let inference = sklearn_bench::predict_batches(
-                request,
-                "rust",
-                std::convert::identity,
-                |batch| tree.predict(batch).map_err(Error::msg),
-                |labels| {
-                    Ok(labels
-                        .into_iter()
-                        .map(u8::try_from)
-                        .collect::<Result<_, _>>()?)
-                },
-            )?;
-            Ok(Worker {
-                fit,
-                inference,
-                predictions: Vec::new(),
-                versions: None,
-            })
-        }
+                    .with_random_state(request.job.seed.into())
+                    .fit(x, y)
+            },
+            |m, q| m.predict(q),
+        ),
         Case::Ridge | Case::Bike | Case::Year => bench(
             request,
             (x, y),
@@ -198,7 +217,7 @@ pub fn run(request: &Request) -> Result<Worker> {
             |m, q| m.predict(q),
             |p| p.mapv(|v| v as f64).to_vec(),
         ),
-        Case::Covertype => {
+        Case::Covertype | Case::Mnist | Case::FashionMnist => {
             let classifier = sgd(request.job.seed, true);
             bench(
                 request,

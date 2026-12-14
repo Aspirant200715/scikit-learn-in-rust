@@ -47,7 +47,7 @@ struct Args {
     /// Cap synthetic splits at 2,048/256 or use a 1,000-row public training prefix.
     #[arg(long)]
     quick: bool,
-    /// Training prefix (at least 1,000) for covertype, year or online SGD. Test rows stay fixed.
+    /// Training prefix (at least 1,000) for covertype, year, online SGD or images. Test rows stay fixed.
     #[arg(long, conflicts_with_all=["quick", "publish"])]
     train_rows: Option<NonZeroUsize>,
     /// Stream updates for both online classifiers (default 8,192), or Rust Ridge on year.
@@ -193,7 +193,7 @@ fn main() -> Result<()> {
         "--low-level requires susy"
     );
     ensure!(!args.average || online, "--average requires online SGD");
-    let prefix = online || matches!(args.case, Some(Case::Covertype | Case::Year));
+    let prefix = args.case.is_some_and(Case::prefix);
     ensure!(
         args.batch_rows.is_none() || online || args.case == Some(Case::Year),
         "--batch-rows requires year or online SGD"
@@ -201,7 +201,7 @@ fn main() -> Result<()> {
     if let Some(rows) = args.train_rows {
         ensure!(
             prefix,
-            "--train-rows requires covertype, year or online SGD"
+            "--train-rows requires covertype, year, online SGD or images"
         );
         let max = args.case.unwrap().spec().3;
         ensure!(

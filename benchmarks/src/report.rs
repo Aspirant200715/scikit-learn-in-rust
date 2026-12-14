@@ -34,6 +34,8 @@ pub struct Experiment {
     dataset: Option<&'static crate::cache::Dataset>,
     #[serde(skip_serializing_if = "Option::is_none")]
     prepare_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    train_prefix: Option<usize>,
     rust: Measurements,
     python: Measurements,
     fit_ratio: f64,
@@ -68,6 +70,7 @@ impl Experiment {
         };
         Self {
             dataset: crate::real::source(job.case),
+            train_prefix: (job.case.prefix() && job.train < job.case.spec().3).then_some(job.train),
             prepare_ms,
             job,
             name,

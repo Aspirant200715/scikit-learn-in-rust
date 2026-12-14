@@ -7,7 +7,7 @@ use sklearn_rust::{Axis, Matrix, Vector, array};
 use std::{fs::File, io::Read, path::PathBuf};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Case {
     Ridge,
     Logistic,
@@ -23,6 +23,10 @@ pub enum Case {
     Year,
     Higgs,
     Susy,
+    Mnist,
+    FashionMnist,
+    MnistKnn,
+    FashionMnistKnn,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -72,6 +76,21 @@ impl Request {
 }
 
 impl Case {
+    pub fn images(self) -> bool {
+        matches!(
+            self,
+            Self::Mnist | Self::FashionMnist | Self::MnistKnn | Self::FashionMnistKnn
+        )
+    }
+
+    pub fn image_knn(self) -> bool {
+        matches!(self, Self::MnistKnn | Self::FashionMnistKnn)
+    }
+
+    pub fn prefix(self) -> bool {
+        self.online() || self.images() || matches!(self, Self::Covertype | Self::Year)
+    }
+
     pub fn online(self) -> bool {
         matches!(self, Self::Higgs | Self::Susy)
     }
@@ -199,6 +218,24 @@ impl Case {
                 500_000,
                 18,
             ),
+            Self::Mnist | Self::FashionMnist | Self::MnistKnn | Self::FashionMnistKnn => {
+                let name = match self {
+                    Self::Mnist | Self::MnistKnn => "MNIST",
+                    _ => "Fashion-MNIST",
+                };
+                let (model, settings) = if self.image_knn() {
+                    (
+                        "KNeighborsClassifier",
+                        "Exact Euclidean, k = 5, uniform vote, 256 queries per batch",
+                    )
+                } else {
+                    (
+                        "SGDClassifier",
+                        "One-vs-rest log loss, L2 α = 1e-4, constant η = 0.01, one averaged epoch",
+                    )
+                };
+                (name, model, settings, 60_000, 10_000, 784)
+            }
         }
     }
 

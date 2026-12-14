@@ -87,6 +87,10 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
             ]
         }
         Case::Digits
+        | Case::Mnist
+        | Case::MnistKnn
+        | Case::FashionMnist
+        | Case::FashionMnistKnn
         | Case::Logistic
         | Case::Covertype
         | Case::Adult
@@ -148,6 +152,30 @@ fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
                 true,
                 metrics::balanced_accuracy_score(&y, &labels).map_err(Error::msg)?,
             ));
+            if job.case.images() {
+                const ERRORS: [&str; 10] = [
+                    "Class 0 errors",
+                    "Class 1 errors",
+                    "Class 2 errors",
+                    "Class 3 errors",
+                    "Class 4 errors",
+                    "Class 5 errors",
+                    "Class 6 errors",
+                    "Class 7 errors",
+                    "Class 8 errors",
+                    "Class 9 errors",
+                ];
+                let mut counts = [0_usize; 10];
+                for (&actual, &predicted) in y.iter().zip(&labels) {
+                    counts[actual] += usize::from(actual != predicted);
+                }
+                scores.extend(
+                    ERRORS
+                        .into_iter()
+                        .zip(counts)
+                        .map(|(name, n)| (name, false, n as f64)),
+                );
+            }
             scores
         }
         Case::Kmeans => {
@@ -229,7 +257,12 @@ pub fn compare(
     let diff = rust.iter().zip(python).map(|(a, b)| (a - b).abs());
     let (name, value) = match job.case {
         Case::Kmeans => ("Partition ARI", partition(rust, python).0),
-        Case::Digits | Case::Covertype => (
+        Case::Digits
+        | Case::Covertype
+        | Case::Mnist
+        | Case::MnistKnn
+        | Case::FashionMnist
+        | Case::FashionMnistKnn => (
             "Label agreement",
             diff.filter(|&v| v == 0.).count() as f64 / job.test as f64,
         ),
@@ -244,7 +277,13 @@ pub fn compare(
         Comparison {
             name,
             value,
-            test_counts: None,
+            test_counts: job.case.images().then(|| {
+                let mut counts = vec![0; 10];
+                for &label in truth {
+                    counts[label as usize] += 1;
+                }
+                counts
+            }),
         },
     ))
 }

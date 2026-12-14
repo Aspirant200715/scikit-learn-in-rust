@@ -43,20 +43,21 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
             "linear_model"
         }
         Case::Digits => "neighbors",
+        Case::MnistKnn | Case::FashionMnistKnn => {
+            kwargs.set_item("algorithm", "brute")?;
+            "neighbors"
+        }
         Case::Poker => {
             kwargs.set_item("max_depth", 12)?;
             kwargs.set_item("random_state", job.seed)?;
             "tree"
         }
-        Case::Covertype | Case::Higgs | Case::Susy => {
+        Case::Covertype | Case::Higgs | Case::Susy | Case::Mnist | Case::FashionMnist => {
             kwargs.set_item("loss", "log_loss")?;
             kwargs.set_item("learning_rate", "constant")?;
             kwargs.set_item("eta0", 0.01)?;
             kwargs.set_item("max_iter", 1)?;
-            kwargs.set_item(
-                "average",
-                job.average.unwrap_or(job.case == Case::Covertype),
-            )?;
+            kwargs.set_item("average", job.average.unwrap_or(!job.case.online()))?;
             kwargs.set_item("shuffle", false)?;
             kwargs.set_item("tol", py.None())?;
             kwargs.set_item("random_state", job.seed)?;
@@ -116,7 +117,15 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
         let (x, y) = request.split(true)?;
         let mut inputs = vec![x.into_pyarray(py).into_any()];
         match job.case {
-            Case::Digits | Case::Logistic | Case::Covertype | Case::Adult | Case::Poker => {
+            Case::Digits
+            | Case::Logistic
+            | Case::Covertype
+            | Case::Adult
+            | Case::Poker
+            | Case::Mnist
+            | Case::MnistKnn
+            | Case::FashionMnist
+            | Case::FashionMnistKnn => {
                 inputs.push(y.mapv_into_any(|v| v as usize).into_pyarray(py).into_any())
             }
             Case::Ridge | Case::Forest | Case::Bike | Case::Year => {
@@ -131,8 +140,8 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
                 .call_method1("fit", &inputs)?)
         })?
     };
-    if job.case == Case::Poker {
-        let inference = sklearn_bench::predict_batches(
+    if job.case == Case::Poker || job.case.image_knn() {
+        let (inference, predictions) = sklearn_bench::predict_batches(
             request,
             "python",
             |x| x.into_pyarray(py),
@@ -142,7 +151,7 @@ fn run(py: Python<'_>, request: &Request) -> Result<Worker> {
         return Ok(Worker {
             fit,
             inference,
-            predictions: Vec::new(),
+            predictions,
             versions: Some(versions),
         });
     }

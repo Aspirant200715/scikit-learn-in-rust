@@ -1,5 +1,5 @@
 //! Prepare one immutable train/test pair for both engines, before either clock.
-use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, HIGGS, POKER, SUSY, YEAR};
+use crate::cache::{ADULT, BIKE, COVERTYPE, Dataset, FASHION, HIGGS, MNIST, POKER, SUSY, YEAR};
 use anyhow::{Error, Result, ensure};
 use flate2::read::{GzDecoder, MultiGzDecoder};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
@@ -17,6 +17,7 @@ use tempfile::TempDir;
 
 mod adult;
 mod bike;
+mod idx;
 mod numeric;
 pub mod poker;
 
@@ -29,6 +30,8 @@ pub fn source(case: Case) -> Option<&'static Dataset> {
         Case::Year => Some(&YEAR),
         Case::Higgs => Some(&HIGGS),
         Case::Susy => Some(&SUSY),
+        Case::Mnist | Case::MnistKnn => Some(&MNIST),
+        Case::FashionMnist | Case::FashionMnistKnn => Some(&FASHION),
         _ => None,
     }
 }
@@ -105,6 +108,7 @@ impl Split {
 
 pub fn prepare(job: &Job) -> Result<Option<Prepared>> {
     let split = match job.case {
+        case if case.images() => idx::load(job, source(case).expect("image dataset"))?,
         Case::Higgs | Case::Susy => {
             let dataset = source(job.case).expect("online datasets have a cache entry");
             return Ok(Some(numeric::prepare(
