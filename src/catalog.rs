@@ -6,4 +6,3 @@ pub use ferrolearn_datasets as datasets;
 pub use ferrolearn_kernel as gaussian_process;
 #[doc(inline)]
 pub use ferrolearn_sparse as sparse;
-

@@ -33,6 +33,7 @@ Rust experience required. Pick a question and change one thing at a time:
 [All visual notebooks](https://dmoliveira.github.io/scikit-learn-in-rust/#notebooks) ·
 [3D model gallery](https://dmoliveira.github.io/scikit-learn-in-rust/#models) ·
 [Estimator finder](https://dmoliveira.github.io/scikit-learn-in-rust/#catalog) ·
+[What has been tested?](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/) ·
 [Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/)
 
 ## 📓 Three-minute Rust notebooks
@@ -199,6 +200,7 @@ library independently of the tooling and Python extension.
 
 ```sh
 cargo xtask catalog                   # Compile the core and full Rust inventory
+cargo xtask reliability               # Check the evidence behind each mapped path
 cargo xtask notebooks                 # Run Rust cells and check their saved charts
 cargo xtask site                      # Build the playbook and Rust API
 cargo xtask lessons                   # Run the displayed Rust programs
@@ -1057,8 +1059,14 @@ selectors and meta-estimators. It does **not** imply full Python API or numerica
 
 | Implementation | Paths | Examples |
 |---|---:|---|
-| Rust core in this repository | 164 | All 35 linear model, 19 preprocessing, 14 decomposition, 14 clustering, 6 manifold and 4 cross-decomposition paths, random projections, iterative and KNN imputation, feature selection, label spreading, QDA, random forests, weighted voting, TF-IDF |
-| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 43 | Histogram boosting, kernel SVMs, neural networks, pipelines, model selection |
+| Rust core in this repository | 205 | Linear models, clustering, histogram boosting, support vector machines, neural networks, mixtures, typed pipelines and model selection |
+| [FerroLearn](https://github.com/dollspace-gay/ferrolearn) Rust integrations | 2 | Gaussian process classifier and regressor |
+
+Start with [mixed columns and cross-validation](docs/model_selection.md),
+[saving and reloading a fitted workflow](docs/native-workflow.md), or
+[a two-coordinate SVM step](docs/svm.md). The
+[coverage guide](docs/coverage.md) separates options, input formats,
+numerical checks and persistence, including how to reach the older backends.
 
 For the FerroLearn integrations install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and enable `full`:
@@ -1079,9 +1087,9 @@ estimators remain available via `sklearn_rust::neighbors::backend`.
   including [sparse text and held-out handwritten digits](tests/test_text.py).
 - [Lean 4](proofs/) checks identities behind [shard merging, fourth moments and covariance shrinkage](proofs/Streaming.lean), clustering,
   [KD-tree pruning, voting and local density](proofs/Neighbors.lean),
-  [tree split gains, forest averaging and residual shrinkage](proofs/Baselines.lean),
+  [tree split gains, histogram Newton steps, shared leaves and forest averaging](proofs/Baselines.lean),
   [naive Bayes likelihoods and Gaussian discriminants](proofs/NaiveBayes.lean),
-  [kernel centering and weighted dual regression](proofs/Kernels.lean) and
+  [kernel centering, weighted dual regression and SVM updates](proofs/Kernels.lean) and
   [coordinate minimization and block inversion](proofs/Coordinate.lean).
   The proofs cover mathematical properties, not Rust floating-point execution.
 - [Contributing](CONTRIBUTING.md) · Next: more reference datasets, sparse classifiers

@@ -8,9 +8,9 @@ mod variational;
 use variational::Prior;
 
 #[cfg(feature = "full")]
-pub use ferrolearn_cluster as backend;
-#[cfg(feature = "full")]
 pub use backend::{BayesianCovType, CovarianceType};
+#[cfg(feature = "full")]
+pub use ferrolearn_cluster as backend;
 
 /// Maximum-likelihood EM with one full covariance per component.
 #[derive(Clone, Copy, Debug)]

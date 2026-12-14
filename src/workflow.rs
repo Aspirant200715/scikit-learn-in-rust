@@ -346,7 +346,7 @@ impl Workflow {
         if total == 0. || !total.is_finite() {
             return Err("undefined score");
         }
-        let score = crate::metrics::r2_score(&data.target, &predictions)?;
+        let score = crate::metrics::native::r2_score(&data.target, &predictions)?;
         if !score.is_finite() {
             return Err("undefined score");
         }

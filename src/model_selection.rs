@@ -9,10 +9,11 @@ use crate::{Array1, Array2, Axis, Labels, Result, compose::MixedData, mt19937::M
 
 mod classification;
 mod randomized;
-mod threshold;
+#[path = "model_selection/threshold.rs"]
+mod thresholds;
 pub(crate) use classification::cross_fit;
 pub use randomized::{RandomizedSearchCV, RandomizedSearchResult};
-pub use threshold::{
+pub use thresholds::{
     FittedThresholdClassifier, FixedThresholdClassifier, TunedThresholdClassifierCV,
     TunedThresholdResult,
 };

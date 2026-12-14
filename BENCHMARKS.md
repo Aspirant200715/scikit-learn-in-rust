@@ -5,7 +5,7 @@
 [Interactive charts](https://dmoliveira.github.io/scikit-learn-in-rust/benchmarks/) ·
 [All scores and ratios](docs/benchmarks/README.md) ·
 [CSV](docs/benchmarks/report.csv) · [Raw trials and environment](docs/benchmarks/report.json) ·
-[Learner evidence dashboard](docs/reliability/index.html) · [Scaling lessons](#scaling-lessons)
+[Learner evidence dashboard](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/) · [Scaling lessons](#scaling-lessons)
 
 From a checkout with stable Rust and [uv](https://docs.astral.sh/uv/), run:
 
@@ -449,7 +449,7 @@ training matrix, never a dense user-by-movie table.
 
 ### Scaling experiments
 
-The [scaling notebook](docs/scaling.md) compares matched revisions on
+The [scaling guide](docs/scaling.md) compares matched revisions on
 Covertype and both image sets, then varies sample count and thread budget
 at a fixed streaming batch size. [Dense kernel measurements](docs/profile-dense.md)
 break down allocations, blocking and tree traversal on smaller fixtures.
