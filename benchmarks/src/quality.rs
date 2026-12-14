@@ -1,0 +1,228 @@
+//! One scoring path for both engines. Only predictions leave the timed workers.
+use anyhow::{Error, Result, ensure};
+use serde::Serialize;
+use sklearn_bench::{Case, Job, packages};
+use sklearn_rust::{Labels, Vector, metrics::native as metrics};
+
+#[derive(Serialize)]
+pub struct Score {
+    pub name: &'static str,
+    pub higher_is_better: bool,
+    pub rust: f64,
+    pub python: f64,
+}
+
+#[derive(Serialize)]
+pub struct Comparison {
+    pub name: &'static str,
+    pub value: f64,
+}
+
+// Pair counts are invariant to permutations of the four zone IDs.
+fn partition(a: &[f64], b: &[f64]) -> (f64, f64) {
+    let mut counts = [[0.; 4]; 4];
+    let mut rows = [0.; 4];
+    let mut cols = [0.; 4];
+    for (&x, &y) in a.iter().zip(b) {
+        counts[x as usize][y as usize] += 1.;
+        rows[x as usize] += 1.;
+        cols[y as usize] += 1.;
+    }
+    let pairs = |n: f64| n * (n - 1.) / 2.;
+    let joint: f64 = counts.iter().flatten().copied().map(pairs).sum();
+    let x: f64 = rows.into_iter().map(pairs).sum();
+    let y: f64 = cols.into_iter().map(pairs).sum();
+    let chance = x * y / pairs(a.len() as f64);
+    let max = (x + y) / 2.;
+    let ari = if max == chance {
+        1.
+    } else {
+        (joint - chance) / (max - chance)
+    };
+    let purity = (0..4)
+        .map(|j| counts.iter().map(|r| r[j]).fold(0., f64::max))
+        .sum::<f64>()
+        / a.len() as f64;
+    (ari, purity)
+}
+
+type Metric = (&'static str, bool, f64);
+
+fn score(job: &Job, truth: &Vector, pred: &[f64]) -> Result<Vec<Metric>> {
+    let width = match job.case {
+        Case::Scale => job.features,
+        Case::Logistic => 2,
+        _ => 1,
+    };
+    ensure!(
+        pred.len() == job.test * width && pred.iter().all(|v| v.is_finite()),
+        "invalid prediction shape or values for {:?}",
+        job.case
+    );
+    let n = job.test as f64;
+    let metrics = match job.case {
+        Case::Ridge | Case::Forest => {
+            let p = Vector::from_vec(pred.to_vec());
+            vec![
+                (
+                    "RMSE",
+                    false,
+                    metrics::root_mean_squared_error(truth, &p).map_err(Error::msg)?,
+                ),
+                (
+                    "MAE",
+                    false,
+                    metrics::mean_absolute_error(truth, &p).map_err(Error::msg)?,
+                ),
+                (
+                    "R²",
+                    true,
+                    metrics::r2_score(truth, &p).map_err(Error::msg)?,
+                ),
+            ]
+        }
+        Case::Digits | Case::Logistic => {
+            let y = truth.mapv(|v| v as usize);
+            let mut scores = vec![];
+            let labels = if job.case == Case::Logistic {
+                let probabilities = pred.as_chunks::<2>().0;
+                let mut loss = 0.;
+                for (p, &class) in probabilities.iter().zip(&y) {
+                    ensure!(
+                        p.iter().all(|v| (0.0..=1.0).contains(v))
+                            && (p[0] + p[1] - 1.).abs() < 1e-10,
+                        "invalid probabilities"
+                    );
+                    loss -= p[class].max(f64::EPSILON).ln();
+                }
+                scores.push(("Log loss", false, loss / n));
+                Labels::from_iter(probabilities.iter().map(|p| usize::from(p[1] > p[0])))
+            } else {
+                ensure!(
+                    pred.iter()
+                        .all(|&v| v.fract() == 0. && (0.0..10.0).contains(&v)),
+                    "invalid digit"
+                );
+                Labels::from_iter(pred.iter().map(|&v| v as usize))
+            };
+            scores.push((
+                "Accuracy",
+                true,
+                metrics::accuracy_score(&y, &labels).map_err(Error::msg)?,
+            ));
+            let f1 = |class| metrics::f1_score(&y, &labels, class).map_err(Error::msg);
+            if job.case == Case::Digits {
+                scores.push((
+                    "Macro F1",
+                    true,
+                    (0..10).map(f1).sum::<Result<f64>>()? / 10.,
+                ));
+            } else {
+                scores.push(("F1", true, f1(1)?));
+            }
+            scores.push((
+                "Balanced accuracy",
+                true,
+                metrics::balanced_accuracy_score(&y, &labels).map_err(Error::msg)?,
+            ));
+            scores
+        }
+        Case::Kmeans => {
+            ensure!(
+                pred.iter()
+                    .all(|&v| v.fract() == 0. && (0.0..4.0).contains(&v)),
+                "invalid cluster ID"
+            );
+            let (ari, purity) = partition(truth.as_slice().unwrap(), pred);
+            vec![("Adjusted Rand", true, ari), ("Purity", true, purity)]
+        }
+        Case::Kde => {
+            let mae = truth
+                .iter()
+                .zip(pred)
+                .map(|(&a, &b)| (a - b).abs())
+                .sum::<f64>()
+                / n;
+            vec![
+                ("Mean log density", true, pred.iter().sum::<f64>() / n),
+                ("Log density MAE", false, mae),
+            ]
+        }
+        Case::Scale => {
+            let (mut mean, mut std) = (0_f64, 0_f64);
+            for j in 0..width {
+                let col = pred[j..].iter().step_by(width);
+                let mu = col.clone().sum::<f64>() / n;
+                let variance = col.map(|v| (v - mu).powi(2)).sum::<f64>() / n;
+                mean = mean.max(mu.abs());
+                std = std.max((variance.sqrt() - 1.).abs());
+            }
+            vec![("Max |mean|", false, mean), ("Max |std − 1|", false, std)]
+        }
+    };
+    ensure!(
+        metrics.iter().all(|(_, _, v)| v.is_finite()),
+        "non-finite quality metric"
+    );
+    Ok(metrics)
+}
+
+pub fn compare(job: &Job, rust: &[f64], python: &[f64]) -> Result<(Vec<Score>, Comparison)> {
+    let (_, truth) = job.split(false, packages())?;
+    let a = score(job, &truth, rust)?;
+    let b = score(job, &truth, python)?;
+    let scores = a
+        .into_iter()
+        .zip(b)
+        .map(|((name, higher_is_better, rust), (_, _, python))| Score {
+            name,
+            higher_is_better,
+            rust,
+            python,
+        })
+        .collect();
+    let diff = rust.iter().zip(python).map(|(a, b)| (a - b).abs());
+    let (name, value) = match job.case {
+        Case::Kmeans => ("Partition ARI", partition(rust, python).0),
+        Case::Digits => (
+            "Label agreement",
+            diff.filter(|&v| v == 0.).count() as f64 / job.test as f64,
+        ),
+        Case::Forest => (
+            "Prediction gap RMSE",
+            (diff.map(|v| v * v).sum::<f64>() / job.test as f64).sqrt(),
+        ),
+        _ => ("Max absolute gap", diff.fold(0., f64::max)),
+    };
+    Ok((scores, Comparison { name, value }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn agreement_is_independent_of_cluster_names_but_detects_mixed_groups() {
+        let a = [0., 0., 1., 1.];
+        assert_eq!(partition(&a, &[3., 3., 0., 0.]), (1., 1.));
+        assert!((partition(&a, &[0., 1., 0., 1.]).0 + 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn probabilities_score_the_true_class_and_reject_incomplete_outputs() {
+        let job = Job {
+            case: Case::Logistic,
+            train: 10,
+            test: 2,
+            features: 3,
+            seed: 0,
+            threads: 1,
+            repeats: 1,
+        };
+        let y = Vector::from_vec(vec![1., 0.]);
+        let out = score(&job, &y, &[0.25, 0.75, 0.25, 0.75]).unwrap();
+        assert!((out[0].2 + 0.1875_f64.ln() / 2.).abs() < 1e-12);
+        assert_eq!(out[1].2, 0.5);
+        assert!(score(&job, &y, &[0.25, 0.75]).is_err());
+        assert!(score(&job, &y, &[0.25, 0.75, 0.1, 0.1]).is_err());
+    }
+}

@@ -21,7 +21,9 @@ Usage: cargo xtask <command>
   figures [--write] [ID ...]        Export PNGs and WebP previews from the staged lab
   cover [--write]                   Render the README banner from the staged playbook
   terrain [--write]                 Check or render the initial wireframe SVG
-  benchmark [--rows N] [--repeats N]  Time native scaling, ridge and Gaussian KDE";
+  benchmark [--rows N] [--repeats N]  Time native scaling, ridge and Gaussian KDE
+  benchmark all [OPTIONS]           Compare native Rust with Python scikit-learn
+  benchmark CASE [OPTIONS]          Run a single comparison (see benchmark --help)";
 
 fn cargo() -> Command {
     Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
@@ -108,6 +110,26 @@ fn main() -> Result<()> {
             loop {
                 std::thread::park();
             }
+        }
+        ["benchmark", mode, flags @ ..]
+            if !mode.starts_with('-') || matches!(*mode, "--help" | "-h") =>
+        {
+            let mut command = cargo();
+            command.args([
+                "run",
+                "--quiet",
+                "--release",
+                "--locked",
+                "--package",
+                "sklearn-bench",
+                "--bin",
+                "sklearn-bench",
+                "--",
+            ]);
+            if *mode != "all" {
+                command.arg(mode);
+            }
+            run(command.args(flags))
         }
         ["benchmark", flags @ ..] => run(cargo()
             .args([

@@ -13,7 +13,7 @@ categories = ["science", "algorithms"]
 name = "sklearn_rust"
 
 [workspace]
-members = ["bindings", "cli", "notebooks", "tools"]
+members = ["benchmarks", "bindings", "cli", "notebooks", "tools"]
 default-members = ["."]
 resolver = "3"
 

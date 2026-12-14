@@ -1,0 +1,294 @@
+use crate::quality::{Comparison, Score};
+use anyhow::{Result, ensure};
+use clap::ValueEnum;
+use serde::Serialize;
+use sklearn_bench::{Job, Phase, Worker};
+use std::{env, fmt::Write, fs, path::Path, process::Command, thread, time::SystemTime};
+use sysinfo::{CpuRefreshKind, System};
+
+const SITE: &str = "docs/benchmarks";
+
+#[derive(Serialize)]
+struct Report {
+    unix_seconds: u64,
+    quick: bool,
+    system: String,
+    reference: String,
+    experiments: Vec<Experiment>,
+}
+
+#[derive(Serialize)]
+struct Measurements {
+    fit: Phase,
+    inference: Phase,
+}
+
+#[derive(Serialize)]
+pub struct Experiment {
+    #[serde(flatten)]
+    job: Job,
+    name: &'static str,
+    model: &'static str,
+    parameters: &'static str,
+    rust: Measurements,
+    python: Measurements,
+    fit_ratio: f64,
+    inference_ratio: f64,
+    scores: Vec<Score>,
+    comparison: Comparison,
+}
+
+impl Experiment {
+    pub fn new(
+        job: Job,
+        rust: Worker,
+        python: Worker,
+        scores: Vec<Score>,
+        comparison: Comparison,
+    ) -> Self {
+        let (name, model, parameters, ..) = job.case.spec();
+        let measurements = |w: Worker| Measurements {
+            fit: w.fit,
+            inference: w.inference,
+        };
+        Self {
+            job,
+            name,
+            model,
+            parameters,
+            fit_ratio: python.fit.median_ms / rust.fit.median_ms,
+            inference_ratio: python.inference.median_ms / rust.inference.median_ms,
+            rust: measurements(rust),
+            python: measurements(python),
+            scores,
+            comparison,
+        }
+    }
+}
+
+fn markdown(report: &Report) -> Result<String> {
+    let first = &report.experiments[0].job;
+    let mut md = format!(
+        "# Rust vs Python scikit-learn\n\n{}\n\n{}\n\nThread budget: {} per engine · seed {} · median of {} timed calls after warm-up{}\n\n",
+        report.system,
+        report.reference,
+        first.threads,
+        first.seed,
+        first.repeats,
+        if report.quick { " · quick run" } else { "" }
+    );
+    md.push_str("Times are milliseconds per batch. RAM is sampled peak process RSS in MiB, including the runtime and inputs. Each phase has a separate baseline. Ratios are Python time / Rust time; above 1 favors Rust.\n\n");
+    md.push_str("| Experiment | Train / test × features | Engine | Fit ms | Test ms | Fit RAM | Test RAM | Test rows/s |\n|---|---|---|---:|---:|---:|---:|---:|\n");
+    for e in &report.experiments {
+        for (engine, m) in [("Rust", &e.rust), ("Python", &e.python)] {
+            writeln!(
+                md,
+                "| {} | {} / {} × {} | {engine} | {:.4} | {:.4} | {:.2} | {:.2} | {:.0} |",
+                e.name,
+                e.job.train,
+                e.job.test,
+                e.job.features,
+                m.fit.median_ms,
+                m.inference.median_ms,
+                m.fit.peak_mib,
+                m.inference.peak_mib,
+                m.inference.rows_per_second
+            )?;
+        }
+    }
+    md.push_str("\n## Relative time and prediction agreement\n\n| Model | Settings | Fit ratio | Test ratio | Output check |\n|---|---|---:|---:|---|\n");
+    for e in &report.experiments {
+        writeln!(
+            md,
+            "| {} | {} | {:.3}× | {:.3}× | {}: {:.4e} |",
+            e.model,
+            e.parameters,
+            e.fit_ratio,
+            e.inference_ratio,
+            e.comparison.name,
+            e.comparison.value
+        )?;
+    }
+    md.push_str(
+        "\n## Held-out quality\n\n| Model | Metric | Rust | Python |\n|---|---|---:|---:|\n",
+    );
+    for e in &report.experiments {
+        for s in &e.scores {
+            writeln!(
+                md,
+                "| {} | {} {} | {:.6} | {:.6} |",
+                e.model,
+                s.name.replace('|', "\\|"),
+                if s.higher_is_better { "↑" } else { "↓" },
+                s.rust,
+                s.python
+            )?;
+        }
+    }
+    md.push_str("\n[Method and limits](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/BENCHMARKS.md) · [CSV](report.csv) · [Raw trials](report.json)\n");
+    Ok(md)
+}
+
+fn csv(report: &Report) -> Result<Vec<u8>> {
+    let mut out = csv::Writer::from_writer(Vec::new());
+    let mut header = vec![
+        "case",
+        "experiment",
+        "model",
+        "train_rows",
+        "test_rows",
+        "features",
+        "seed",
+        "threads",
+        "repeats",
+        "engine",
+        "fit_ms",
+        "inference_ms",
+        "fit_rows_s",
+        "inference_rows_s",
+        "fit_baseline_mib",
+        "fit_peak_mib",
+        "fit_extra_mib",
+        "inference_baseline_mib",
+        "inference_peak_mib",
+        "inference_extra_mib",
+        "python_over_rust_fit",
+        "python_over_rust_inference",
+        "output_check",
+        "output_value",
+    ];
+    let metrics: std::collections::BTreeSet<_> = report
+        .experiments
+        .iter()
+        .flat_map(|e| e.scores.iter().map(|s| s.name))
+        .collect();
+    header.extend(&metrics);
+    out.write_record(header)?;
+    for e in &report.experiments {
+        let j = &e.job;
+        for (engine, m) in [("Rust", &e.rust), ("Python", &e.python)] {
+            let mut row = vec![
+                j.case.to_possible_value().unwrap().get_name().to_string(),
+                e.name.to_string(),
+                e.model.to_string(),
+                j.train.to_string(),
+                j.test.to_string(),
+                j.features.to_string(),
+                j.seed.to_string(),
+                j.threads.to_string(),
+                j.repeats.to_string(),
+                engine.to_string(),
+            ];
+            row.extend(
+                [
+                    m.fit.median_ms,
+                    m.inference.median_ms,
+                    m.fit.rows_per_second,
+                    m.inference.rows_per_second,
+                    m.fit.baseline_mib,
+                    m.fit.peak_mib,
+                    m.fit.extra_mib,
+                    m.inference.baseline_mib,
+                    m.inference.peak_mib,
+                    m.inference.extra_mib,
+                    e.fit_ratio,
+                    e.inference_ratio,
+                ]
+                .map(|v| v.to_string()),
+            );
+            row.extend([e.comparison.name.to_owned(), e.comparison.value.to_string()]);
+            for metric in &metrics {
+                let score = e.scores.iter().find(|s| s.name == *metric);
+                row.push(
+                    score
+                        .map(|s| if engine == "Rust" { s.rust } else { s.python })
+                        .map(|v| v.to_string())
+                        .unwrap_or_default(),
+                );
+            }
+            out.write_record(row)?;
+        }
+    }
+    Ok(out.into_inner()?)
+}
+
+pub fn prepare_output(out: &Path) -> Result<()> {
+    fs::create_dir_all(out)?;
+    ensure!(
+        out.canonicalize()? != Path::new(SITE).canonicalize()?,
+        "use --publish to update the website"
+    );
+    // An accidental `--output .` must not overwrite the project's README.
+    let files = ["index.html", "README.md", "report.json", "report.csv"];
+    if files.iter().any(|name| out.join(name).exists()) {
+        ensure!(
+            fs::read_to_string(out.join("index.html")).is_ok_and(
+                |html| html.contains(r#"<script type="application/json" id="snapshot">"#)
+            ),
+            "choose an empty directory or a previous benchmark output: {}",
+            out.display()
+        );
+    }
+    Ok(())
+}
+
+pub fn write(
+    out: &Path,
+    publish: bool,
+    quick: bool,
+    reference: String,
+    experiments: Vec<Experiment>,
+) -> Result<()> {
+    let rustc = Command::new("rustc").arg("--version").output()?;
+    ensure!(rustc.status.success(), "could not query rustc");
+    let mut host = System::new();
+    host.refresh_cpu_list(CpuRefreshKind::default());
+    host.refresh_memory();
+    let system = format!(
+        "{} {} · {} · {} available CPUs · {:.1} GiB RAM · {} · release",
+        System::long_os_version()
+            .as_deref()
+            .unwrap_or(env::consts::OS)
+            .trim(),
+        env::consts::ARCH,
+        host.cpus()
+            .first()
+            .map_or("unknown CPU", |cpu| cpu.brand())
+            .trim(),
+        thread::available_parallelism()?,
+        host.total_memory() as f64 / 1073741824.,
+        String::from_utf8(rustc.stdout)?.trim()
+    );
+    let report = Report {
+        system,
+        quick,
+        reference,
+        experiments,
+        unix_seconds: SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)?
+            .as_secs(),
+    };
+    let md = markdown(&report)?;
+    let json = serde_json::to_string_pretty(&report)? + "\n";
+    let csv = csv(&report)?;
+    let save = |dir: &Path| -> Result<()> {
+        fs::write(dir.join("README.md"), &md)?;
+        fs::write(dir.join("report.json"), &json)?;
+        fs::write(dir.join("report.csv"), &csv)?;
+        Ok(())
+    };
+    save(out)?;
+    let embed = format!(
+        r#"<script type="application/json" id="snapshot">{}</script>"#,
+        json.replace('<', "\\u003c")
+    );
+    fs::write(
+        out.join("index.html"),
+        include_str!("../../docs/benchmarks/index.html").replace("<!--snapshot-->", &embed),
+    )?;
+    if publish {
+        save(Path::new(SITE))?;
+    }
+    println!("{md}\nOpen {}/index.html", out.display());
+    Ok(())
+}

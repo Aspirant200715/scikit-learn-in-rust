@@ -1,0 +1,189 @@
+use anyhow::{Result, ensure};
+use clap::ValueEnum;
+use flate2::read::GzDecoder;
+use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
+use serde::{Deserialize, Serialize};
+use sklearn_rust::{Axis, Matrix, Vector, array};
+use std::{fs::File, path::Path};
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Case {
+    Ridge,
+    Logistic,
+    Digits,
+    Kmeans,
+    Scale,
+    Kde,
+    Forest,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Job {
+    pub case: Case,
+    pub train: usize,
+    pub test: usize,
+    pub features: usize,
+    pub seed: u32,
+    pub threads: usize,
+    pub repeats: usize,
+}
+
+impl Case {
+    pub fn spec(
+        self,
+    ) -> (
+        &'static str,
+        &'static str,
+        &'static str,
+        usize,
+        usize,
+        usize,
+    ) {
+        match self {
+            Self::Ridge => (
+                "Energy demand",
+                "Ridge",
+                "α = 1, intercept",
+                100_000,
+                20_000,
+                16,
+            ),
+            Self::Logistic => (
+                "Customer churn",
+                "LogisticRegression",
+                "L-BFGS, C = 1, tol = 1e-7, predict_proba",
+                50_000,
+                10_000,
+                12,
+            ),
+            Self::Digits => (
+                "Handwritten digits",
+                "KNeighborsClassifier",
+                "UCI digits, k = 5, uniform Euclidean vote",
+                1437,
+                360,
+                64,
+            ),
+            Self::Kmeans => (
+                "Delivery zones",
+                "KMeans",
+                "4 fixed initial centers, one Lloyd run, tol = 1e-4",
+                40_000,
+                10_000,
+                2,
+            ),
+            Self::Scale => (
+                "Sensor calibration",
+                "StandardScaler",
+                "Center and scale, transform held-out rows",
+                200_000,
+                50_000,
+                16,
+            ),
+            Self::Kde => (
+                "Sensor density",
+                "KernelDensity",
+                "Exact Gaussian, h = 0.45, score_samples",
+                10_000,
+                512,
+                4,
+            ),
+            Self::Forest => (
+                "House prices",
+                "RandomForestRegressor",
+                "16 bootstrap trees, depth ≤ 10, all features",
+                10_000,
+                2_000,
+                8,
+            ),
+        }
+    }
+
+    pub fn centers() -> Matrix {
+        array![[-1., -1.], [-1., 1.], [1., -1.], [1., 1.]]
+    }
+}
+
+impl Job {
+    /// Test rows have their own random stream, so increasing training size
+    /// doesn't silently change the test set. The real data uses one permutation.
+    pub fn split(&self, training: bool, packages: &Path) -> Result<(Matrix, Vector)> {
+        let rows = if training { self.train } else { self.test };
+        if self.case == Case::Digits {
+            let file = File::open(packages.join("sklearn/datasets/data/digits.csv.gz"))?;
+            let mut csv = csv::ReaderBuilder::new()
+                .has_headers(false)
+                .from_reader(GzDecoder::new(file));
+            let mut values = Vec::new();
+            for row in csv.records() {
+                let row = row?;
+                ensure!(row.len() == 65, "unexpected digits columns");
+                for cell in &row {
+                    values.push(cell.parse::<f64>()?);
+                }
+            }
+            let digits = Matrix::from_shape_vec((1797, 65), values)?;
+            let mut ids: Vec<usize> = (0..1797).collect();
+            ids.shuffle(&mut StdRng::seed_from_u64(self.seed.into()));
+            let ids = if training {
+                &ids[..self.train]
+            } else {
+                &ids[self.train..]
+            };
+            let x = digits
+                .slice_axis(Axis(1), (..64).into())
+                .select(Axis(0), ids);
+            return Ok((x, digits.column(64).select(Axis(0), ids)));
+        }
+        let mut rng = StdRng::seed_from_u64(u64::from(self.seed) | (u64::from(!training) << 32));
+        let mut x = Matrix::from_shape_fn((rows, self.features), |_| normal(&mut rng));
+        let mut y = Vector::zeros(rows);
+        for (mut r, target) in x.rows_mut().into_iter().zip(&mut y) {
+            match self.case {
+                Case::Ridge => {
+                    *target = 42. + 6. * r[0] - 2. * r[1] + 3. * r[2] + 1.5 * normal(&mut rng)
+                }
+                Case::Logistic => {
+                    let logit = -1.6 + 1.3 * r[0] - 0.9 * r[1] + 0.6 * r[2];
+                    *target = f64::from(rng.random::<f64>() < 1. / (1. + (-logit).exp()));
+                }
+                Case::Kmeans => {
+                    let zone = rng.random_range(0..4);
+                    r[0] += if zone < 2 { -1.8 } else { 1.8 };
+                    r[1] += if zone % 2 == 0 { -1.6 } else { 1.6 };
+                    *target = zone as f64;
+                }
+                Case::Scale => {
+                    for (j, v) in r.iter_mut().enumerate() {
+                        *v = 20. * j as f64 + (1. + j as f64) * *v;
+                    }
+                }
+                Case::Kde => {
+                    // Known log density of independent standard normal features.
+                    *target =
+                        -0.5 * (r.dot(&r) + self.features as f64 * std::f64::consts::TAU.ln());
+                }
+                Case::Forest => {
+                    *target = 320.
+                        + 44. * r[0]
+                        + 35. * r[1].sin()
+                        + 27. * r[2] * r[3]
+                        + 60. * f64::from(r[4] > 0.5)
+                        + 9. * normal(&mut rng)
+                }
+                Case::Digits => unreachable!(),
+            }
+        }
+        // Discard synthetic ground truth before profiling unsupervised fits.
+        if training && matches!(self.case, Case::Kmeans | Case::Scale | Case::Kde) {
+            y = Vector::zeros(0);
+        }
+        Ok((x, y))
+    }
+}
+
+fn normal(rng: &mut StdRng) -> f64 {
+    (-2. * (1. - rng.random::<f64>()).ln()).sqrt()
+        * (std::f64::consts::TAU * rng.random::<f64>()).cos()
+}

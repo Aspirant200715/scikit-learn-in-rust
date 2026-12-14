@@ -1,0 +1,27 @@
+[package]
+name = "sklearn-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "sklearn-reference"
+path = "src/reference.rs"
+required-features = ["reference"]
+
+[features]
+reference = ["dep:numpy", "dep:pyo3"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+csv = "1.4"
+flate2 = "1"
+memory-stats = { version = "1.2", features = ["always_use_statm"] }
+numpy = { version = "0.28", optional = true }
+pyo3 = { version = "0.28", optional = true }
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sklearn_rust = { package = "scikit-learn-in-rust", path = ".." }
+sysinfo = { version = "0.32", default-features = false, features = ["system"] }
