@@ -1,0 +1,387 @@
+//! End-to-end cost of the two ordered CSV commands. Generation, memory
+//! sampling, result checks and segmented runs stay outside the timed calls.
+use super::{bench::paired::digest, read_bounded, replay, write_new};
+use anyhow::{Context, Result, ensure};
+use clap::Args;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    fs::{self, File},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+mod workload;
+
+const SIZES: [usize; 3] = [32_768, 262_144, 2_097_152];
+const QUICK: [usize; 1] = [8192];
+const SAMPLE: Duration = Duration::from_millis(5);
+const SOURCE: &[u8] = include_bytes!("../../../cli/examples/traffic.csv");
+
+#[derive(Args)]
+pub(super) struct Settings {
+    /// Execute a local sklearn-rust binary instead of reading the archive.
+    #[arg(long, conflicts_with = "read")]
+    cli: Option<PathBuf>,
+    /// Exercise all checks on just 8,192 rows.
+    #[arg(long, requires = "cli")]
+    quick: bool,
+    /// Save measurements in a new file.
+    #[arg(long, requires = "cli")]
+    output: Option<PathBuf>,
+    /// Check a saved report. Defaults to docs/streams/csv-scale.json.
+    #[arg(long)]
+    read: Option<PathBuf>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Study {
+    version: u32,
+    system: String,
+    source_sha256: String,
+    cli_sha256: String,
+    trials: Vec<Trial>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Trial {
+    rows: usize,
+    pause: usize,
+    csv_bytes: u64,
+    csv_sha256: String,
+    forecast: Measurement,
+    changes: Measurement,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Measurement {
+    wall_ns: [u64; 3],
+    rss_samples: usize,
+    peak_bytes: Option<u64>,
+    checkpoint_bytes: usize,
+    checkpoint_sha256: String,
+    resumed_sha256: String,
+    summary: Value,
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Forecast,
+    Changes,
+}
+
+impl Mode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Forecast => "forecast",
+            Self::Changes => "changes",
+        }
+    }
+
+    fn command(self, cli: &Path, dir: &Path, input: &str, save: &str) -> Result<Command> {
+        let mut cmd = Command::new(cli);
+        cmd.current_dir(dir)
+            .env("RAYON_NUM_THREADS", "1")
+            .stdin(Stdio::null())
+            // A file also lets the sampler wait for exit without blocking
+            // on full pipes. Read all child output after the timer stops.
+            .stdout(File::create_new(dir.join(format!("{save}.out")))?)
+            .args([self.name(), input])
+            .args([
+                "--target",
+                "flow",
+                "--level-scale",
+                "6000",
+                "--change-scale",
+                "120",
+                "--time",
+                "t",
+                "--issued",
+                "issued",
+                "--max-gap",
+                "2",
+                "--score-from-row",
+                "33",
+                "--save",
+                save,
+            ]);
+        match self {
+            Self::Forecast => cmd.arg("--bands"),
+            Self::Changes => cmd.args(["--recent", "--gaussian"]),
+        };
+        Ok(cmd)
+    }
+}
+
+// Keep just the child's resident set. Unavailable or zero readings are
+// missing, not samples at zero. Never run the sampler during wall trials.
+fn memory(mut cmd: Command) -> Result<(usize, Option<u64>)> {
+    let mut system = System::new();
+    let mut child = cmd.spawn()?;
+    let pid = Pid::from_u32(child.id());
+    let mut count = 0;
+    let mut peak = None;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            ensure!(status.success(), "memory run failed: {status}");
+            break;
+        }
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::new().with_memory(),
+        );
+        if let Some(bytes) = system.process(pid).map(|p| p.memory()).filter(|&n| n > 0) {
+            count += 1;
+            peak = peak.max(Some(bytes));
+        }
+        thread::sleep(SAMPLE);
+    }
+    Ok((count, peak))
+}
+
+#[derive(PartialEq)]
+struct Output {
+    report: Value,
+    state: Vec<u8>,
+}
+
+impl Output {
+    fn load(dir: &Path, key: &str) -> Result<Self> {
+        let summary = read_bounded(&dir.join(format!("{key}.out")), 64 * 1024)?;
+        Ok(Self {
+            report: serde_json::from_slice(&summary)?,
+            state: read_bounded(&dir.join(key), 4 * 1024 * 1024)?,
+        })
+    }
+}
+
+fn measure(cli: &Path, dir: &Path, rows: usize, mode: Mode) -> Result<Measurement> {
+    let forecast = matches!(mode, Mode::Forecast);
+    let name = mode.name();
+    let mut wall_ns = [0; 3];
+    let mut full = None;
+    for (i, ns) in wall_ns.iter_mut().enumerate() {
+        let key = format!("{name}-{i}");
+        let mut cmd = mode.command(cli, dir, "full.csv", &key)?;
+        let start = Instant::now();
+        let result = cmd.status()?;
+        *ns = start.elapsed().as_nanos().try_into()?;
+        ensure!(result.success(), "{name} trial {} failed: {result}", i + 1);
+        let output = Output::load(dir, &key)?;
+        if let Some(reference) = &full {
+            ensure!(&output == reference, "{name} changed between trials");
+        } else {
+            full = Some(output);
+        }
+    }
+    let full = full.context("missing CSV trial")?;
+    let key = format!("{name}-rss");
+    let (rss_samples, peak_bytes) = memory(mode.command(cli, dir, "full.csv", &key)?)?;
+    ensure!(
+        full == Output::load(dir, &key)?,
+        "{name} changed in memory run"
+    );
+    workload::check(&full.report, rows, forecast)?;
+
+    let split = format!("{name}-split");
+    let resumed = format!("{name}-resumed");
+    ensure!(
+        mode.command(cli, dir, "first.csv", &split)?
+            .status()?
+            .success(),
+        "{name} prefix failed"
+    );
+    workload::check(&Output::load(dir, &split)?.report, rows / 2 + 1, forecast)?;
+    ensure!(
+        mode.command(cli, dir, "next.csv", &resumed)?
+            .args(["--resume", &split])
+            .status()?
+            .success(),
+        "{name} resume failed"
+    );
+    let continued = Output::load(dir, &resumed)?;
+    ensure!(full == continued, "{name} changed across the file boundary");
+    Ok(Measurement {
+        wall_ns,
+        rss_samples,
+        peak_bytes,
+        checkpoint_bytes: full.state.len(),
+        checkpoint_sha256: replay::digest(&full.state),
+        resumed_sha256: replay::digest(&continued.state),
+        summary: full.report,
+    })
+}
+
+fn record(cli: &Path, sizes: &[usize]) -> Result<Study> {
+    let cli = cli
+        .canonicalize()
+        .context("build sklearn-rust with --release first")?;
+    let cli_sha256 = digest(&cli)?;
+    let mut trials = Vec::new();
+    for &rows in sizes {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        workload::generate(dir, rows)?;
+        let csv = dir.join("full.csv");
+        trials.push(Trial {
+            rows,
+            pause: rows / 2 + 1,
+            csv_bytes: fs::metadata(&csv)?.len(),
+            csv_sha256: digest(&csv)?,
+            forecast: measure(&cli, dir, rows, Mode::Forecast)?,
+            changes: measure(&cli, dir, rows, Mode::Changes)?,
+        });
+    }
+    ensure!(
+        cli_sha256 == digest(&cli)?,
+        "CLI binary changed during the study"
+    );
+    Ok(Study {
+        version: 1,
+        system: crate::report::system()?,
+        source_sha256: replay::digest(SOURCE),
+        cli_sha256,
+        trials,
+    })
+}
+
+fn sha256(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl Measurement {
+    fn check(&self, rows: usize, mode: Mode) -> Result<()> {
+        ensure!(
+            !self.wall_ns.contains(&0)
+                && (self.rss_samples == 0) == self.peak_bytes.is_none()
+                && self.peak_bytes != Some(0),
+            "invalid CSV timing or RSS sample count"
+        );
+        ensure!(
+            (1..=4 * 1024 * 1024).contains(&self.checkpoint_bytes)
+                && sha256(&self.checkpoint_sha256)
+                && self.checkpoint_sha256 == self.resumed_sha256,
+            "inconsistent resumed checkpoint"
+        );
+        // The archived sizes are whole 4096-row periods. There is no gap
+        // before row 1 and no answer to the final issue.
+        let n = rows / 4096;
+        let updates = rows - 2 * n;
+        let s = &self.summary;
+        ensure!(
+            s["rows"] == rows
+                && s["latest"]["issue_row"] == rows
+                && s["pending"] == 1
+                && s["discarded"] == n - 1
+                && s["nonpositive_lead"] == n
+                && s["updates"] == updates
+                && s["warmup"] == 12
+                && s["training_only"] == 20
+                && s["score_from_row"] == 33
+                && s["scored"] == updates - 32,
+            "unexpected CSV answer counts"
+        );
+        match mode {
+            Mode::Forecast => ensure!(
+                s["bands"]["scored"] == s["scored"]
+                    && s["scores"]["persistence"]["mae"].is_number(),
+                "missing forecast or band scores"
+            ),
+            Mode::Changes => ensure!(
+                s["recent"]["scores"]["recent"]["brier"].is_number()
+                    && s["gaussian"]["scores"]["gaussian"]["brier"].is_number()
+                    && s["scores"]["changes"] == s["gaussian"]["scores"]["changes"],
+                "missing or inconsistent probability scores"
+            ),
+        }
+        Ok(())
+    }
+
+    fn display(&self, mode: Mode, rows: usize) {
+        let mut wall = self.wall_ns;
+        wall.sort_unstable();
+        let rss = self
+            .peak_bytes
+            .map_or_else(|| "—".into(), |n| format!("{:.2} MiB", n as f64 / 1048576.));
+        println!(
+            "{:<8} {:>8} rows · {:>8.2} ms · {:>9.0}/s · RSS {rss} ({} samples) · {} state bytes",
+            mode.name(),
+            rows,
+            wall[1] as f64 / 1e6,
+            rows as f64 * 1e9 / wall[1] as f64,
+            self.rss_samples,
+            self.checkpoint_bytes
+        );
+    }
+}
+
+impl Study {
+    fn load(path: &Path) -> Result<Self> {
+        Ok(serde_json::from_slice(&read_bounded(path, 128 * 1024)?)?)
+    }
+
+    fn check(&self, sizes: &[usize]) -> Result<()> {
+        ensure!(
+            self.version == 1
+                && !self.system.is_empty()
+                && self.source_sha256 == replay::digest(SOURCE)
+                && sha256(&self.cli_sha256)
+                && self.trials.len() == sizes.len(),
+            "unexpected CSV recording"
+        );
+        for (t, &n) in self.trials.iter().zip(sizes) {
+            ensure!(
+                t.rows == n
+                    && t.pause == n / 2 + 1
+                    && sha256(&t.csv_sha256)
+                    && (6 * n as u64..=24 * n as u64).contains(&t.csv_bytes),
+                "incorrect CSV input or pause"
+            );
+            t.forecast.check(n, Mode::Forecast)?;
+            t.changes.check(n, Mode::Changes)?;
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn archive(root: &Path) -> Result<()> {
+    Study::load(&root.join("csv-scale.json"))?.check(&SIZES)
+}
+
+pub(super) fn run(args: Settings) -> Result<()> {
+    let report = if let Some(cli) = args.cli {
+        if let Some(path) = &args.output {
+            ensure!(!path.try_exists()?, "choose a new CSV report path");
+        }
+        record(&cli, if args.quick { &QUICK } else { &SIZES })?
+    } else {
+        Study::load(
+            args.read
+                .as_deref()
+                .unwrap_or(Path::new("docs/streams/csv-scale.json")),
+        )?
+    };
+    report.check(if report.trials.len() == 1 {
+        &QUICK
+    } else {
+        &SIZES
+    })?;
+    if let Some(path) = args.output {
+        write_new(&path, &report)?;
+    }
+    println!(
+        "Repeated traffic levels · median of three processes · separate RSS run · checkpoint hashes match"
+    );
+    for t in report.trials {
+        t.forecast.display(Mode::Forecast, t.rows);
+        t.changes.display(Mode::Changes, t.rows);
+    }
+    Ok(())
+}

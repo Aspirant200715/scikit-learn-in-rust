@@ -11,6 +11,7 @@ use std::{
 };
 
 mod bench;
+mod csv_scale;
 mod drift;
 mod feeds;
 mod forecast;
@@ -50,6 +51,8 @@ enum Command {
     Paired(bench::paired::Settings),
     /// Recompute a paired comparison from saved trials, without running either binary.
     Pairs { file: PathBuf },
+    /// Inspect a CSV scaling run or measure a local release build of sklearn-rust.
+    CsvScale(csv_scale::Settings),
     /// Recompute online example timings, including paired controls and trial order.
     Timings {
         /// Review one saved SKLEARN_PROFILE_PAIRS=1 log instead of the archived suite.
@@ -267,6 +270,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         } => sparse::run(output.as_deref(), read.as_deref(), compare.as_deref()),
         Command::Paired(settings) => bench::paired::run(settings),
         Command::Pairs { file } => bench::paired::review(&file),
+        Command::CsvScale(settings) => csv_scale::run(settings),
         Command::Timings { read, output } => timings::run(read.as_deref(), output.as_deref()),
         Command::Holdout {
             directory,
