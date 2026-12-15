@@ -94,7 +94,7 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     )?)?;
     ensure!(agrees(&comparison, &saved), "stale load comparison");
     soak::verify_unpaced(&root.join("unpaced"))?;
-    soak::waits::verify(&root.join("waits.json"))?;
+    soak::waits::archive(root)?;
     super::bench::paired::archive(root)?;
     super::sparse::archive(root)?;
     println!(

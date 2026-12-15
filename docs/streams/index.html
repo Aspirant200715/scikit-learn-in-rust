@@ -258,21 +258,38 @@
       <p class="note">The optimized version skips random shuffling work on ordered updates. Both processes shared a machine with other work. A quicker update can still finish late if the process wakes up late. <a href="load-comparison.json">Inspect matched windows and whole runs</a>.</p>
       <details>
         <summary>What if we ask to wake up a little earlier?</summary>
-        <p>We tried a separate experiment with one build. A sleeps until the next group is due. B asks to wake up 2 ms early, then sleeps again if time remains. Both keep the original deadline. Does that change how long a row waits?</p>
-        <label>Compare wait policies
-          <select id="wait-pair">
-            <option value="split">One sleep vs up to two</option>
-            <option value="control">Control · one sleep in both</option>
-          </select>
-        </label>
+        <p>In each pair, A sleeps until the next group is due. B asks to wake up 2 ms early, then sleeps again if time remains. Both keep the original deadline. Does that change how long a row waits?</p>
+        <div class="controls">
+          <label>Trial length
+            <select id="wait-length">
+              <option value="short">15 seconds</option>
+              <option value="long">5 minutes</option>
+            </select>
+          </label>
+          <label>Compare wait policies
+            <select id="wait-pair">
+              <option value="split">One sleep vs up to two</option>
+              <option value="control">Control · one sleep in both</option>
+            </select>
+          </label>
+        </div>
+        <p id="wait-result" aria-live="polite"></p>
         <table>
-          <caption>Scheduled response p99 · one 15-second trial per side</caption>
+          <caption>Scheduled response p99 · one trial per side</caption>
           <thead><tr><th>Pair</th><th>First</th><th>A ms</th><th>B ms</th><th>B − A ms</th></tr></thead>
           <tbody id="waits"></tbody>
         </table>
-        <p class="note">Negative differences favor B. For the control, both letters use the same wait. The timers include the operating system’s wake-up delay as well as the model calls. <a href="waits.json" download>Download the trials ↓</a></p>
-        <p>The split wait reduced response p99 in all eight pairs on this Mac. The median change was −2.425 ms, compared with 0.000 ms in the control. It took 7,886 sleep requests instead of 6,000. Both policies met every deadline in these short trials, so they tell us little about rare misses.</p>
-        <pre><code>cargo xtask streams waits --read docs/streams/waits.json</code></pre>
+        <p class="note">Negative differences favor B. In the control, A and B use the same wait. Compare how much the numbers move even when nothing changes in the code.</p>
+        <table>
+          <caption>What else changed? · medians of trial p99s and total counts</caption>
+          <thead><tr><th>Measure</th><th>A</th><th>B</th></tr></thead>
+          <tbody id="wait-cost"></tbody>
+        </table>
+        <p class="note">Response includes time waiting for the operating system to wake the process. Counting sleep requests tells us how often we asked, not how much energy we used. A rare stall can cause missed deadlines without changing p99.</p>
+        <p>Each trial starts a fresh learner on the same sequence of examples. We alternated which policy ran first. The trials shared this Mac with other work, so the two sides could face different interruptions.</p>
+        <p class="files">Download trials: <a href="waits.json" download>15 seconds ↓</a> <a href="waits-long.json" download>5 minutes ↓</a></p>
+        <pre><code>cargo xtask streams waits --read docs/streams/waits.json
+cargo xtask streams waits --read docs/streams/waits-long.json</code></pre>
       </details>
     </section>
 

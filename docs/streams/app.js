@@ -346,18 +346,39 @@ function compareLoad({matched}) {
   }
 }
 
-function compareWaits({pairs}) {
-  const select = el('wait-pair');
-  const ms = trial => trial.window.response_ns.p99 / 1e6;
+function compareWaits(studies) {
+  const policy = el('wait-pair'), length = el('wait-length');
+  const median = values => {
+    const sorted = values.toSorted((a, b) => a - b);
+    const mid = sorted.length / 2;
+    return (sorted[Math.floor(mid)] + sorted[Math.ceil(mid) - 1]) / 2;
+  };
   function render() {
-    const control = select.value === 'control';
+    const study = studies[length.value];
+    const pairs = study.pairs.filter(p => p.control === (policy.value === 'control'));
+    const changes = [];
     el('waits').replaceChildren();
-    for (const [i, pair] of pairs.filter(p => p.control === control).entries()) {
-      const a = ms(pair.baseline), b = ms(pair.candidate);
-      row('waits', [i + 1, pair.baseline_first ? 'A' : 'B', number(a, 3), number(b, 3), number(b - a, 3)]);
+    for (const [i, pair] of pairs.entries()) {
+      const a = pair.baseline.window.response_ns.p99, b = pair.candidate.window.response_ns.p99;
+      changes.push(b - a);
+      row('waits', [i + 1, pair.baseline_first ? 'A' : 'B', ...[a, b, b - a].map(v => number(v / 1e6, 3))]);
     }
+    const lower = changes.filter(v => v < 0).length;
+    const offered = pairs.length * (study.trial_seconds ?? 15) * study.rows_per_second;
+    text('wait-result', `B had lower response p99 in ${lower} of ${pairs.length} pairs. Median difference: ${number(median(changes) / 1e6, 3)} ms. Each side was offered ${number(offered)} rows.`);
+    el('wait-cost').replaceChildren();
+    const sides = [pairs.map(p => p.baseline), pairs.map(p => p.candidate)];
+    const sum = (trials, get) => trials.reduce((s, t) => s + get(t), 0);
+    const show = (name, value) => row('wait-cost', [name, ...sides.map(value)]);
+    for (const [key, label, unit] of [['predict_ns','Predict µs',1e3], ['update_ns','Update µs',1e3], ['response_ns','Response ms',1e6]]) {
+      show(label, trials => number(median(trials.map(t => t.window[key].p99)) / unit, 3));
+    }
+    show('On time', trials => `${number(100 * sum(trials, t => t.window.completed - t.window.late) / offered, 3)}%`);
+    show('Late', trials => number(sum(trials, t => t.window.late)));
+    show('Dropped', trials => number(sum(trials, t => t.window.dropped)));
+    show('Sleep requests', trials => number(sum(trials, t => t.sleeps)));
   }
-  select.onchange = render;
+  policy.onchange = length.onchange = render;
   render();
 }
 
@@ -377,14 +398,15 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, waits] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, short, long] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
-    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json', 'waits.json'
+    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
+    'waits.json', 'waits-long.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
-  compareWaits(waits);
+  compareWaits({short, long});
   const renderers = [replay(reports, timeline, holdout, traffic), drift(shift), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}

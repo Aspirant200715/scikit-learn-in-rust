@@ -331,6 +331,7 @@ even if the process wakes up late.
 
 ```sh
 cargo xtask streams waits --read docs/streams/waits.json
+cargo xtask streams waits --read docs/streams/waits-long.json
 # Optional: repeat all 32 trials, about eight minutes
 cargo xtask streams waits --output target/my-waits.json
 # Optional: same design with five-minute trials, about 160 minutes
@@ -367,7 +368,8 @@ experiments on a shared machine. The long runs used the original wait.
 OS timer behavior can differ on another host.
 
 The [longer comparison](https://github.com/dmoliveira/scikit-learn-in-rust/issues/59)
-restarts the model every five minutes. It offers 300,000 rows per trial,
+uses [this build](https://github.com/dmoliveira/scikit-learn-in-rust/commit/b2c0582)
+and restarts the model every five minutes. It offers 300,000 rows per trial,
 with the same seed, warm-up, deadline, order and two wait policies. Keep
 each trial, including stalls. The two sides can experience different
 interruptions, so inspect late and dropped totals as well as p99. Use

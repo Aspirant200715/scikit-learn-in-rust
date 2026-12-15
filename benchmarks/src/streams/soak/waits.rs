@@ -194,8 +194,15 @@ pub(in crate::streams) fn review(path: &Path) -> Result<()> {
     load(path)?.print()
 }
 
-pub(in crate::streams) fn verify(path: &Path) -> Result<()> {
-    load(path)?.check()
+pub(in crate::streams) fn archive(root: &Path) -> Result<()> {
+    let short = load(&root.join("waits.json"))?;
+    let long = load(&root.join("waits-long.json"))?;
+    ensure!(
+        short.trial_seconds == SHORT && long.trial_seconds == LONG && short.system == long.system,
+        "expected 15-second and five-minute wait trials on the same host"
+    );
+    short.check()?;
+    long.check()
 }
 
 pub(in crate::streams) fn run(output: &Path, long: bool) -> Result<()> {
