@@ -28,6 +28,17 @@ theorem centered_merge (a b x y u v : Int) :
       a*b*(y-x)*(v-u) := by
   grind
 
+-- Two constant segments, one scored row each. A perfectly predicted
+-- target can still have arbitrarily large scatter. Checking only the
+-- residual sum of squares cannot protect a multi-metric checkpoint.
+theorem perfect_segment_scatter (x limit : Int) (large : limit < 2*x*x) :
+    (x-x)*(x-x) + (-x - -x)*(-x - -x) = 0 ∧
+    2*limit < 2*(x*x+(-x)*(-x)) - (x + -x)*(x + -x) := by
+  constructor
+  · simp
+  · have twice := Int.mul_lt_mul_of_pos_left large (by decide : (0 : Int) < 2)
+    grind
+
 -- With the same shard means throughout, we can form XᵀX and Xᵀy from
 -- independent blocks of centered rows without another mean correction.
 theorem centered_blocks (xs ys : List (Int × Int)) (mx my : Int) :
@@ -518,6 +529,46 @@ theorem constant_score_precision (k m : Nat) (positive : 0 < k) :
     0 < q.2*k ∧ q.1 * (k+m) = k * (q.2*k) := by
   simp only [precisionMass]
   exact ⟨Nat.mul_pos (by simp; omega) positive, by grind⟩
+
+-- For an ordered discrete score one count per (level, label) suffices.
+-- Combining shards retains the same counts even if a tie spans shards.
+def levelCount (rows : List (Nat × Bool)) (level : Nat) (label : Bool) :=
+  rows.countP (fun row => row.1 == level && row.2 == label)
+
+theorem level_count_merge (xs ys : List (Nat × Bool)) (level : Nat) (label : Bool) :
+    levelCount (xs ++ ys) level label =
+      levelCount xs level label + levelCount ys level label := by
+  simp [levelCount, List.countP_append]
+
+-- Scan levels from low to high. Each positive beats all negatives
+-- already seen and gets half credit for each negative at its level.
+-- Counts and credits here are exact; multiply by two to handle ties.
+def levelWins (below : Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (p,n) :: tail => p*(2*below+n) + levelWins (below+n) tail
+
+def levelLosses : List (Nat × Nat) → Nat
+  | [] => 0
+  | (p,n) :: tail => p*(2*(tail.map Prod.snd).sum+n) + levelLosses tail
+
+-- With below = 0 this exhausts every positive/negative pair exactly
+-- once, including ties and empty levels. AUC is defined only when
+-- both totals are positive.
+theorem level_pair_partition (levels : List (Nat × Nat)) (below : Nat) :
+    levelWins below levels + levelLosses levels =
+      2 * (levels.map Prod.fst).sum * (below + (levels.map Prod.snd).sum) := by
+  induction levels generalizing below with
+  | nil => simp [levelWins, levelLosses]
+  | cons row tail ih =>
+    obtain ⟨p, n⟩ := row
+    have rest := ih (below+n)
+    simp only [levelWins, levelLosses, List.map_cons, List.sum_cons]
+    grind
+
+-- Full 32-answer windows give exactly 33 ordered probability levels:
+-- the common denominator is 34 and the numerator is changes + 1.
+theorem recent_level_order (a b : Nat) :
+    (a+1)*34 < (b+1)*34 ↔ a < b := by omega
 
 -- Boolean observations here are threshold decisions on *completed*
 -- non-overlapping windows. Count from zero until the second high window.
