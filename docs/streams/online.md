@@ -701,6 +701,32 @@ times here and in the preceding experiment. Compare the builds within each
 pair. These workloads measure the cost of checking for constant inputs;
 the offset example separately checks that cancellation works.
 
+### How often should we check for a constant column?
+
+Once per **row** is enough. The global scatter is already available to
+set the smoothing scale. If every feature varies, use the ordinary
+likelihood loop for each class. Otherwise check for a common term before
+adding penalties. Both paths validate the scores before writing output.
+
+We [set a rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/107)
+before timing [one candidate](https://github.com/dmoliveira/scikit-learn-in-rust/commit/27c8258)
+against the corrected version above. Require at least 1.05× median
+throughput with the first quartile above 1× on seven labels, and at
+least 0.97× median on each other input. The runner also compared every
+probability and the complete saved models byte for byte.
+
+| [Raw pairs](timing-varying.txt) | Corrected ns | Per row ns | Throughput [Q1, Q3] | B/B control [Q1, Q3] | Faster |
+|---|---:|---:|---:|---:|---:|
+| Traffic · 2 labels | 153.26 | 151.62 | 1.027× [0.996, 1.073] | 1.104× [1.033, 1.133] | 6/8 |
+| Seed 73 · 7 labels | 1,680.22 | 1,633.72 | 1.060× [1.011, 1.074] | 1.013× [0.951, 1.092] | 7/8 |
+| Seed 73 · 9 labels | 2,749.34 | 2,642.44 | 1.079× [1.064, 1.087] | 1.049× [0.995, 1.068] | 8/8 |
+
+We kept this change. All 77,824 probability vectors and the three final
+states matched. The same-build control on traffic moved more than the
+comparison, and the seven-label control spanned the measured ratio.
+These numbers support a decision on this machine, not a precise speedup.
+They say little about time spent on genuinely constant columns.
+
 ## Independent checks
 
 ```sh

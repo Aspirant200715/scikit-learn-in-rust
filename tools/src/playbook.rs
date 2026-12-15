@@ -1297,6 +1297,7 @@ pub fn live() -> Result<()> {
         "streams/timing-gaussian.txt",
         "streams/timing-likelihood.txt",
         "streams/timing-constant.txt",
+        "streams/timing-varying.txt",
         "streams/checkpoints/README.md",
         "streams/before.json",
         "streams/after.json",
