@@ -76,7 +76,7 @@ fn compare<'py>(
 
 #[test]
 #[ignore = "requires the pinned scikit-learn environment"]
-fn skewed_forecasts_and_uniform_edge_ties_at_every_shard_boundary() -> PyResult<()> {
+fn skewed_forecasts_and_uniform_edge_ties_after_restarts() -> PyResult<()> {
     Python::initialize();
     Python::attach(|py| {
         let version: String = py.import("sklearn")?.getattr("__version__")?.extract()?;
@@ -101,18 +101,26 @@ fn skewed_forecasts_and_uniform_edge_ties_at_every_shard_boundary() -> PyResult<
                 .collect();
             let mut state = BinaryCalibration::new(bins).unwrap();
             let mut start = 0;
-            for end in [6, 57, 60, probabilities.len()] {
+            for end in [2, 6, 57, 60, probabilities.len()] {
                 let y = Labels::from_vec(labels[start..end].to_vec());
                 let p = Vector::from_vec(probabilities[start..end].to_vec());
                 if start == 0 {
                     for (&label, &probability) in y.iter().zip(&p) {
                         state.partial_fit_one(label, probability).unwrap();
                     }
+                } else if start == 2 {
+                    // Assign edge ties using the reconstructed uniform grid.
+                    state.partial_fit(&y, &p).unwrap();
                 } else {
                     state
                         .merge(&BinaryCalibration::from_batch(&y, &p, bins).unwrap())
                         .unwrap();
                 }
+                // Check the restored state against scikit-learn on the entire
+                // raw prefix, then continue from that state for the next shard.
+                let bytes = serde_json::to_vec(&state).unwrap();
+                state = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(serde_json::to_vec(&state).unwrap(), bytes);
                 compare(
                     py,
                     &edges,

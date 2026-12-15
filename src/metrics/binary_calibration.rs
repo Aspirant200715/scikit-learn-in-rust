@@ -1,9 +1,14 @@
 //! Unweighted binary probability scores and uniform-width reliability diagrams.
 use crate::{Labels, Result, Vector};
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 // Neumaier summation retains small contributions to long-running totals.
 // Carry the correction across shard boundaries as well as scalar updates.
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 struct Sum {
     value: f64,
     correction: f64,
@@ -70,6 +75,8 @@ pub struct ReliabilityBin {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 struct Bin {
     count: usize,
     positives: usize,
@@ -84,10 +91,25 @@ struct Bin {
 /// closed on the right, so ties at internal edges go to the lower bin and
 /// one belongs to the last bin. Only uniform widths are supported.
 /// Failed updates and incompatible merges leave the state intact.
+///
+/// With `serde`, checkpoints store counts and both components of each
+/// compensated sum. Use a format that round-trips `f64` (for example,
+/// `serde_json` with `float_roundtrip`) and resume in the same update and
+/// merge order for identical results. Bin edges are rebuilt from the width.
+///
+/// Loading checks counts, bin support and bounds on the possible loss.
+/// These are aggregate checks: they cannot recover the rows, prove a
+/// particular update history or distinguish changes below rounding error.
+/// A rounded bin mean can even cross an edge. The checks use the sum and
+/// its correction instead, allowing for floating-point and subnormal
+/// rounding. Extremely long streams that have lost precision even in the
+/// correction can fail validation.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct BinaryCalibration {
     rows: usize,
     loss: Sum,
+    #[cfg_attr(feature = "serde", serde(skip))]
     edges: Vec<f64>,
     bins: Vec<Bin>,
 }
@@ -98,18 +120,22 @@ impl BinaryCalibration {
 
     /// Start an empty stream with 1 through [`Self::MAX_BINS`] bins.
     pub fn new(bins: usize) -> Result<Self> {
+        Ok(Self {
+            rows: 0,
+            loss: Sum::default(),
+            edges: Self::uniform_edges(bins)?,
+            bins: vec![Bin::default(); bins],
+        })
+    }
+
+    fn uniform_edges(bins: usize) -> Result<Vec<f64>> {
         if !(1..=Self::MAX_BINS).contains(&bins) {
             return Err("expected 1 to 65536 calibration bins");
         }
         // Match np.linspace(0, 1, bins + 1): multiply by the rounded
         // step rather than dividing each index. Only interior edges matter.
         let step = 1. / bins as f64;
-        Ok(Self {
-            rows: 0,
-            loss: Sum::default(),
-            edges: (1..bins).map(|i| i as f64 * step).collect(),
-            bins: vec![Bin::default(); bins],
-        })
+        Ok((1..bins).map(|i| i as f64 * step).collect())
     }
 
     /// Initialize from a nonempty batch.
