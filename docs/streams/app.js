@@ -1309,12 +1309,22 @@ function optionalStudies(reports) {
   reveal();
 }
 
+function recordingStatus(meta, reports) {
+  const range = meta.first_ms != null
+    ? `first to last receipt ${stamp(meta.first_ms)} to ${stamp(meta.last_ms)} UTC`
+    : `${meta.resumed ? 'estimated start ' : ''}${stamp(meta.start_ms)} to ${stamp(meta.end_ms)} UTC`;
+  const skipped = reports.reduce((sum, r) => sum + r.skipped, 0);
+  const restart = meta.resumed ? ` Recorder restarted after minute ${meta.resumed.through_minute}.` : '';
+  const gaps = skipped ? ` ${number(skipped)} scheduled polls skipped; no backfill.` : '';
+  text('status', `${meta.minutes} scheduled minutes · ${number(meta.polls)} polls · ${range}.${restart}${gaps}`);
+}
+
 async function main() {
   if (el('recording')) {
     const data = JSON.parse(el('recording').textContent);
     const renderers = [replay(data.reports, data.timeline), drift(data.shift)];
     window.addEventListener('resize', () => renderers.forEach(draw => draw()));
-    text('status', `${data.minutes} scheduled minutes · ${number(data.polls)} polls · first to last receipt ${stamp(data.first_ms)} to ${stamp(data.last_ms)} UTC`);
+    recordingStatus(data, data.reports);
     const w = data.load;
     if (w) {
       const p99 = w.worst_window_p99_ns;
@@ -1328,7 +1338,7 @@ async function main() {
     'capture/manifest.json', 'capture/report.json', 'timeline.json'
   ].map(load));
   window.addEventListener('resize', replay(reports, timeline));
-  text('status', `${number(meta.polls)} polls · ${stamp(meta.start_ms)} to ${stamp(meta.end_ms)} UTC`);
+  recordingStatus(meta, reports);
   document.body.dataset.ready = 'true';
   optionalStudies(reports);
 }

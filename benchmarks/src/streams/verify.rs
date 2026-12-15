@@ -7,23 +7,32 @@ pub(super) fn complete_lines(bytes: &mut Vec<u8>) {
     bytes.truncate(bytes.iter().rposition(|b| *b == b'\n').map_or(0, |n| n + 1));
 }
 
-pub(super) fn preview(capture: &Path, paced: &Path, rate: u64, output: &Path) -> Result<()> {
+pub(super) fn preview(
+    capture: &Path,
+    paced: Option<&Path>,
+    rate: u64,
+    output: &Path,
+) -> Result<()> {
     let mut events = replay::events(capture)?;
-    let mut windows = read_bounded(&paced.join("windows.jsonl"), 2 * 1024 * 1024)?;
     complete_lines(&mut events);
-    complete_lines(&mut windows);
     let reports = replay::preview(&mut events)?;
-    let load = soak::preview(&windows, rate)?;
-    let snapshot = serde_json::json!({
+    let mut snapshot = serde_json::json!({
         "partial": true,
         "events_sha256": replay::digest(&events),
-        "windows_sha256": replay::digest(&windows),
         "polls": events.iter().filter(|&&b| b == b'\n').count(),
-        "load": load
     });
+    let mut windows = Vec::new();
+    if let Some(paced) = paced {
+        windows = read_bounded(&paced.join("windows.jsonl"), 2 * 1024 * 1024)?;
+        complete_lines(&mut windows);
+        snapshot["windows_sha256"] = replay::digest(&windows).into();
+        snapshot["load"] = serde_json::to_value(soak::preview(&windows, rate)?)?;
+    }
     fs::create_dir(output)?;
     fs::write(output.join("events.jsonl"), events)?;
-    fs::write(output.join("windows.jsonl"), windows)?;
+    if paced.is_some() {
+        fs::write(output.join("windows.jsonl"), windows)?;
+    }
     write_new(&output.join("timeline.json"), &replay::timeline(&reports))?;
     write_new(&output.join("report.json"), &reports)?;
     write_new(&output.join("preview.json"), &snapshot)?;
@@ -153,8 +162,8 @@ fn snapshot_stops_before_incomplete_minutes_and_windows() -> Result<()> {
     });
     fs::write(source.join("events.jsonl"), &events)?;
     fs::write(source.join("windows.jsonl"), format!("{window}\n{{"))?;
-    assert!(preview(source, source, 500, &dest).is_err());
-    preview(source, source, 1000, &dest)?;
+    assert!(preview(source, Some(source), 500, &dest).is_err());
+    preview(source, Some(source), 1000, &dest)?;
     let report: Value = serde_json::from_slice(&fs::read(dest.join("preview.json"))?)?;
     assert_eq!(report["polls"], 3);
     assert_eq!(report["load"]["dropped"], 1000);

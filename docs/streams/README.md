@@ -34,7 +34,8 @@ Guesses are local to the page. Changing source or starting over clears them.
 
 ## Pick a question
 
-**Want the numbers first?** Run `cargo xtask streams scorecard` for a
+**Want the numbers first?** Read the [overnight scorecard](SCORES.md)
+or run `cargo xtask streams scorecard` for a
 Markdown table you can paste into an issue. It rebuilds the scores offline
 from the recorded events. Each comparison names both methods, how many
 answers they shared and when scoring began. A negative difference favors
@@ -2076,8 +2077,11 @@ cargo xtask streams soak --seconds 21600 --rate 1000 --window-seconds 300 --outp
 cargo xtask streams soak --seconds 30 --rate 0 --window-seconds 5 --output target/streams/unpaced
 ```
 
-The capture used [baa128d](https://github.com/dmoliveira/scikit-learn-in-rust/commit/baa128dc540b16f4f37dada699cbdd3fbe91e47f);
-the original load and shift experiments used [5311456](https://github.com/dmoliveira/scikit-learn-in-rust/commit/5311456b9d18103e070cedcb23cfdacd20f1b5a6).
+The recorder used [baa128d](https://github.com/dmoliveira/scikit-learn-in-rust/commit/baa128dc540b16f4f37dada699cbdd3fbe91e47f)
+through minute 583 and [c42e86f](https://github.com/dmoliveira/scikit-learn-in-rust/commit/c42e86f)
+after the [interruption](#what-if-the-recorder-stops). The final polls
+used an optimized build, so individual service times and RSS samples
+span two processes. The original load and shift experiments used [5311456](https://github.com/dmoliveira/scikit-learn-in-rust/commit/5311456b9d18103e070cedcb23cfdacd20f1b5a6).
 The second paced run used [dddb25a](https://github.com/dmoliveira/scikit-learn-in-rust/commit/dddb25a279bdacafb395dd0060cb04df2d5ad9ca)
 with the ordered SGD optimization. Launch paced runs in separate terminals
 for an overlap, or use the same commands with shorter durations (e.g.
@@ -2138,6 +2142,40 @@ first issue minute the preview has not yet reached. Earlier
 `--from-minute` cutoffs are for development only. The reference check tests
 each file when present. Only a completed run supplies final manifests and pooled
 percentiles.
+
+### What if the recorder stops?
+
+The overnight run [stopped after minute 583](https://github.com/dmoliveira/scikit-learn-in-rust/issues/128)
+during a local disk-space incident. We checked all 1,363 complete polls
+and kept their original bytes, including duplicate readings. A second
+process replayed those polls to restore the three learners and their
+pending questions. It resumed at minute **592**. The eight missing minutes
+cost eight traffic polls, eight bike polls and three weather polls.
+They count as skipped slots, not as predictions of no change.
+
+The original process never wrote a final manifest. To recover the schedule
+we subtracted the first fetch duration, truncated to milliseconds, from
+the first receipt: `1797282615166 − 721 = 1797282614445`. This **estimate**
+sets the remaining poll times only. All recorded issue, measurement and
+receipt times come from the actual observations. The first new traffic
+and bike readings exceeded the three-minute gap limit. They started new
+questions without training on the jump.
+
+If your own recorder stops, choose a fresh directory and the **original
+total** duration while there is still time left. The preview needs a
+complete first minute. A separate load log is optional.
+
+```sh
+cargo xtask streams preview --capture target/streams/new --output target/streams/stopped
+cargo xtask streams capture --minutes 600 --resume target/streams/stopped --output target/streams/continued
+```
+
+The [restart check](../../benchmarks/src/streams/recovery.rs) verifies the
+preview and forecast history before polling. The new manifest records
+the last complete minute, poll count, SHA-256 of those exact bytes, the
+restart clock and how the origin was recovered. The
+[archive test](../../benchmarks/tests/stream_archive.rs) checks both sides
+of the gap against the publicly posted prefix hash.
 
 ## Source credits and transformations
 

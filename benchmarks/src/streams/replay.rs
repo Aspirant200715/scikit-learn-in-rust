@@ -279,6 +279,7 @@ fn accepted(feed: Feed, polls: &[Poll]) -> impl Iterator<Item = Observation> {
 pub(super) struct Snapshot {
     pub events: Vec<u8>,
     pub manifest: Option<Vec<u8>>,
+    pub resumed: Option<super::Restart>,
     pub hash: String,
     pub minutes: u32,
     pub polls: Vec<Poll>,
@@ -293,9 +294,15 @@ impl Snapshot {
             .try_exists()?
             .then(|| read_bounded(&path, 8192))
             .transpose()?;
-        let (hash, minutes, polls) = match manifest.as_deref() {
-            Some(bytes) => load(bytes, &events)?,
-            None => load_preview(dir, &events)?,
+        let (hash, minutes, polls, resumed) = match manifest.as_deref() {
+            Some(bytes) => {
+                let (meta, polls) = load(bytes, &events)?;
+                (meta.sha256, meta.minutes, polls, meta.resumed)
+            }
+            None => {
+                let (hash, minutes, polls) = load_preview(dir, &events)?;
+                (hash, minutes, polls, None)
+            }
         };
         // Check the original acceptance decisions, target clocks and predictions
         // before any alternative model can borrow the accepted observations.
@@ -303,6 +310,7 @@ impl Snapshot {
         Ok(Self {
             events,
             manifest,
+            resumed,
             hash,
             minutes,
             polls,
@@ -331,7 +339,7 @@ pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
     Ok(Snapshot::complete(dir)?.reports)
 }
 
-fn load(metadata: &[u8], bytes: &[u8]) -> Result<(String, u32, Vec<Poll>)> {
+fn load(metadata: &[u8], bytes: &[u8]) -> Result<(Manifest, Vec<Poll>)> {
     let meta: Manifest = serde_json::from_slice(metadata)?;
     ensure!(
         meta.version == 1
@@ -347,7 +355,8 @@ fn load(metadata: &[u8], bytes: &[u8]) -> Result<(String, u32, Vec<Poll>)> {
     ensure!(digest(bytes) == meta.sha256, "event log SHA-256 mismatch");
     let polls = parse(bytes, meta.start_ms, meta.end_ms, meta.minutes, meta.polls)?;
     ensure!(polls.len() == meta.polls, "incomplete capture");
-    Ok((meta.sha256, meta.minutes, polls))
+    super::recovery::check(&meta, &polls, bytes)?;
+    Ok((meta, polls))
 }
 
 fn load_preview(dir: &Path, bytes: &[u8]) -> Result<(String, u32, Vec<Poll>)> {

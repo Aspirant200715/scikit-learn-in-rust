@@ -15,6 +15,7 @@ mod csv_scale;
 mod drift;
 mod feeds;
 mod forecast;
+mod recovery;
 mod replay;
 mod reproduce;
 mod series;
@@ -294,12 +295,12 @@ enum Command {
         #[arg(default_value = "docs/streams")]
         directory: PathBuf,
     },
-    /// Check a read-only snapshot of complete minutes and paced windows during a run.
+    /// Check a read-only snapshot of complete minutes and optional paced windows.
     Preview {
         #[arg(long)]
         capture: PathBuf,
         #[arg(long)]
-        paced: PathBuf,
+        paced: Option<PathBuf>,
         /// Offered rows/s for the paced run.
         #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(50..=100000))]
         rate: u64,
@@ -446,7 +447,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             paced,
             rate,
             output,
-        } => verify::preview(&capture, &paced, rate, &output),
+        } => verify::preview(&capture, paced.as_deref(), rate, &output),
         Command::Drift {
             output,
             alarms: true,
@@ -542,57 +543,17 @@ fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
 
 fn capture(minutes: u32, out: &Path, resume: Option<&Path>) -> Result<()> {
     let system = crate::report::system()?;
-    let mut tracks = FEEDS.map(|_| Track::default());
-    let mut polls = 0;
-    let mut prefix = Vec::new();
-    let mut resumed = None;
-    let mut initial = 0;
-    let mut anchor = None;
-    if let Some(dir) = resume {
-        let snapshot = replay::Snapshot::open(dir)?;
-        ensure!(
-            snapshot.manifest.is_none() && snapshot.minutes < minutes,
-            "need an earlier preview"
-        );
-        let first = &snapshot.polls[0];
-        ensure!(
-            first.minute == 0 && first.feed == Feed::Weather && first.fetch_us <= 60_000_000,
-            "cannot recover schedule origin"
-        );
-        let origin = first.received_ms - (first.fetch_us / 1000) as i64;
-        let now = now_ms()?;
-        ensure!(
-            origin <= now && now < origin + i64::from(minutes) * 60_000,
-            "outside original capture window"
-        );
-        for (track, feed) in tracks.iter_mut().zip(FEEDS) {
-            for p in snapshot.polls.iter().filter(|p| p.feed == feed) {
-                ensure!(
-                    p.forecast.map_or(p.received_ms, |f| f.issued_ms) <= now,
-                    "future poll"
-                );
-                track.observe(feed, p.reading, p.received_ms, || {
-                    Ok(p.forecast.context("missing forecast")?.issued_ms)
-                })?;
-            }
-        }
-        initial = snapshot.minutes;
-        polls = snapshot.polls.len();
-        prefix = snapshot.events;
-        ensure!(prefix.ends_with(b"\n"), "incomplete last record");
-        anchor = Some(origin);
-        resumed = Some(Restart {
-            through_minute: initial - 1,
-            prefix_polls: polls,
-            prefix_sha256: snapshot.hash,
-            resumed_ms: now,
-            start_estimated_from_first_fetch: true,
-        });
-        eprintln!(
-            "Restored {polls} checked polls through minute {} · schedule origin estimated at {origin} ms",
-            initial - 1
-        );
-    }
+    let recovery::Session {
+        mut tracks,
+        prefix,
+        resumed,
+        origin,
+    } = match resume {
+        Some(dir) => recovery::restore(replay::Snapshot::open(dir)?, minutes, now_ms()?)?,
+        None => recovery::Session::default(),
+    };
+    let initial = resumed.as_ref().map_or(0, |r| r.through_minute + 1);
+    let mut polls = resumed.as_ref().map_or(0, |r| r.prefix_polls);
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -601,7 +562,7 @@ fn capture(minutes: u32, out: &Path, resume: Option<&Path>) -> Result<()> {
     log.write_all(&prefix)?;
     log.flush()?;
     let now = now_ms()?;
-    let start_ms = anchor.unwrap_or(now);
+    let start_ms = origin.unwrap_or(now);
     let offset = Duration::from_millis((now - start_ms).max(0) as u64);
     let start = Instant::now();
     // Some monotonic clocks stop during system sleep. A resumed laptop must

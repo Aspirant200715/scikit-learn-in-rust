@@ -40,6 +40,7 @@ pub(super) fn export(dir: &Path, path: &Path) -> Result<()> {
     let (sha256, minutes, polls, reports) = (input.hash, input.minutes, input.polls, input.reports);
     let data = json!({
         "partial": partial, "minutes": minutes, "polls": polls.len(),
+        "resumed": input.resumed,
         "first_ms": polls[0].received_ms, "last_ms": polls.last().unwrap().received_ms,
         "reports": reports, "timeline": replay::timeline(&reports), "shift": drift::run()?,
         "load": if partial { load_preview(dir)? } else { None }

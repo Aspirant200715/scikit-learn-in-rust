@@ -65,10 +65,22 @@ pub(in crate::streams) fn render(input: &Snapshot) -> Result<String> {
     } else {
         "Partial preview"
     };
+    let skipped: u32 = input.reports.iter().map(|r| r.skipped).sum();
+    let mut notes = vec![];
+    if let Some(r) = &input.resumed {
+        notes.push(format!("Recorder restarted after minute {}. The schedule origin is estimated from the first fetch.", r.through_minute));
+    }
+    if skipped != 0 {
+        notes.push(format!("{skipped} scheduled polls skipped; no backfill."));
+    }
+    let mut note = notes.join(" ");
+    if !note.is_empty() {
+        note.push_str("\n\n");
+    }
     let mut text = format!(
         "# Forecast scorecard\n\n{kind} · minutes 0–{} · {} polls including rejections\n\n\
          Event SHA-256: `{}`\n\n\
-         ## Original forecasts\n\n\
+         {note}## Original forecasts\n\n\
          Mean absolute error (MAE) on the same answers after {WARMUP} training labels. \
          Weather looks three six-minute ticks ahead. Traffic and bikes look one reading ahead. \
          The frozen model stops learning after warm-up. Last repeats the current reading.\n\n\
