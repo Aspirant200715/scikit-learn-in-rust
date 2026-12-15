@@ -2,6 +2,7 @@
 
 [Interactive lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/) ·
 [Introductory Rust exercise](../streaming-lesson.html) ·
+[One-row Rust benchmarks](online.md) ·
 [Rust code](../../benchmarks/src/streams/) · [Tracker #40](https://github.com/dmoliveira/scikit-learn-in-rust/issues/40)
 
 Three different experiments use the same native `SGDRegressor`. We recorded
