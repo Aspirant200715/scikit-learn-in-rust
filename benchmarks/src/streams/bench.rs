@@ -94,7 +94,8 @@ struct Report {
 
 pub(super) fn input(capture: Option<&Path>) -> Result<(String, u32, Vec<Poll>)> {
     if let Some(dir) = capture {
-        return replay::development_input(dir);
+        let input = replay::Snapshot::open(dir)?;
+        return Ok((input.hash, input.minutes, input.polls));
     }
     let bytes = include_bytes!("../../fixtures/streams.jsonl");
     ensure!(

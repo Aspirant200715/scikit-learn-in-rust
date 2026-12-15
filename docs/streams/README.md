@@ -951,7 +951,27 @@ unsigned 64-bit count of millionths.
 
 ## Reproduce the evidence
 
-From a checkout with stable Rust, run:
+To rerun the observation studies in one step, use stable Rust and a new output
+directory. The recording is already in the checkout.
+
+```sh
+cargo xtask streams reproduce --output target/field-notes
+```
+
+Start with `target/field-notes/series/traffic.csv`. Find its first accepted
+reading at or after minute 450. Now look up that `issue_minute` in
+`gaussian.json`. Which predictions had the learner made before receiving
+the next reading? Check `changes.json` and `recent.json` for the other
+methods' answers to the same question.
+
+The command reads the original event bytes once, checks the checksum,
+reconstructs the accepted observations and checks the predictions. It
+reuses those clocks and histories across the eight studies. The new
+directory contains `capture/` (events, metadata and report), `timeline.json`,
+the eight comparisons and `series/` (three observation CSVs and source notes).
+The load tests and simulated changes have their own inputs and commands.
+
+To check the published results or try the individual experiments:
 
 ```sh
 cargo xtask streams verify
@@ -1647,6 +1667,22 @@ directory to check the available data without interrupting collection:
 ```sh
 cargo xtask streams preview --capture target/streams/new --paced target/streams/paced --rate 1000 --output target/streams/preview
 cargo xtask streams view target/streams/preview --output target/preview.html
+```
+
+Once the preview includes minute 450 and the earlier comparisons have
+eligible targets, the same workflow works on the partial observations:
+
+```sh
+cargo xtask streams reproduce target/streams/preview --output target/partial
+SKLEARN_STREAM_PREVIEW=target/partial cargo xtask reference stream_reference
+```
+
+`target/partial/capture/preview.json` identifies a partial recording and
+keeps the event digest. The CSV source notes also mark it as partial.
+The original preview retains the separate load data. For shorter runs,
+pick individual studies as they become available:
+
+```sh
 cargo xtask streams holdout target/streams/preview --output target/streams/preview/holdout.json
 cargo xtask streams traffic target/streams/preview --output target/streams/preview/traffic.json
 cargo xtask streams horizon target/streams/preview --output target/streams/preview/horizon.json

@@ -1,4 +1,4 @@
-//! Shared by the in-process examples and the end-to-end CSV benchmark.
+//! Shared by the in-process examples and the end-to-end CSV and replay benchmarks.
 //! Measurements are nanoseconds per row. Balance both order and control.
 use std::fmt::Write;
 

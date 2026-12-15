@@ -51,19 +51,23 @@ pub(super) fn agrees(a: &Value, b: &Value) -> bool {
 }
 
 pub(super) fn archive(root: &Path) -> Result<()> {
-    let capture = root.join("capture");
-    let reports = replay::evaluate(&capture)?;
-    let intervals = replay::intervals::evaluate(&capture, replay::intervals::FROM)?;
+    let input = replay::Snapshot::complete(&root.join("capture"))?;
     ensure!(
-        reports.iter().all(|r| !r.timeline.is_empty()),
+        input.reports.iter().all(|r| !r.timeline.is_empty()),
         "need held-out forecasts for every feed"
     );
+    for (name, expected) in super::reproduce::reports(&input, true)? {
+        let saved = read_bounded(&root.join(name), 1024 * 1024)?;
+        ensure!(
+            saved == expected
+                || agrees(
+                    &serde_json::from_slice(&expected)?,
+                    &serde_json::from_slice(&saved)?
+                ),
+            "stale stream results: {name}"
+        );
+    }
     for (path, result) in [
-        (capture.join("report.json"), serde_json::to_value(&reports)?),
-        (
-            root.join("timeline.json"),
-            serde_json::to_value(replay::timeline(&reports))?,
-        ),
         (
             root.join("drift.json"),
             serde_json::to_value(drift::run()?)?,
@@ -80,44 +84,6 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             root.join("drift-alarms.json"),
             serde_json::to_value(drift::alarms::study()?)?,
         ),
-        (
-            root.join("holdout.json"),
-            serde_json::to_value(replay::holdout::archive(&capture)?)?,
-        ),
-        (
-            root.join("traffic.json"),
-            serde_json::to_value(replay::traffic::evaluate(&capture, replay::traffic::FROM)?)?,
-        ),
-        (
-            root.join("horizon.json"),
-            serde_json::to_value(replay::horizon::evaluate(&capture, replay::horizon::FROM)?)?,
-        ),
-        (
-            root.join("intervals.json"),
-            serde_json::to_value(&intervals)?,
-        ),
-        (
-            root.join("endpoints.json"),
-            serde_json::to_value(replay::intervals::endpoints::study(&intervals)?)?,
-        ),
-        (
-            root.join("changes.json"),
-            serde_json::to_value(replay::changes::evaluate(&capture, replay::changes::FROM)?)?,
-        ),
-        (
-            root.join("recent.json"),
-            serde_json::to_value(replay::changes::recent::evaluate(
-                &capture,
-                replay::changes::recent::FROM,
-            )?)?,
-        ),
-        (
-            root.join("gaussian.json"),
-            serde_json::to_value(replay::changes::gaussian::evaluate(
-                &capture,
-                replay::changes::gaussian::FROM,
-            )?)?,
-        ),
     ] {
         let saved = serde_json::from_slice(&read_bounded(&path, 1024 * 1024)?)?;
         ensure!(
@@ -127,7 +93,7 @@ pub(super) fn archive(root: &Path) -> Result<()> {
         );
     }
     let comparison = soak::comparison::archive(root)?;
-    super::series::check(&capture, &root.join("series"))?;
+    super::series::check(&input, &root.join("series"))?;
     let saved = serde_json::from_slice(&read_bounded(
         &root.join("load-comparison.json"),
         // Includes the individual whole-window matches and their bin bounds.

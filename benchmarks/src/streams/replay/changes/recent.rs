@@ -100,7 +100,7 @@ fn scores(questions: &[Question], all: &Block) -> Result<Option<Scores>> {
     }))
 }
 
-fn assess(issues: Vec<Issue>, from: u32, minutes: u32) -> Result<Comparison> {
+fn assess(issues: impl IntoIterator<Item = Issue>, from: u32, minutes: u32) -> Result<Comparison> {
     let mut forecasts = vec![];
     let mut paired = Paired::new(from, minutes);
     let mut last_answer_ms = None;
@@ -145,20 +145,17 @@ fn assess(issues: Vec<Issue>, from: u32, minutes: u32) -> Result<Comparison> {
     })
 }
 
-pub(in crate::streams) fn evaluate(dir: &Path, from: u32) -> Result<Report> {
-    // Ask for the whole sequence, including the pre-cutoff answers that
-    // initialize both histories. The original study keeps its own cutoff.
-    let original = super::evaluate(dir, 0)?;
+pub(in crate::streams) fn evaluate(original: &super::Report, from: u32) -> Result<Report> {
     ensure!(
         original.minutes > from,
         "need observations after minute {from}"
     );
     let mut feeds = BTreeMap::new();
-    for (feed, run) in original.feeds {
-        feeds.insert(feed, assess(run.forecasts, from, original.minutes)?);
+    for (&feed, run) in &original.feeds {
+        feeds.insert(feed, assess(run.history(), from, original.minutes)?);
     }
     Ok(Report {
-        events_sha256: original.events_sha256,
+        events_sha256: original.events_sha256.clone(),
         minutes: original.minutes,
         from_minute: from,
         eta: RATE,
@@ -169,7 +166,8 @@ pub(in crate::streams) fn evaluate(dir: &Path, from: u32) -> Result<Report> {
 }
 
 pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> Result<()> {
-    let report = evaluate(dir, from)?;
+    let original = super::evaluate(&super::Snapshot::open(dir)?, from)?;
+    let report = evaluate(&original, from)?;
     println!(
         "Change forecasts from minute {from} · last {WINDOW} eligible answers vs all earlier answers"
     );

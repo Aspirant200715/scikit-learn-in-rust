@@ -1,6 +1,6 @@
 //! Can we predict a change before seeing the answer? Unlike the retrospective
 //! MAE groups, this is a new binary prediction problem with its own learner.
-use super::{Feed, Observation, RATE, WARMUP, accepted, development_input, evaluate_feed};
+use super::{Feed, Observation, RATE, Snapshot, WARMUP, accepted};
 use crate::streams::write_new;
 use anyhow::{Error, Result, ensure};
 use serde::Serialize;
@@ -32,7 +32,17 @@ struct Comparison {
     updates: usize,
     later: Counts,
     scores: Option<Scores>,
+    // The alternative classifiers train on this prefix too, but only the
+    // later questions belong in the original study's public forecast list.
+    #[serde(skip)]
+    earlier: Vec<Issue>,
     forecasts: Vec<Issue>,
+}
+
+impl Comparison {
+    fn history(&self) -> impl Iterator<Item = Issue> + '_ {
+        self.earlier.iter().chain(&self.forecasts).copied()
+    }
 }
 
 #[derive(Default, Serialize)]
@@ -45,7 +55,7 @@ struct Counts {
     scored: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Serialize)]
 struct Issue {
     issue_minute: u32,
     issued_ms: i64,
@@ -62,7 +72,7 @@ struct Issue {
     outcome: Outcome,
 }
 
-#[derive(Serialize, PartialEq, Debug)]
+#[derive(Clone, Copy, Serialize, PartialEq, Debug)]
 #[serde(tag = "status", rename_all = "snake_case")]
 enum Outcome {
     Pending,
@@ -196,6 +206,7 @@ fn classifier() -> SGDClassifier {
 fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Result<Comparison> {
     let mut model: Option<SgdClassifierFit> = None;
     let mut pending: Option<(Observation, Issue)> = None;
+    let mut earlier = vec![];
     let mut forecasts = vec![];
     let mut later = Counts::default();
     let (mut updates, mut changes) = (0, 0);
@@ -257,6 +268,8 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
             }
             if include {
                 forecasts.push(issue);
+            } else {
+                earlier.push(issue);
             }
         }
         let [level, step] = feed.features(r.value, change);
@@ -282,11 +295,13 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
         };
         pending = Some((row, issue));
     }
-    if let Some((_, issue)) = pending
-        && issue.issue_minute >= from
-    {
-        later.pending = 1;
-        forecasts.push(issue);
+    if let Some((_, issue)) = pending {
+        if issue.issue_minute >= from {
+            later.pending = 1;
+            forecasts.push(issue);
+        } else {
+            earlier.push(issue);
+        }
     }
     later.issued = forecasts.len();
     let scores = if later.scored == 0 {
@@ -307,18 +322,19 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
         updates,
         later,
         scores,
+        earlier,
         forecasts,
     })
 }
 
-pub(in crate::streams) fn evaluate(dir: &Path, from: u32) -> Result<Report> {
-    let (events_sha256, minutes, polls) = development_input(dir)?;
+pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report> {
+    let minutes = input.minutes;
     ensure!(minutes > from, "need observations after minute {from}");
     let mut feeds = BTreeMap::new();
     for feed in [Feed::Traffic, Feed::Bikes] {
-        let original = evaluate_feed(feed, minutes, &polls, RATE)?;
-        let result = replay(feed, accepted(feed, &polls), from)?;
-        let scored = result.forecasts.iter().filter_map(|p| match p.outcome {
+        let original = input.summary(feed);
+        let result = replay(feed, accepted(feed, &input.polls), from)?;
+        let scored = result.history().filter_map(|p| match p.outcome {
             Outcome::Answered {
                 event_s,
                 received_ms,
@@ -329,16 +345,15 @@ pub(in crate::streams) fn evaluate(dir: &Path, from: u32) -> Result<Report> {
         let expected = original
             .timeline
             .iter()
-            .filter(|p| p.issue_minute >= from)
             .map(|p| (p.issue_minute, p.issued_ms, p.event_s, p.received_ms));
         ensure!(
-            result.updates == original.updates as usize && scored.eq(expected),
+            scored.eq(expected) && result.updates == original.updates as usize,
             "classification and regression have different targets for {feed:?}"
         );
         feeds.insert(feed, result);
     }
     Ok(Report {
-        events_sha256,
+        events_sha256: input.hash.clone(),
         minutes,
         from_minute: from,
         eta: RATE,
@@ -348,7 +363,7 @@ pub(in crate::streams) fn evaluate(dir: &Path, from: u32) -> Result<Report> {
 }
 
 pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> Result<()> {
-    let report = evaluate(dir, from)?;
+    let report = evaluate(&Snapshot::open(dir)?, from)?;
     println!(
         "Probability of a change · η={RATE} · issues from minute {from} · predict change if p > 0.5"
     );

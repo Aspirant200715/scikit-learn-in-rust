@@ -1,8 +1,6 @@
 //! Predict a future measurement explicitly, rather than filtering forecasts
 //! for the next reading after observing how much warning they provided.
-use super::{
-    Errors, Feed, Observation, RATE, WARMUP, accepted, development_input, errors, evaluate_feed,
-};
+use super::{Errors, Feed, Observation, RATE, Snapshot, WARMUP, accepted, errors};
 use crate::streams::{Reading, write_new};
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -179,18 +177,15 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
     })
 }
 
-pub(in crate::streams) fn evaluate(directory: &Path, from: u32) -> Result<Report> {
-    let (events_sha256, minutes, polls) = development_input(directory)?;
+pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report> {
+    let minutes = input.minutes;
     ensure!(minutes > from, "need observations after minute {from}");
     let mut feeds = BTreeMap::new();
     for feed in [Feed::Traffic, Feed::Bikes] {
-        // Independently replay acceptance and check every original forecast
-        // before borrowing the accepted issues and their recorded clocks.
-        evaluate_feed(feed, minutes, &polls, RATE)?;
-        feeds.insert(feed, replay(feed, accepted(feed, &polls), from)?);
+        feeds.insert(feed, replay(feed, accepted(feed, &input.polls), from)?);
     }
     Ok(Report {
-        events_sha256,
+        events_sha256: input.hash.clone(),
         minutes,
         from_minute: from,
         minimum_ms: MIN_MS,
@@ -202,7 +197,7 @@ pub(in crate::streams) fn evaluate(directory: &Path, from: u32) -> Result<Report
 }
 
 pub(in crate::streams) fn run(directory: &Path, from: u32, output: Option<&Path>) -> Result<()> {
-    let result = evaluate(directory, from)?;
+    let result = evaluate(&Snapshot::open(directory)?, from)?;
     println!("First measurement 300–390 s after issue · η={RATE} · issues from minute {from}");
     for (feed, q) in &result.feeds {
         let c = &q.later;

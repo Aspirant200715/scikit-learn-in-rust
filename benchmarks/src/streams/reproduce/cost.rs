@@ -1,6 +1,6 @@
 //! Compare ten separate commands with one `streams reproduce` process.
 //! Both sides include copying the capture and writing the complete archive.
-use crate::streams::{bench::paired::digest, read_bounded, replay, timings};
+use crate::streams::{bench::paired::digest, read_bounded, replay, timings, trials};
 use anyhow::{Context, Result, ensure};
 use std::{
     env,
@@ -12,9 +12,6 @@ use std::{
     time::Instant,
 };
 use sysinfo::{CpuRefreshKind, System};
-
-#[path = "../../../../examples/online_profile/trials.rs"]
-mod trials;
 
 const INPUTS: [(&str, u64); 2] = [("manifest.json", 8192), ("events.jsonl", 4 * 1024 * 1024)];
 const REPORTS: [(&str, &str); 8] = [
@@ -110,9 +107,7 @@ pub(in crate::streams) fn run(capture: &Path, output: &Path) -> Result<()> {
     let reference = scratch.path().join("reference");
     produce(&exe, capture, &reference, false)?;
     let saved = reference.join("capture");
-    let (_, _, polls) = replay::checked_input(&saved, &replay::events(&saved)?)?;
-    ensure!(!polls.is_empty(), "empty capture");
-    let polls = polls.len();
+    let polls = replay::Snapshot::complete(&saved)?.polls.len();
     let mut expected = Vec::new();
     for name in [
         "capture/manifest.json",

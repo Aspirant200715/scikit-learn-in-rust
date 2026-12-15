@@ -16,10 +16,13 @@ mod drift;
 mod feeds;
 mod forecast;
 mod replay;
+mod reproduce;
 mod series;
 mod soak;
 mod sparse;
 mod timings;
+#[path = "../../../examples/online_profile/trials.rs"]
+mod trials;
 mod verify;
 mod view;
 use feeds::{FEEDS, Failure, Feed, Reading};
@@ -80,7 +83,7 @@ enum Command {
         #[arg(default_value = "docs/streams/capture")]
         directory: PathBuf,
         /// Elapsed schedule minutes reserved for model selection.
-        #[arg(long, default_value_t = 54, value_parser = clap::value_parser!(u32).range(1..1440))]
+        #[arg(long, default_value_t = replay::holdout::PREFIX, value_parser = clap::value_parser!(u32).range(1..1440))]
         prefix_minutes: u32,
         /// Write the split, choices and per-feed scores to a new JSON file.
         #[arg(long)]
@@ -212,6 +215,24 @@ enum Command {
         /// Also export comparable forecasts and their targets to a new JSON file.
         #[arg(long)]
         timeline: Option<PathBuf>,
+    },
+    /// Rebuild every observation study and CSV from one checked event log, offline.
+    Reproduce {
+        /// Completed capture or immutable preview extending through minute 450.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// A new directory for the recording, forecasts and studies.
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Time ten separate processes vs one reproduction, checking every output file.
+    ReproduceCost {
+        /// Completed capture extending through minute 450.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// New text file for eight comparison pairs and eight controls.
+        #[arg(long)]
+        output: PathBuf,
     },
     /// Export accepted readings, source and issue times for `cargo ml forecast`.
     Series {
@@ -348,6 +369,8 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             None => soak::waits::run(&output.unwrap(), long, burst),
         },
         Command::Capture { minutes, output } => capture(minutes, &output),
+        Command::Reproduce { directory, output } => reproduce::run(&directory, &output),
+        Command::ReproduceCost { directory, output } => reproduce::cost::run(&directory, &output),
         Command::Replay {
             directory,
             timeline,

@@ -1,13 +1,14 @@
 //! Select on labels already received at the split. A forecast waiting for
 //! its label at that instant may still train the model, but cannot be used
 //! to judge the decision we just made.
-use super::{Errors, FEEDS, Feed, Point, Poll, RATE, development_input, errors, evaluate_feed};
+use super::{Errors, FEEDS, Feed, Point, Poll, RATE, Snapshot, errors, evaluate_feed};
 use crate::streams::{bench, write_new};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use std::{collections::BTreeMap, path::Path};
 
 const FAST: f64 = 0.1;
+pub(in crate::streams) const PREFIX: u32 = 54;
 
 #[derive(Serialize)]
 pub(in crate::streams) struct Report {
@@ -119,6 +120,7 @@ fn assess(
     prefix_minutes: u32,
     prefix: &[Poll],
     cutoff_ms: i64,
+    base: &[Point],
 ) -> Result<ResultByFeed> {
     // This fit cannot see the later observations, even during selection.
     let prefix_mae = |eta| -> Result<_> {
@@ -131,9 +133,8 @@ fn assess(
     let rates = [RATE, FAST];
     let chosen = usize::from(matches!((fast, default), (Some(a), Some(b)) if a < b));
 
-    // Replay from the beginning to keep the exact state of each learner,
-    // including delayed updates and the original frozen snapshot.
-    let base = evaluate_feed(feed, minutes, polls, RATE)?.timeline;
+    // Match the original learner's complete timeline, including delayed
+    // updates and the frozen snapshot. Only the prefix fits select a rate.
     let faster = evaluate_feed(feed, minutes, polls, FAST)?.timeline;
     let key = |p: &Point| {
         (
@@ -172,8 +173,9 @@ fn assess(
     })
 }
 
-fn evaluate(directory: &Path, prefix_minutes: u32) -> Result<Report> {
-    let (events_sha256, minutes, polls) = development_input(directory)?;
+pub(in crate::streams) fn evaluate(input: &Snapshot, prefix_minutes: u32) -> Result<Report> {
+    let minutes = input.minutes;
+    let polls = &input.polls;
     ensure!(
         prefix_minutes < minutes,
         "need observations after the prefix"
@@ -185,7 +187,15 @@ fn evaluate(directory: &Path, prefix_minutes: u32) -> Result<Report> {
     for feed in FEEDS {
         feeds.insert(
             feed,
-            assess(feed, minutes, &polls, prefix_minutes, prefix, cutoff_ms)?,
+            assess(
+                feed,
+                minutes,
+                polls,
+                prefix_minutes,
+                prefix,
+                cutoff_ms,
+                &input.summary(feed).timeline,
+            )?,
         );
     }
     ensure!(
@@ -193,7 +203,7 @@ fn evaluate(directory: &Path, prefix_minutes: u32) -> Result<Report> {
         "no shared targets issued after the prefix"
     );
     Ok(Report {
-        events_sha256,
+        events_sha256: input.hash.clone(),
         minutes,
         prefix_minutes,
         cutoff_ms,
@@ -201,19 +211,17 @@ fn evaluate(directory: &Path, prefix_minutes: u32) -> Result<Report> {
     })
 }
 
-pub(in crate::streams) fn archive(directory: &Path) -> Result<Report> {
-    let bytes = super::events(directory)?;
+pub(in crate::streams) fn check_archive(input: &Snapshot, result: &Report) -> Result<()> {
     let sample = include_bytes!("../../../fixtures/streams.jsonl");
     ensure!(
-        bytes.starts_with(sample) && super::digest(sample) == bench::FIXTURE_SHA256,
+        input.events.starts_with(sample) && super::digest(sample) == bench::FIXTURE_SHA256,
         "development sample is not the beginning of the archive"
     );
-    let result = evaluate(directory, 54)?;
     ensure!(
-        result.feeds.values().all(|q| q.later_targets > 0),
+        result.prefix_minutes == PREFIX && result.feeds.values().all(|q| q.later_targets > 0),
         "missing later targets"
     );
-    Ok(result)
+    Ok(())
 }
 
 pub(in crate::streams) fn run(
@@ -221,7 +229,7 @@ pub(in crate::streams) fn run(
     prefix_minutes: u32,
     output: Option<&Path>,
 ) -> Result<()> {
-    let report = evaluate(directory, prefix_minutes)?;
+    let report = evaluate(&Snapshot::open(directory)?, prefix_minutes)?;
     println!(
         "Choose the lower MAE over the first {prefix_minutes} minutes. Ties or no scores → η={RATE}."
     );
@@ -325,6 +333,7 @@ mod tests {
     #[test]
     fn late_labels_can_train_but_not_select_or_inflate_evaluation_counts() -> Result<()> {
         let polls = super::super::tests::fixture()?;
+        let base = evaluate_feed(Feed::Bikes, 20, &polls, RATE)?;
         let eval = |n: usize| {
             assess(
                 Feed::Bikes,
@@ -333,6 +342,7 @@ mod tests {
                 n as u32,
                 &polls[..n],
                 polls[n - 1].forecast.unwrap().issued_ms,
+                &base.timeline,
             )
         };
         let warm = eval(13)?;

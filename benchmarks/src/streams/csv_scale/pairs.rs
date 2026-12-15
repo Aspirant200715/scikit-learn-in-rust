@@ -1,6 +1,7 @@
 //! Measure complete commands, including startup, UTF-8 validation and saving.
 //! Generate both files once. The ordered observations and answers are identical.
 use super::{Mode, SIZES, SOURCE, digest, read_bounded, replay, workload};
+use crate::streams::trials;
 use anyhow::{Result, ensure};
 use std::{
     fmt::Write as _,
@@ -9,9 +10,6 @@ use std::{
     path::Path,
     time::Instant,
 };
-
-#[path = "../../../../examples/online_profile/trials.rs"]
-mod trials;
 
 const ROWS: usize = SIZES[1];
 

@@ -83,7 +83,7 @@ pub(super) struct Summary {
     pub timeline: Vec<Point>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Serialize)]
 pub(super) struct Point {
     issue_minute: u32,
     event_s: i64,
@@ -272,13 +272,65 @@ fn accepted(feed: Feed, polls: &[Poll]) -> impl Iterator<Item = Observation> {
         })
 }
 
-pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
-    let (meta, polls) = load(dir, &events(dir)?)?;
-    summarize(meta.minutes, &polls)
+/// A bounded snapshot. No study can see changes to a file between reading
+/// the metadata, selecting observations and scoring the original forecasts.
+pub(super) struct Snapshot {
+    pub events: Vec<u8>,
+    pub manifest: Option<Vec<u8>>,
+    pub hash: String,
+    pub minutes: u32,
+    pub polls: Vec<Poll>,
+    pub reports: Vec<Summary>,
 }
 
-fn load(dir: &Path, bytes: &[u8]) -> Result<(Manifest, Vec<Poll>)> {
-    let meta: Manifest = serde_json::from_slice(&read_bounded(&dir.join("manifest.json"), 8192)?)?;
+impl Snapshot {
+    pub fn open(dir: &Path) -> Result<Self> {
+        let events = events(dir)?;
+        let path = dir.join("manifest.json");
+        let manifest = path
+            .try_exists()?
+            .then(|| read_bounded(&path, 8192))
+            .transpose()?;
+        let (hash, minutes, polls) = match manifest.as_deref() {
+            Some(bytes) => load(bytes, &events)?,
+            None => load_preview(dir, &events)?,
+        };
+        // Check the original acceptance decisions, target clocks and predictions
+        // before any alternative model can borrow the accepted observations.
+        let reports = summarize(minutes, &polls)?;
+        Ok(Self {
+            events,
+            manifest,
+            hash,
+            minutes,
+            polls,
+            reports,
+        })
+    }
+
+    pub fn complete(dir: &Path) -> Result<Self> {
+        let input = Self::open(dir)?;
+        ensure!(
+            input.manifest.is_some(),
+            "a completed capture manifest is required"
+        );
+        Ok(input)
+    }
+
+    fn summary(&self, feed: Feed) -> &Summary {
+        self.reports
+            .iter()
+            .find(|r| r.feed == feed)
+            .expect("summarize covers every feed")
+    }
+}
+
+pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
+    Ok(Snapshot::complete(dir)?.reports)
+}
+
+fn load(metadata: &[u8], bytes: &[u8]) -> Result<(String, u32, Vec<Poll>)> {
+    let meta: Manifest = serde_json::from_slice(metadata)?;
     ensure!(
         meta.version == 1
             && (1..=MAX_MINUTES).contains(&meta.minutes)
@@ -293,27 +345,17 @@ fn load(dir: &Path, bytes: &[u8]) -> Result<(Manifest, Vec<Poll>)> {
     ensure!(digest(bytes) == meta.sha256, "event log SHA-256 mismatch");
     let polls = parse(bytes, meta.start_ms, meta.end_ms, meta.minutes, meta.polls)?;
     ensure!(polls.len() == meta.polls, "incomplete capture");
-    Ok((meta, polls))
+    Ok((meta.sha256, meta.minutes, polls))
 }
 
-// Accept a preview only for development, never as the public archive.
-pub(super) fn development_input(dir: &Path) -> Result<(String, u32, Vec<Poll>)> {
-    checked_input(dir, &events(dir)?)
-}
-
-// The CSV exporter hashes a prefix of exactly the bytes checked here.
-pub(super) fn checked_input(dir: &Path, bytes: &[u8]) -> Result<(String, u32, Vec<Poll>)> {
-    if dir.join("manifest.json").try_exists()? {
-        let (meta, polls) = load(dir, bytes)?;
-        return Ok((meta.sha256, meta.minutes, polls));
-    }
+fn load_preview(dir: &Path, bytes: &[u8]) -> Result<(String, u32, Vec<Poll>)> {
     #[derive(Deserialize)]
-    struct Snapshot {
+    struct Preview {
         partial: bool,
         events_sha256: String,
         polls: usize,
     }
-    let meta: Snapshot = serde_json::from_slice(&read_bounded(&dir.join("preview.json"), 8192)?)?;
+    let meta: Preview = serde_json::from_slice(&read_bounded(&dir.join("preview.json"), 8192)?)?;
     ensure!(
         meta.partial && meta.events_sha256 == digest(bytes),
         "invalid preview or SHA-256 mismatch"

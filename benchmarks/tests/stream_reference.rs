@@ -322,11 +322,14 @@ impl Split {
 fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
     let preview = std::env::var_os("SKLEARN_STREAM_PREVIEW");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let capture = root.join(
-        preview
-            .as_deref()
-            .unwrap_or("docs/streams/capture".as_ref()),
-    );
+    let results = root.join(preview.as_deref().unwrap_or("docs/streams".as_ref()));
+    // An original preview stores its events beside the studies. A single
+    // `reproduce` run uses the archive layout for both preview and full data.
+    let capture = if preview.is_some() && results.join("events.jsonl").try_exists()? {
+        results.clone()
+    } else {
+        results.join("capture")
+    };
     let raw = fs::read_to_string(capture.join("events.jsonl"))?;
     let polls: Vec<Poll> = raw
         .lines()
@@ -334,11 +337,6 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
         .collect();
     let reports: Vec<serde_json::Value> =
         serde_json::from_slice(&fs::read(capture.join("report.json"))?).unwrap();
-    let results = if preview.is_some() {
-        capture.clone()
-    } else {
-        root.join("docs/streams")
-    };
     let split_file = results.join("holdout.json");
     let interval_file = results.join("intervals.json");
     let endpoint_file = results.join("endpoints.json");

@@ -1,6 +1,6 @@
 //! A band is chosen when the question is asked. A previously issued
 //! forecast still waiting for its label cannot help us choose the radius.
-use super::{Feed, Point, RATE, development_input, summarize};
+use super::{Feed, Point, RATE, Snapshot};
 use crate::streams::write_new;
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -156,15 +156,16 @@ fn assess(feed: Feed, points: &[Point], from: u32) -> Comparison {
     }
 }
 
-pub(in crate::streams) fn evaluate(dir: &Path, from: u32) -> Result<Report> {
-    let (events_sha256, minutes, polls) = development_input(dir)?;
+pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report> {
+    let minutes = input.minutes;
     ensure!(minutes > from, "need observations after minute {from}");
-    let feeds = summarize(minutes, &polls)?
-        .into_iter()
+    let feeds = input
+        .reports
+        .iter()
         .map(|s| (s.feed, assess(s.feed, &s.timeline, from)))
         .collect();
     Ok(Report {
-        events_sha256,
+        events_sha256: input.hash.clone(),
         minutes,
         from_minute: from,
         eta: RATE,
@@ -181,7 +182,7 @@ pub(in crate::streams) fn run(
     endpoints: bool,
     output: Option<&Path>,
 ) -> Result<()> {
-    let report = evaluate(dir, from)?;
+    let report = evaluate(&Snapshot::open(dir)?, from)?;
     if endpoints {
         return endpoints::run(&report, output);
     }

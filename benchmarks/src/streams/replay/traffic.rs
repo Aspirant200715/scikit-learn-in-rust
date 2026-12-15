@@ -1,6 +1,6 @@
 //! A five-minute flow measurement overlaps its neighbors. Test one additional
 //! feature using only the source timestamps known when making the forecast.
-use super::{Errors, Feed, Point, Poll, RATE, Track, development_input, errors, evaluate_feed};
+use super::{Errors, Feed, Point, Poll, RATE, Snapshot, Track, errors};
 use crate::streams::{Reading, write_new};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -93,11 +93,9 @@ pub(in crate::streams) struct Report {
     forecasts: Vec<Matched>,
 }
 
-fn replay(polls: &[Poll], minutes: u32, from: u32) -> Result<Vec<Matched>> {
+fn replay(polls: &[Poll], timeline: &[Point], from: u32) -> Result<Vec<Matched>> {
     let feed = Feed::Traffic;
-    let mut original = evaluate_feed(feed, minutes, polls, RATE)?
-        .timeline
-        .into_iter();
+    let mut original = timeline.iter().copied();
     let mut model = Track::<3>::default();
     let mut history = History::default();
     let mut previous = None;
@@ -153,13 +151,13 @@ fn replay(polls: &[Poll], minutes: u32, from: u32) -> Result<Vec<Matched>> {
     Ok(matched)
 }
 
-pub(in crate::streams) fn evaluate(directory: &Path, from: u32) -> Result<Report> {
-    let (events_sha256, minutes, polls) = development_input(directory)?;
+pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report> {
+    let minutes = input.minutes;
     ensure!(
         from < minutes,
         "need traffic observations after minute {from}"
     );
-    let forecasts = replay(&polls, minutes, from)?;
+    let forecasts = replay(&input.polls, &input.summary(Feed::Traffic).timeline, from)?;
     ensure!(
         !forecasts.is_empty(),
         "no shared traffic targets from minute {from}"
@@ -173,7 +171,7 @@ pub(in crate::streams) fn evaluate(directory: &Path, from: u32) -> Result<Report
         remaining = &remaining[count..];
     }
     Ok(Report {
-        events_sha256,
+        events_sha256: input.hash.clone(),
         unit: Feed::Traffic.unit(),
         eta: RATE,
         lag_s: LAG,
@@ -185,7 +183,7 @@ pub(in crate::streams) fn evaluate(directory: &Path, from: u32) -> Result<Report
 }
 
 pub(in crate::streams) fn run(directory: &Path, from: u32, output: Option<&Path>) -> Result<()> {
-    let report = evaluate(directory, from)?;
+    let report = evaluate(&Snapshot::open(directory)?, from)?;
     println!(
         "Espoo · {} · η={RATE} · original features vs one extra change over {LAG} ± {TOLERANCE} s",
         report.unit
@@ -260,10 +258,11 @@ mod tests {
     #[test]
     fn hold_back_by_issue_minute_and_keep_the_forecast_when_the_answer_changes() -> Result<()> {
         let (_, minutes, mut polls) = crate::streams::bench::input(None)?;
-        let rows = replay(&polls, minutes, 0)?;
+        let baseline = super::super::evaluate_feed(Feed::Traffic, minutes, &polls, RATE)?;
+        let rows = replay(&polls, &baseline.timeline, 0)?;
         let first = &rows[4];
         let from = first.original.issue_minute + 1;
-        let later = replay(&polls, minutes, from)?;
+        let later = replay(&polls, &baseline.timeline, from)?;
         assert_eq!(later.len(), rows.len() - 5);
         assert!(later[0].original.issue_minute >= from);
         // Perturb the final label and regenerate only that poll's recorded
@@ -279,7 +278,8 @@ mod tests {
                 .observe(p.feed, p.reading, p.received_ms, || Ok(issued))?
                 .forecast;
         }
-        let changed = replay(&polls, minutes, from)?;
+        let updated = super::super::evaluate_feed(Feed::Traffic, minutes, &polls, RATE)?;
+        let changed = replay(&polls, &updated.timeline, from)?;
         let after = changed.last().unwrap();
         assert_eq!(after.original.observed, last.original.observed + 120.);
         assert_eq!(after.lookback, last.lookback);
