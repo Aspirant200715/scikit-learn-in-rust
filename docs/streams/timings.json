@@ -5728,5 +5728,434 @@
         }
       }
     ]
+  },
+  {
+    "file": "timing-errors.txt",
+    "sha256": "ea95a125eedc7e0693a7f257e1ba260716cd911e75ff5cd2e3a21bda8d743970",
+    "groups": [
+      {
+        "label": "Batch MAE · 262144 traffic pairs · 32 passes · 22.285766602",
+        "a": "direct",
+        "b": "checked",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.4034161567687988,
+              "right_ns": 0.6270855665206909,
+              "ratio": 2.237997861369199
+            },
+            "control": {
+              "left_ns": 0.7910778522491455,
+              "right_ns": 0.6972452402114868,
+              "ratio": 1.1345761959008822
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3521263599395752,
+              "right_ns": 0.629683256149292,
+              "ratio": 2.1473119171188486
+            },
+            "control": {
+              "left_ns": 0.630517840385437,
+              "right_ns": 0.6267279386520386,
+              "ratio": 1.0060471242778002
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3661433458328247,
+              "right_ns": 0.6327579021453857,
+              "ratio": 2.1590300827549878
+            },
+            "control": {
+              "left_ns": 0.6319880485534668,
+              "right_ns": 0.6287742853164673,
+              "ratio": 1.0051111556436854
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3579726219177246,
+              "right_ns": 0.6295541524887085,
+              "ratio": 2.1570386225704086
+            },
+            "control": {
+              "left_ns": 0.6288737058639526,
+              "right_ns": 0.6285061836242676,
+              "ratio": 1.0005847551690992
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3482520580291748,
+              "right_ns": 0.6326436996459961,
+              "ratio": 2.1311396269078577
+            },
+            "control": {
+              "left_ns": 0.6254713535308838,
+              "right_ns": 0.6277114152908325,
+              "ratio": 0.9964313827893175
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.346096396446228,
+              "right_ns": 0.6300708055496216,
+              "ratio": 2.1364208349123635
+            },
+            "control": {
+              "left_ns": 0.6307909488677979,
+              "right_ns": 0.6550649404525757,
+              "ratio": 0.9629441447927174
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3369122743606567,
+              "right_ns": 0.6329218149185181,
+              "ratio": 2.112286609259581
+            },
+            "control": {
+              "left_ns": 0.6301602125167847,
+              "right_ns": 0.6307363510131836,
+              "ratio": 0.9990865620865621
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3048350811004639,
+              "right_ns": 0.6298919916152954,
+              "ratio": 2.071521941014592
+            },
+            "control": {
+              "left_ns": 0.6272544860839844,
+              "right_ns": 0.6277511119842529,
+              "ratio": 0.9992088808911883
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 1.350189208984375,
+          "right_ns": 0.6299813985824585,
+          "ratio_of_medians": 2.143220755442112,
+          "median": 2.141866376015606,
+          "q1": 2.1217131180837194,
+          "q3": 2.158034352662698,
+          "faster": 8,
+          "left_first": 2.1450848548314227,
+          "right_first": 2.141866376015606
+        },
+        "control": {
+          "left_ns": 0.6303390264511108,
+          "right_ns": 0.6286402344703674,
+          "ratio_of_medians": 1.002702327798307,
+          "median": 0.9998968180301437,
+          "q1": 0.9977589724379399,
+          "q3": 1.0055791399607428,
+          "faster": 4,
+          "left_first": 1.0020988588651236,
+          "right_first": 0.9998968180301437
+        }
+      },
+      {
+        "label": "Batch MSE · 262144 traffic pairs · 32 passes · 785.834472656",
+        "a": "direct",
+        "b": "checked",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3377020359039307,
+              "right_ns": 0.6353756189346313,
+              "ratio": 2.1053719973500526
+            },
+            "control": {
+              "left_ns": 0.6364682912826538,
+              "right_ns": 0.6281435489654541,
+              "ratio": 1.013252929733833
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.334438681602478,
+              "right_ns": 0.6235688924789429,
+              "ratio": 2.140002007312352
+            },
+            "control": {
+              "left_ns": 0.633259654045105,
+              "right_ns": 0.6299018859863281,
+              "ratio": 1.0053306207418622
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3565272092819214,
+              "right_ns": 0.6373425722122192,
+              "ratio": 2.128411420209086
+            },
+            "control": {
+              "left_ns": 0.634630560874939,
+              "right_ns": 0.6374964714050293,
+              "ratio": 0.9955044291872331
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3375083208084106,
+              "right_ns": 0.6322462558746338,
+              "ratio": 2.1154863447283443
+            },
+            "control": {
+              "left_ns": 0.6348838806152344,
+              "right_ns": 0.639498233795166,
+              "ratio": 0.9927844160685991
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3246387243270874,
+              "right_ns": 0.6459454298019409,
+              "ratio": 2.050697571671413
+            },
+            "control": {
+              "left_ns": 0.6349931955337524,
+              "right_ns": 0.6343027353286743,
+              "ratio": 1.0010885341755942
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3840397596359253,
+              "right_ns": 0.6487865447998047,
+              "ratio": 2.1332744501706595
+            },
+            "control": {
+              "left_ns": 0.6430644989013672,
+              "right_ns": 0.6483346223831177,
+              "ratio": 0.9918712909972649
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3689796924591064,
+              "right_ns": 0.6481606960296631,
+              "ratio": 2.1120992075651177
+            },
+            "control": {
+              "left_ns": 0.6346851587295532,
+              "right_ns": 0.6369153261184692,
+              "ratio": 0.9964984868514513
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3356457948684692,
+              "right_ns": 0.6398459672927856,
+              "ratio": 2.0874489535655605
+            },
+            "control": {
+              "left_ns": 0.631953239440918,
+              "right_ns": 0.6327579021453857,
+              "ratio": 0.9987283245270592
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 1.3376051783561707,
+          "right_ns": 0.6385942697525024,
+          "ratio_of_medians": 2.0946088020404274,
+          "median": 2.113792776146731,
+          "q1": 2.0964104754578066,
+          "q3": 2.1308429351898726,
+          "faster": 8,
+          "left_first": 2.1087356024575854,
+          "right_first": 2.124380397449502
+        },
+        "control": {
+          "left_ns": 0.6347845196723938,
+          "right_ns": 0.6356090307235718,
+          "ratio_of_medians": 0.9987028015472981,
+          "median": 0.9976134056892552,
+          "q1": 0.9941444226279161,
+          "q3": 1.0032095774587282,
+          "faster": 3,
+          "left_first": 0.9987935105135227,
+          "right_first": 0.9957563702978292
+        }
+      },
+      {
+        "label": "Batch RMSE · 262144 traffic pairs · 32 passes · 28.032739300",
+        "a": "direct",
+        "b": "checked",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.355419635772705,
+              "right_ns": 0.6460200548171997,
+              "ratio": 2.09810767586192
+            },
+            "control": {
+              "left_ns": 0.634436845779419,
+              "right_ns": 0.632166862487793,
+              "ratio": 1.003590797661701
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3817797899246216,
+              "right_ns": 0.6328920125961304,
+              "ratio": 2.1832789202956517
+            },
+            "control": {
+              "left_ns": 0.6349831819534302,
+              "right_ns": 0.6526410579681396,
+              "ratio": 0.9729439700442942
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3492355346679688,
+              "right_ns": 0.6408641338348389,
+              "ratio": 2.105337876523589
+            },
+            "control": {
+              "left_ns": 0.641768217086792,
+              "right_ns": 0.6383260488510132,
+              "ratio": 1.0053924921941926
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.370742917060852,
+              "right_ns": 0.6418824195861816,
+              "ratio": 2.135504689386201
+            },
+            "control": {
+              "left_ns": 0.6390213966369629,
+              "right_ns": 0.6356140375137329,
+              "ratio": 1.0053607361104833
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.341313123703003,
+              "right_ns": 0.6397217512130737,
+              "ratio": 2.0967133306934382
+            },
+            "control": {
+              "left_ns": 0.6377499103546143,
+              "right_ns": 0.6340494155883789,
+              "ratio": 1.0058362876382456
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3388991355895996,
+              "right_ns": 0.6353259086608887,
+              "ratio": 2.1074209588141475
+            },
+            "control": {
+              "left_ns": 0.6368905305862427,
+              "right_ns": 0.6332943439483643,
+              "ratio": 1.0056785390115084
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 1.3246883153915405,
+              "right_ns": 0.628759503364563,
+              "ratio": 2.1068282996964403
+            },
+            "control": {
+              "left_ns": 0.6344517469406128,
+              "right_ns": 0.6329268217086792,
+              "ratio": 1.0024093231312536
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 1.3320297002792358,
+              "right_ns": 0.6278355121612549,
+              "ratio": 2.121622104002798
+            },
+            "control": {
+              "left_ns": 0.6302793025970459,
+              "right_ns": 0.6310045719146729,
+              "ratio": 0.9988506116280168
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 1.3452743291854858,
+          "right_ns": 0.6375238299369812,
+          "ratio_of_medians": 2.1101553636331762,
+          "median": 2.107124629255294,
+          "q1": 2.101722776192754,
+          "q3": 2.1285633966944992,
+          "faster": 8,
+          "left_first": 2.101722776192754,
+          "right_first": 2.1285633966944992
+        },
+        "control": {
+          "left_ns": 0.6359368562698364,
+          "right_ns": 0.6336718797683716,
+          "ratio_of_medians": 1.0035743680188125,
+          "median": 1.0044757668860922,
+          "q1": 1.0006299673796353,
+          "q3": 1.0055355156028505,
+          "faster": 6,
+          "left_first": 1.0044916449279468,
+          "right_first": 1.00210567386925
+        }
+      }
+    ]
   }
 ]

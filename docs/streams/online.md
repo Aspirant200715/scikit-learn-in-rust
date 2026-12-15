@@ -23,6 +23,7 @@ SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --examp
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_levels
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_summary
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --features serde --example online_gaussian
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_errors
 ```
 
 Measured on 15 December 2026, Apple M5 Pro, macOS 26.4.1 arm64, Rust
@@ -728,6 +729,53 @@ comparison, and the seven-label control spanned the measured ratio.
 These numbers support a decision on this machine, not a precise speedup.
 They say little about time spent on genuinely constant columns.
 
+## 15. Can squaring a small error hide it completely?
+
+Imagine two forecasts that both miss by `1e−170`. Squaring in `f64`
+gives zero. The mean square is too small to store, but the root mean
+square is **1e−170**. At the other end, two errors of `1e154` each have
+squares near `1e308`. Adding those squares first gives infinity even
+though their mean fits. The order of operations matters.
+
+The [batch scores](../../src/metrics/batch_errors.rs) use the original
+summation order on ordinary inputs. A nonfinite input necessarily makes
+the reduction nonfinite, so there is no need for a separate validity
+scan on a successful ordinary pass. An exceptional result triggers a
+second pass that checks each input, changes units by a power of two and
+compensates for rounding. To avoid overflowing a difference, scale the
+two readings down **before** subtracting. For tiny errors, subtract
+first so identical large readings cancel. Take the square root in the
+new units before restoring the scale. The method uses constant space.
+
+At the upper limit `M = f64::MAX`, absolute errors `M − d` and `M + d`
+average to `M`. Their mean square is `M² + d²`, so the RMSE exceeds the
+limit even for the smallest positive `d`. A [fixed array of integer
+digits](../../src/metrics/batch_errors/ceiling.rs) checks the exact
+side of that boundary when a result rounds to the ceiling. An overflow
+of the requested score is an error. The ordinary sums still round and
+can lose small contributions in mixed-scale data. See `error_units`,
+`rms_units` and `rms_at_ceiling` in [Lean](../../proofs/Streaming.lean).
+
+### What does the extra protection cost on traffic data?
+
+The [example](../../examples/online_errors.rs) repeats the 35 adjacent
+pairs of [Fintraffic readings](../../cli/examples/traffic.csv) to make
+262,144 forecasts, always using the preceding reading. It skips the
+transition from the end of the file to the start. Both methods validate
+the inputs. Each timed side runs 32 complete scores on the prepared
+vectors. These are warm batch costs per pair of readings.
+
+| [Raw pairs](timing-errors.txt) | Original ns | Checked ns | Throughput [Q1, Q3] | B/B control [Q1, Q3] | Faster |
+|---|---:|---:|---:|---:|---:|
+| MAE | 1.35 | 0.63 | 2.142× [2.122, 2.158] | 1.000× [0.998, 1.006] | 8/8 |
+| MSE | 1.34 | 0.64 | 2.114× [2.096, 2.131] | 0.998× [0.994, 1.003] | 8/8 |
+| RMSE | 1.35 | 0.64 | 2.107× [2.102, 2.129] | 1.004× [1.001, 1.006] | 8/8 |
+
+All three scores matched exactly: MAE 22.285767, MSE 785.834473 and
+RMSE 28.032739, rounded here. Avoiding a separate scan helped on this
+machine. These measurements exclude file reading and do not time the
+exceptional path or the streaming summary in section 13.
+
 ## Independent checks
 
 ```sh
@@ -751,6 +799,8 @@ cargo xtask reference online_levels_reference
 cargo xtask reference online_summary_reference
 cargo test --locked --features serde --test online_gaussian
 cargo xtask reference online_gaussian_reference
+cargo test --locked --test batch_errors
+cargo xtask reference batch_errors_reference
 ```
 
 The [recorded checks](../reliability/runs/online-2026-12-15.txt) use
@@ -815,3 +865,12 @@ column alone. After each of three restarts, both Rust paths matched the
 four probes at five offsets through `10¹²` within `1e-12`. With no varying
 column, scikit-learn's smoothing would be zero, so we used the empirical
 prior as the reference for that case.
+
+For batch regression errors, seven traffic prefixes at four scales gave
+84 comparisons to scikit-learn. All agreed within `5e−15` relative
+error. The [extreme-input check](../../benchmarks/tests/batch_errors_reference.rs)
+converts the original binary64 values exactly to decimals and evaluates
+the formulas at 2,500 digits of precision. In 309 comparisons it checks
+overflow before rounding, exact zero when expected, and agreement within
+five representable steps for positive finite scores. This checks the
+formulas even where a direct float64 reference loses the answer.
