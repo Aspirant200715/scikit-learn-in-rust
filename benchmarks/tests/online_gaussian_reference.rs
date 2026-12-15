@@ -4,7 +4,71 @@
 //! full-history variance, whereas sklearn.partial_fit uses the latest batch.
 use numpy::{PyReadonlyArray2, ToPyArray};
 use pyo3::prelude::*;
-use sklearn_rust::{Axis, array, naive_bayes::GaussianNB};
+use sklearn_rust::{Axis, Matrix, array, naive_bayes::GaussianNB};
+
+#[test]
+#[ignore = "requires the pinned scikit-learn benchmark environment"]
+fn moving_a_constant_sensor_preserves_the_reduced_posterior() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(|py| {
+        // A globally constant column has the same density in every class.
+        // Cancel this common factor *before* the independent fit so a huge
+        // finite distance cannot swallow the much smaller signal or priors.
+        let classifier = py.import("sklearn.naive_bayes")?.getattr("GaussianNB")?;
+        let signal = array![[-1.], [1.], [0.], [1.], [1.], [2.], [-1.25], [0.75]];
+        let labels = array![0, 0, 1, 1, 1, 1, 0, 1];
+        let probes = array![[-0.5], [0.25], [1.], [1.5]];
+        let mut fit = GaussianNB::fit_one(&[0., -1., 2.], 0).unwrap();
+        for i in 1..labels.len() {
+            fit.partial_fit_one(&[0., signal[[i, 0]], 2.], labels[i])
+                .unwrap();
+            let end = i + 1;
+            if end < 6 {
+                continue;
+            }
+            fit = serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
+            let reference = classifier.call0()?.call_method1(
+                "fit",
+                (
+                    signal.slice_axis(Axis(0), (..end).into()).to_pyarray(py),
+                    labels.slice_axis(Axis(0), (..end).into()).to_pyarray(py),
+                ),
+            )?;
+            let probabilities = reference
+                .call_method1("predict_proba", (probes.to_pyarray(py),))?
+                .extract::<PyReadonlyArray2<'_, f64>>()?;
+            let expected = probabilities.as_array();
+            for offset in [0., 1., 1e4, -1e8, 1e12] {
+                let x = Matrix::from_shape_fn((probes.nrows(), 3), |(i, j)| {
+                    [offset, probes[[i, 0]], 2. - offset][j]
+                });
+                let batch = fit.predict_proba(&x).unwrap();
+                for (i, row) in x.rows().into_iter().enumerate() {
+                    let mut out = [0.; 2];
+                    fit.predict_proba_one_into(row, &mut out).unwrap();
+                    for (j, p) in out.into_iter().enumerate() {
+                        let q = expected[[i, j]];
+                        assert!(
+                            (p - q).abs() < 1e-12 && (batch[[i, j]] - q).abs() < 1e-12,
+                            "prefix {end}, offset {offset}, query {i}, class {j}: {p} / {} vs {q}",
+                            batch[[i, j]]
+                        );
+                    }
+                }
+            }
+        }
+        // With no informative columns scikit-learn has zero smoothing.
+        // Class counts alone determine the posterior in the floored model.
+        let constant = GaussianNB::fit(&Matrix::zeros((4, 1)), &array![0, 1, 1, 1]).unwrap();
+        for x in [0., 0.1, 1.] {
+            let mut p = [0.; 2];
+            constant.predict_proba_one_into(&[x], &mut p).unwrap();
+            let batch = constant.predict_proba(&array![[x]]).unwrap();
+            assert!((p[1] - 0.75).abs() < 1e-12 && (batch[[0, 1]] - 0.75).abs() < 1e-12);
+        }
+        Ok(())
+    })
+}
 
 #[test]
 #[ignore = "requires the pinned scikit-learn benchmark environment"]

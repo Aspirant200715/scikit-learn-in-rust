@@ -1209,6 +1209,11 @@
           "name": "duplicate_likelihood",
           "path": "proofs/Streaming.lean",
           "scope": "With equal prior odds, counting a likelihood ratio above one twice increases the probability of the favored class."
+        },
+        {
+          "name": "common_sensor_likelihood",
+          "path": "proofs/Streaming.lean",
+          "scope": "Multiplying both class weights by the same positive likelihood preserves their ordering and normalized probabilities."
         }
       ],
       "checks": [
@@ -1220,6 +1225,16 @@
           "samples": 12,
           "status": "passed",
           "test": "gaussian_probabilities_after_mixed_updates_and_restarts",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference online_gaussian_reference",
+          "date": "2026-12-15",
+          "options": "Reload three prefixes with two constant sensors and one varying feature. Compare both Rust prediction paths on four probes at five offsets against fresh scikit-learn fits on the varying feature alone, tolerance 1e-12. Also check the all-constant case against class counts.",
+          "report": "docs/reliability/runs/online-2026-12-15.txt",
+          "samples": 8,
+          "status": "passed",
+          "test": "moving_a_constant_sensor_preserves_the_reduced_posterior",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]

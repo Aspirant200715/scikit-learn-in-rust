@@ -20,7 +20,7 @@ fn gaussian(py: Python<'_>, xs: &[[f64; 3]], ys: &[i64], query: &[f64; 3]) -> Py
     }
     // With no variation in the training inputs scikit-learn's smoothing
     // is zero. The Rust variance floor is common to all classes, so the
-    // only information at the training point is the empirical prior.
+    // common likelihood cancels and leaves just the empirical prior.
     if xs.iter().all(|x| x == &xs[0]) || ys.iter().all(|y| y == &ys[0]) {
         return Ok(ys.iter().sum::<i64>() as f64 / ys.len() as f64);
     }
