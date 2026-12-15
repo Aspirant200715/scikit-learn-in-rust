@@ -1023,6 +1023,14 @@ theorem rms_units (n scale root squares : Nat)
   rw [← measured]
   grind
 
+-- Equal and opposite offsets cancel in the mean residual. They do not
+-- cancel in the mean square, even if both residuals round to the limit.
+theorem rms_at_ceiling (limit d : Int) (positive : 0 < d) :
+    (limit-d) + (limit+d) = 2*limit ∧
+    2*limit*limit < (limit-d)*(limit-d) + (limit+d)*(limit+d) := by
+  have : 0 < d*d := Int.mul_pos positive positive
+  grind
+
 -- A window contributes a lower bound on the number strictly below a
 -- proposed pooled rank value and an upper bound on the number through it.
 -- Add the counts, not percentiles. Windows may be empty or unequal.

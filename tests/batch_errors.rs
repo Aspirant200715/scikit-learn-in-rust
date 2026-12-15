@@ -50,6 +50,23 @@ fn losses_just_beyond_the_ceiling_can_round_back_to_max() -> Result<()> {
 }
 
 #[test]
+fn a_tiny_offset_can_cross_the_limit_even_when_both_floats_round_to_max() -> Result<()> {
+    let max = f64::MAX;
+    for d in [f64::from_bits(1), f64::MIN_POSITIVE, 1., 2_f64.powi(969)] {
+        let y = array![max, max];
+        let p = array![d, -d];
+        // Mean magnitude is MAX, but mean square is MAX² + d².
+        assert_eq!(mae(&y, &p)?, max);
+        assert!(rmse(&y, &p).is_err());
+        for score in [mae, rmse] {
+            assert_eq!(score(&array![-max], &array![-d])?, max);
+            assert!(score(&array![-max], &array![d]).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn constant_residuals_retain_their_magnitude_across_the_exponent_range() -> Result<()> {
     let zero = Vector::zeros(4);
     for (x, square) in [

@@ -3,6 +3,8 @@
 //! small terms in a mixed-scale batch can be lost.
 use crate::{Result, Vector};
 
+mod ceiling;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Loss {
     Mae,
@@ -38,7 +40,7 @@ impl Loss {
             .sum::<f64>()
             / actual.len() as f64;
         let tiny = self != Self::Mae && mean < f64::MIN_POSITIVE;
-        if tiny || !mean.is_finite() || mean == f64::MAX {
+        if tiny || !mean.is_finite() || mean >= f64::MAX.next_down() {
             return self.rescaled(actual, predicted, tiny);
         }
         Ok(if self == Self::Rmse {
@@ -99,20 +101,11 @@ impl Loss {
             Self::Rmse => mean.sqrt() * unit,
         };
 
-        // At the ceiling compare the compensated total to n times the
-        // scaled limit. For RMSE include the low part of MAX² on both
-        // sides, so exactly MAX (e.g. one 2*MAX error in four) is valid.
-        let exceeds_max = score == f64::MAX && {
-            let max = f64::MAX * scale;
-            let (limit, low) = match self {
-                Self::Mae => (max, 0.),
-                Self::Mse => (max * scale, 0.),
-                Self::Rmse => (max * max, max.mul_add(max, -(max * max))),
-            };
-            let excess = (-limit).mul_add(n, sum) + correction;
-            excess + (square_tail - n * low) > 0.
-        };
-        if !score.is_finite() || exceeds_max {
+        // Even a compensated total cannot distinguish MAX from MAX plus
+        // the least subnormal. Only at the ceiling, compare the exact sums.
+        if !score.is_finite()
+            || (score >= f64::MAX.next_down() && ceiling::exceeded(self, actual, predicted))
+        {
             return Err("regression score overflow; rescale targets");
         }
         Ok(score)
