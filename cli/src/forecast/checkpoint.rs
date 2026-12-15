@@ -1,6 +1,6 @@
 //! A model checkpoint alone would lose the inputs and predictions of
 //! outstanding questions. Save the queue and the score summaries with it.
-use super::{Forecasts, MAX_PENDING, Policy, RegressionMetric, SgdRegressorFit};
+use super::{Experiment, Forecasts, MAX_PENDING, Policy, RegressionMetric, SgdRegressorFit};
 use anyhow::{Context, Error, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -16,14 +16,14 @@ const LIMIT: u64 = 4 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Checkpoint {
+struct Checkpoint<S> {
     version: u32,
     policy: Policy,
-    state: Forecasts,
+    state: S,
     sha256: String,
 }
 
-fn checksum(policy: &Policy, state: &Forecasts) -> Result<String> {
+fn checksum(policy: &Policy, state: &impl Serialize) -> Result<String> {
     let data = serde_json::to_vec(&(VERSION, policy, state))?;
     Ok(Sha256::digest(data)
         .iter()
@@ -31,7 +31,7 @@ fn checksum(policy: &Policy, state: &Forecasts) -> Result<String> {
         .collect())
 }
 
-fn check(cfg: &Policy, s: &Forecasts) -> Result<()> {
+pub(super) fn check(cfg: &Policy, s: &Forecasts) -> Result<()> {
     let last = s.pending.back().context("missing latest forecast")?;
     let steps = cfg.lead.is_empty();
     let n = s.pending.len();
@@ -134,14 +134,14 @@ fn check(cfg: &Policy, s: &Forecasts) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn load(path: &Path, cfg: &Policy) -> Result<Forecasts> {
+pub(super) fn load<S: Experiment>(path: &Path, cfg: &Policy) -> Result<S> {
     let mut bytes = Vec::new();
     File::open(path)?.take(LIMIT + 1).read_to_end(&mut bytes)?;
     ensure!(
         bytes.len() as u64 <= LIMIT,
         "forecast checkpoint exceeds 4 MiB"
     );
-    let saved: Checkpoint =
+    let saved: Checkpoint<S> =
         serde_json::from_slice(&bytes).context("invalid forecast checkpoint")?;
     ensure!(
         saved.version == VERSION,
@@ -155,11 +155,11 @@ pub(super) fn load(path: &Path, cfg: &Policy) -> Result<Forecasts> {
         &saved.policy == cfg,
         "forecast settings differ from the checkpoint"
     );
-    check(cfg, &saved.state)?;
+    saved.state.check(cfg)?;
     Ok(saved.state)
 }
 
-pub(super) fn save(path: &Path, policy: Policy, state: Forecasts) -> Result<()> {
+pub(super) fn save<S: Experiment>(path: &Path, policy: Policy, state: S) -> Result<()> {
     let saved = Checkpoint {
         version: VERSION,
         sha256: checksum(&policy, &state)?,
@@ -170,7 +170,7 @@ pub(super) fn save(path: &Path, policy: Policy, state: Forecasts) -> Result<()> 
     tmp.write_all(&serde_json::to_vec(&saved)?)?;
     tmp.as_file().sync_all()?;
     // Check the actual bytes with the reader before making the file visible.
-    load(tmp.path(), &saved.policy)?;
+    load::<S>(tmp.path(), &saved.policy)?;
     tmp.persist_noclobber(path)?;
     Ok(())
 }

@@ -444,6 +444,34 @@ theorem brier_bin_pair (p q a b : Int) :
     2*((p-a)*(p-a) + (q-b)*(q-b)) =
     (p+q-a-b)*(p+q-a-b) + (p-q-a+b)*(p-q-a+b) := by grind
 
+-- After n readings, exactly one question remains open. The earlier
+-- resolved questions come first, even across a restart. Of the answers
+-- after the cutoff, only those beyond the initial warm-up are scored.
+theorem change_answer_partition (n before dropped earlyDrops warm : Nat)
+    (pending : 1 ≤ n) (cut : before ≤ n-1)
+    (early : earlyDrops ≤ before) (subset : earlyDrops ≤ dropped)
+    (later : dropped-earlyDrops ≤ n-1-before) :
+    let trained := n-1-dropped
+    let prior := before-earlyDrops
+    let scored := trained - max warm prior
+    let warmAfter := min trained warm - min prior warm
+    prior + warmAfter + scored = trained ∧
+      before + (dropped-earlyDrops) + warmAfter + scored + 1 = n := by
+  dsimp
+  omega
+
+-- Two methods score the same answers. The paired sum can be recovered
+-- from the two totals: issue order matters for training, but the
+-- accumulator need not store individual errors to compare the methods.
+theorem paired_loss_totals (losses : List (Int × Int)) :
+    (losses.map (fun r => r.1 - r.2)).sum =
+      (losses.map Prod.fst).sum - (losses.map Prod.snd).sum := by
+  induction losses with
+  | nil => simp
+  | cons r rs ih =>
+    simp only [List.map_cons, List.sum_cons, ih]
+    omega
+
 -- Symmetric 90% band: pay for width and for distance outside the band.
 -- Use the same integer millionths as for the rounded absolute errors.
 def bandScore (r : Int) (errors : List Int) :=

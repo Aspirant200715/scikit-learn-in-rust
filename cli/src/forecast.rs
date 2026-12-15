@@ -4,7 +4,7 @@ use crate::data;
 use anyhow::{Context, Error, Result, ensure};
 use clap::Args;
 use csv::{StringRecord, Writer};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sklearn_rust::{
     linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate, SgdRegressorFit},
@@ -22,6 +22,19 @@ const MAX_PENDING: usize = 10_000;
 
 #[derive(Args)]
 pub struct Settings {
+    #[command(flatten)]
+    series: Ordered,
+    /// Number of subsequent readings until the answer, not clock time.
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=MAX_PENDING as i64))]
+    steps: u32,
+    /// Instead of steps, take the first measurement MIN to MAX time units after issue (inclusive).
+    #[arg(long, requires = "issued", conflicts_with = "steps", num_args = 2, action = clap::ArgAction::Set,
+          value_names = ["MIN", "MAX"], value_parser = clap::value_parser!(u64).range(1..))]
+    lead: Vec<u64>,
+}
+
+#[derive(Args)]
+pub struct Ordered {
     /// Headered CSV in observation order. Only the named columns are used.
     input: PathBuf,
     #[command(flatten)]
@@ -40,7 +53,7 @@ pub struct Settings {
 #[derive(Args, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Policy {
-    /// Numeric series to predict.
+    /// Numeric series to observe.
     #[arg(long)]
     target: String,
     /// Positive scale for the current level, chosen before the run.
@@ -49,17 +62,16 @@ struct Policy {
     /// Positive scale for the most recent change.
     #[arg(long)]
     change_scale: f64,
-    /// Number of subsequent readings until the answer, not clock time.
-    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=MAX_PENDING as i64))]
+    // Keep the version-one checkpoint field order. Only the level
+    // forecaster exposes horizons other than the next measurement.
+    #[arg(skip = 1_u32)]
     steps: u32,
-    /// Instead of steps, take the first measurement MIN to MAX time units after issue (inclusive).
-    #[arg(long, requires = "issued", conflicts_with = "steps", num_args = 2, action = clap::ArgAction::Set,
-          value_names = ["MIN", "MAX"], value_parser = clap::value_parser!(u64).range(1..))]
+    #[arg(skip)]
     lead: Vec<u64>,
     /// Score only forecasts issued at or after this data row (one-based). Train from the start.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
     score_from_row: u64,
-    /// Freeze a reference model after this many updates.
+    /// Require this many earlier updates for scoring. Forecast freezes a reference model here.
     #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(1..))]
     warmup: u32,
     /// Constant SGD learning rate in (0, 0.5].
@@ -96,6 +108,34 @@ impl Policy {
         self.max_gap.is_some_and(|gap| elapsed > gap)
             || self.interval.is_some_and(|tick| elapsed != tick)
     }
+}
+
+#[derive(Clone, Copy)]
+struct Observation {
+    row: usize,
+    measured: Option<i64>,
+    issued: Option<i64>,
+    level: f64,
+}
+
+type Trace = Option<Writer<NamedTempFile>>;
+
+// Both experiments advance on identical checked clocks. Each owns what it
+// must remember between rows, including predictions from before a restart.
+trait Experiment: Serialize + DeserializeOwned + Sized {
+    const COLUMNS: &'static [&'static str];
+    fn empty() -> Result<Self>;
+    fn check(&self, cfg: &Policy) -> Result<()>;
+    fn latest(&self) -> Option<Observation>;
+    fn observe(
+        &mut self,
+        cfg: &Policy,
+        obs: Observation,
+        gap: bool,
+        change: f64,
+        trace: &mut Trace,
+    ) -> Result<()>;
+    fn report(&self, cfg: &Policy) -> Result<Value>;
 }
 
 #[derive(Serialize, Deserialize)]
@@ -166,7 +206,7 @@ impl Forecasts {
         row: usize,
         measured: Option<i64>,
         observed: f64,
-        trace: &mut Option<Writer<NamedTempFile>>,
+        trace: &mut Trace,
     ) -> Result<()> {
         let before = self.errors[0].count();
         while let Some(p) = self.pending.front() {
@@ -243,6 +283,50 @@ impl Forecasts {
         });
         Ok(())
     }
+}
+
+impl Experiment for Forecasts {
+    const COLUMNS: &'static [&'static str] = &[
+        "issue_row",
+        "answer_row",
+        "observed",
+        "online",
+        "frozen",
+        "persistence",
+    ];
+
+    fn empty() -> Result<Self> {
+        Ok(Self::default())
+    }
+
+    fn check(&self, cfg: &Policy) -> Result<()> {
+        checkpoint::check(cfg, self)
+    }
+
+    fn latest(&self) -> Option<Observation> {
+        self.pending.back().map(|p| Observation {
+            row: p.row,
+            measured: p.measured,
+            issued: p.issued,
+            level: p.persistence,
+        })
+    }
+
+    fn observe(
+        &mut self,
+        cfg: &Policy,
+        obs: Observation,
+        gap: bool,
+        change: f64,
+        trace: &mut Trace,
+    ) -> Result<()> {
+        if gap {
+            self.discarded += self.pending.len();
+            self.pending.clear();
+        }
+        self.resolve(cfg, obs.row, obs.measured, obs.level, trace)?;
+        self.issue(cfg, obs.row, obs.level, change, obs.measured, obs.issued)
+    }
 
     fn report(&self, cfg: &Policy) -> Result<Value> {
         let last = self.pending.back().context("CSV has no data rows")?;
@@ -278,22 +362,22 @@ impl Forecasts {
     }
 }
 
-fn trace(path: &Path) -> Result<Writer<NamedTempFile>> {
+fn trace(path: &Path, columns: &[&str]) -> Result<Writer<NamedTempFile>> {
     ensure!(!path.try_exists()?, "choose a new trace file");
     let tmp = NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
     let mut writer = Writer::from_writer(tmp);
-    writer.write_record([
-        "issue_row",
-        "answer_row",
-        "observed",
-        "online",
-        "frozen",
-        "persistence",
-    ])?;
+    writer.write_record(columns)?;
     Ok(writer)
 }
 
 pub fn run(settings: Settings) -> Result<()> {
+    let mut series = settings.series;
+    series.policy.steps = settings.steps;
+    series.policy.lead = settings.lead;
+    process::<Forecasts>(series)
+}
+
+fn process<S: Experiment>(settings: Ordered) -> Result<()> {
     let cfg = settings.policy;
     ensure!(cfg.eta > 0. && cfg.eta <= 0.5, "--eta must be in (0, 0.5]");
     ensure!(
@@ -325,11 +409,15 @@ pub fn run(settings: Settings) -> Result<()> {
         ensure!(!path.try_exists()?, "choose a new checkpoint file");
     }
     let mut series = match &settings.resume {
-        Some(path) => checkpoint::load(path, &cfg)?,
-        None => Forecasts::default(),
+        Some(path) => checkpoint::load::<S>(path, &cfg)?,
+        None => S::empty()?,
     };
-    let mut trace = settings.trace.as_deref().map(trace).transpose()?;
-    let start = series.pending.back().map_or(0, |p| p.row);
+    let mut trace = settings
+        .trace
+        .as_deref()
+        .map(|path| trace(path, S::COLUMNS))
+        .transpose()?;
+    let start = series.latest().map_or(0, |p| p.row);
     let mut row = start;
     let mut record = StringRecord::new();
     while reader.read_record(&mut record)? {
@@ -343,32 +431,32 @@ pub fn run(settings: Settings) -> Result<()> {
         };
         let event = time.map(clock).transpose()?;
         let issue = issued.map(clock).transpose()?;
+        let last = series.latest();
+        let mut gap = false;
         if let Some(now) = event {
             if let Some(at) = issue {
                 ensure!(at >= now, "issue precedes measurement at record {row}");
                 ensure!(
-                    series
-                        .pending
-                        .back()
-                        .and_then(|p| p.issued)
-                        .is_none_or(|last| at >= last),
+                    last.and_then(|p| p.issued).is_none_or(|last| at >= last),
                     "issue time went backwards at record {row}"
                 );
             }
-            if let Some(last) = series.pending.back().and_then(|p| p.measured) {
+            if let Some(last) = last.and_then(|p| p.measured) {
                 ensure!(now > last, "time did not increase at record {row}");
-                if cfg.gap(now.abs_diff(last)) {
-                    series.discarded += series.pending.len();
-                    series.pending.clear();
-                }
+                gap = cfg.gap(now.abs_diff(last));
             }
         }
         // The most recent reading supplies the change feature, even when
         // the label arriving now belongs to a much earlier forecast.
-        let change = series.pending.back().map_or(0., |p| level - p.persistence);
+        let change = last.filter(|_| !gap).map_or(0., |p| level - p.level);
         ensure!(change.is_finite(), "change overflow at record {row}");
-        series.resolve(&cfg, row, event, level, &mut trace)?;
-        series.issue(&cfg, row, level, change, event, issue)?;
+        let obs = Observation {
+            row,
+            measured: event,
+            issued: issue,
+            level,
+        };
+        series.observe(&cfg, obs, gap, change, &mut trace)?;
     }
     ensure!(row > start, "CSV has no new data rows");
     let result = series.report(&cfg)?;
