@@ -163,6 +163,7 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
     let (mut online, mut frequency, mut no_change) =
         (Totals::new()?, Totals::new()?, Totals::new()?);
     let mut delta = 0.;
+    let mut probabilities = [0.; 2];
     for row in input {
         let r = row.reading;
         let mut change = 0.;
@@ -222,7 +223,11 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
         let x = [level, step.abs(), f64::from(change != 0.)];
         let p = match &model {
             None => 0.5,
-            Some(fit) => fit.predict_proba_one(&x).map_err(Error::msg)?[1],
+            Some(fit) => {
+                fit.predict_proba_one_into(&x, &mut probabilities)
+                    .map_err(Error::msg)?;
+                probabilities[1]
+            }
         };
         let issue = Issue {
             issue_minute: row.minute,

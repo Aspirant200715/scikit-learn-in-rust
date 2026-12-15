@@ -14,6 +14,15 @@ use sklearn_rust::{
 const BINS: usize = 5;
 const METHODS: [&str; 3] = ["online", "frequency", "no_change"];
 
+#[cfg(test)]
+mod profile;
+
+fn probability(model: &SgdClassifierFit, x: &[f64; 3]) -> sklearn_rust::Result<f64> {
+    let mut out = [0.; 2];
+    model.predict_proba_one_into(x, &mut out)?;
+    Ok(out[1])
+}
+
 fn classifier(eta: f64) -> SGDClassifier {
     SGDClassifier {
         loss: SgdLoss::LogLoss,
@@ -134,9 +143,13 @@ impl Changes {
             .map_or(0, SgdClassifierFit::samples_seen)
     }
 
-    fn predict(&self, x: &[f64; 3]) -> Result<(f64, f64)> {
+    fn predict(
+        &self,
+        x: &[f64; 3],
+        classify: impl FnOnce(&SgdClassifierFit, &[f64; 3]) -> sklearn_rust::Result<f64>,
+    ) -> Result<(f64, f64)> {
         let online = match &self.model {
-            Some(m) => m.predict_proba_one(x).map_err(Error::msg)?[1],
+            Some(m) => classify(m, x).map_err(Error::msg)?,
             None => 0.5,
         };
         let frequency = (self.positives as f64 + 1.) / (self.updates() as f64 + 2.);
@@ -225,6 +238,33 @@ impl Changes {
         self.positives += y;
         Ok(())
     }
+
+    fn step(
+        &mut self,
+        cfg: &Policy,
+        obs: Observation,
+        gap: bool,
+        change: f64,
+        trace: &mut Trace,
+        classify: impl FnOnce(&SgdClassifierFit, &[f64; 3]) -> sklearn_rust::Result<f64>,
+    ) -> Result<()> {
+        if let Some(q) = self.pending.take() {
+            self.resolve(cfg, q, obs, gap, trace)?;
+        }
+        let features = [
+            (obs.level / cfg.level_scale).clamp(-1., 1.),
+            (change.abs() / cfg.change_scale).min(1.),
+            f64::from(change != 0.),
+        ];
+        let (online, frequency) = self.predict(&features, classify)?;
+        self.pending = Some(Question {
+            obs,
+            features,
+            online,
+            frequency,
+        });
+        Ok(())
+    }
 }
 
 impl Experiment for Changes {
@@ -267,22 +307,7 @@ impl Experiment for Changes {
         change: f64,
         trace: &mut Trace,
     ) -> Result<()> {
-        if let Some(q) = self.pending.take() {
-            self.resolve(cfg, q, obs, gap, trace)?;
-        }
-        let features = [
-            (obs.level / cfg.level_scale).clamp(-1., 1.),
-            (change.abs() / cfg.change_scale).min(1.),
-            f64::from(change != 0.),
-        ];
-        let (online, frequency) = self.predict(&features)?;
-        self.pending = Some(Question {
-            obs,
-            features,
-            online,
-            frequency,
-        });
-        Ok(())
+        self.step(cfg, obs, gap, change, trace, probability)
     }
 
     fn check(&self, cfg: &Policy) -> Result<()> {
@@ -318,7 +343,7 @@ impl Experiment for Changes {
                 "inconsistent change classifier"
             );
         }
-        let (online, frequency) = self.predict(&q.features)?;
+        let (online, frequency) = self.predict(&q.features, probability)?;
         // The sigmoid may differ by a few ulps on another platform.
         ensure!(
             frequency == q.frequency
