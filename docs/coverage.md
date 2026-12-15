@@ -21,6 +21,10 @@ questions, their original predictions and the score summaries. The separate
 [versioned workflow](native-workflow.md) saves fitted mixed preprocessing
 and Ridge together. The other wrappers and solvers below have no such guarantee.
 
+For `VotingRegressor`, the [bounded fit experiment](bounded-folds.md#does-fitting-more-members-at-once-help)
+checks serial agreement and measures the cost of concurrent fits on a dense
+matrix. The reference suites below compare against scikit-learn.
+
 | Paths | Options and limits | Sparse behavior | Reference test |
 |---|---|---|---|
 | SGDRegressor | Single target, weighted updates, optional averaging; opt-in Serde for `SgdRegressorFit` | Dense and CSR; sparse intercept step is 0.01× the dense step | `solver_reference`, `stream_reference` |
