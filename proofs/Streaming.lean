@@ -848,6 +848,31 @@ theorem paired_deadline_delta (doneA lateA droppedA doneB lateB droppedB : Int)
       (doneA - lateA) - (doneB - lateB) := by
   omega
 
+-- Before a 32-answer history fills, the smoothed probabilities can
+-- have different denominators. Even the closest distinct fractions
+-- a/b and c/d differ by at least 1/(b*d). Thus the integer encoding
+-- at scale 34*34 separates every such pair without rounding the loss.
+theorem fraction_level_lt (a b c d scale : Nat) (hb : 0 < b) (hd : 0 < d)
+    (room : b*d ≤ scale) (lt : a*d < c*b) :
+    a*scale / b < c*scale / d := by
+  apply (Nat.le_div_iff_mul_le hd).mpr
+  apply Nat.le_of_mul_le_mul_right _ hb
+  calc
+    (a*scale / b + 1) * d * b = (a*scale / b * b + b) * d := by grind
+    _ ≤ (a*scale + b) * d :=
+      Nat.mul_le_mul_right d (Nat.add_le_add_right (Nat.div_mul_le_self _ _) b)
+    _ = a*d*scale + b*d := by grind
+    _ ≤ a*d*scale + scale := Nat.add_le_add_left room _
+    _ = (a*d+1)*scale := by grind
+    _ ≤ c*b*scale := Nat.mul_le_mul_right scale lt
+    _ = c*scale*b := by grind
+
+theorem fraction_level_tie (a b c d scale : Nat) (hb : 0 < b) (hd : 0 < d)
+    (tie : a*d = c*b) : a*scale / b = c*scale / d := by
+  have num : a*scale*d = c*scale*b := by grind
+  rw [← Nat.mul_div_mul_right (a*scale) b hd, num, Nat.mul_comm b d,
+      Nat.mul_div_mul_right _ _ hb]
+
 -- One-based CSV rows, with no gaps. At issue i there have been i-h
 -- updates. The snapshot must exist then; its eventual availability when
 -- the label arrives is insufficient. The first scored answer is w+2h.
