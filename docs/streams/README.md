@@ -126,6 +126,53 @@ At one step, online SGD had the lowest MAE but the highest RMSE. At
 three steps, repeating the last reading won both. The two rows involve
 different targets. Treat these 36 observations as practice data.
 
+### Five frozen models on one road
+
+Can more training data help? Give both fits **the same exam**. In this
+[Rust example](../../benchmarks/examples/traffic.rs), the first fit knows
+the answers to questions 1–12, the second knows 1–24. The answer to
+question 12 is reading 13, so the first model can use that value when
+it predicts reading 14. Row 36 answers the last question.
+
+```sh
+cargo run --locked -p sklearn-bench --example traffic
+cargo xtask reference sensor_reference
+```
+
+The first command uses the local CSV. The optional second command checks
+each fit against pinned scikit-learn. The two fits have 23 and 11 later
+questions, respectively. Here are their results **only for issues 25–35**:
+
+| Training answers | Uniform 3-NN correct | Distance 3-NN correct | Tree correct | Forest MAE | Repeat last MAE |
+|---:|---:|---:|---:|---:|---:|
+| 12 | 3/11 | 1/11 | 6/11 | 54.000 | 19.636 |
+| 24 | 8/11 | 8/11 | 6/11 | 14.727 | 19.636 |
+
+The classifiers predict **down, unchanged or up**. The regression errors
+are in vehicles/hour. The tree and five-tree forest see only the level.
+They stop at depth two. With one feature, all rows and no bootstrap, the
+five trees repeat the same calculation. This isolates split decisions
+and averaging; it tells us nothing about the quality of random sampling.
+
+The [distance inputs](../../benchmarks/src/online/traffic.rs) are level
+and signed last change in units of 12 vehicles/hour, and seconds since
+the first measurement divided by 1,024. The first change is zero. At
+issue 13 the vector is `(15, −2, 1078/1024)`. Its nearest earlier issues
+are 1, 7 and 9. They were followed by a rise, a fall and a repeat.
+Uniform voting breaks the three-way tie in favor of class 0 (down).
+Inverse-distance voting favors up with probability 0.407. The level
+fell from 180 to 132.
+
+The same input belongs to cluster 1 when Lloyd's algorithm starts from
+rows 9, 1 and 2 (cluster IDs start at zero). Its Gaussian log density is
+−7.999 at bandwidth 1 and −7.103 at bandwidth 2. These describe the
+**input**, not the likelihood that traffic will fall. The [reference
+checks](../../benchmarks/tests/sensor_reference.rs) compared centers,
+assignments, inertia, distances, log densities, leaf IDs, labels,
+probabilities and predictions on both splits. [All five passed](../reliability/runs/sensor-2026-12-15.txt).
+This is a worked example on known data. Eleven shared answers give little
+evidence about a different morning.
+
 ### Will the next reading change?
 
 ```sh

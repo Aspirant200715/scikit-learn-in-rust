@@ -27,11 +27,31 @@
       ],
       "module": "cluster",
       "name": "KMeans",
+      "checks": [
+        {
+          "command": "cargo xtask reference sensor_reference",
+          "date": "2026-12-15",
+          "options": "Fintraffic prefixes of 12 and 24 rows. One Lloyd fit per prefix, initialized at rows 9, 1 and 2, tolerance zero. Check centers, assignments, inertia, later labels, distances and score on 23 and 11 queries.",
+          "report": "docs/reliability/runs/sensor-2026-12-15.txt",
+          "samples": 24,
+          "status": "passed",
+          "test": "frozen_lloyd_centers_and_later_distances",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
       "source": [
         "src/cluster/centroid.rs"
       ],
       "tests": [
-        "tests/cluster.rs"
+        "tests/cluster.rs",
+        "benchmarks/tests/sensor_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "centroid_step",
+          "path": "proofs/Streaming.lean",
+          "scope": "For fixed assignments, replacing a coordinate of a center by its exact mean cannot increase the sum of squared distances."
+        }
       ]
     },
     {
@@ -249,11 +269,24 @@
       ],
       "module": "ensemble",
       "name": "RandomForestRegressor",
+      "checks": [
+        {
+          "command": "cargo xtask reference sensor_reference",
+          "date": "2026-12-15",
+          "options": "Fintraffic prefixes of 12 and 24 answered questions. Five depth-two trees using the level alone and no bootstrapping. Check every leaf index and next-level prediction for the 23 and 11 later issues. No random sampling comparison.",
+          "report": "docs/reliability/runs/sensor-2026-12-15.txt",
+          "samples": 24,
+          "status": "passed",
+          "test": "later_flow_from_a_nonbootstrap_forest",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
       "source": [
         "src/tree/forest.rs"
       ],
       "tests": [
-        "tests/forest.rs"
+        "tests/forest.rs",
+        "benchmarks/tests/sensor_reference.rs"
       ],
       "theorems": [
         {
@@ -1381,11 +1414,24 @@
       ],
       "module": "neighbors",
       "name": "KNeighborsClassifier",
+      "checks": [
+        {
+          "command": "cargo xtask reference sensor_reference",
+          "date": "2026-12-15",
+          "options": "Fintraffic prefixes of 12 and 24 answered questions. Three Euclidean neighbors, uniform and inverse-distance votes. Check the third-to-fourth distance gap, class order, direction and probabilities at all 23 and 11 later issues.",
+          "report": "docs/reliability/runs/sensor-2026-12-15.txt",
+          "samples": 24,
+          "status": "passed",
+          "test": "later_direction_votes_at_three_neighbors",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
       "source": [
         "src/neighbors/exact.rs"
       ],
       "tests": [
-        "tests/neighbors.rs"
+        "tests/neighbors.rs",
+        "benchmarks/tests/sensor_reference.rs"
       ],
       "theorems": [
         {
@@ -1408,11 +1454,24 @@
       ],
       "module": "neighbors",
       "name": "KernelDensity",
+      "checks": [
+        {
+          "command": "cargo xtask reference sensor_reference",
+          "date": "2026-12-15",
+          "options": "Fintraffic prefixes of 12 and 24 rows. Gaussian log densities at bandwidths 1 and 2 using level, last change and elapsed time. Compare all 23 and 11 later queries to absolute tolerance 1e-9.",
+          "report": "docs/reliability/runs/sensor-2026-12-15.txt",
+          "samples": 24,
+          "status": "passed",
+          "test": "gaussian_log_densities_of_later_readings",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
       "source": [
         "src/neighbors.rs"
       ],
       "tests": [
-        "tests/neighbors.rs"
+        "tests/neighbors.rs",
+        "benchmarks/tests/sensor_reference.rs"
       ]
     },
     {
@@ -1798,8 +1857,21 @@
       ],
       "module": "tree",
       "name": "DecisionTreeClassifier",
+      "checks": [
+        {
+          "command": "cargo xtask reference sensor_reference",
+          "date": "2026-12-15",
+          "options": "Fintraffic prefixes of 12 and 24 answered questions. Depth-two Gini tree, level alone. Check leaves, sorted classes, direction and all three probabilities for the 23 and 11 later issues.",
+          "report": "docs/reliability/runs/sensor-2026-12-15.txt",
+          "samples": 24,
+          "status": "passed",
+          "test": "depth_two_direction_tree_on_repeated_levels",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
       "tests": [
-        "tests/tree.rs"
+        "tests/tree.rs",
+        "benchmarks/tests/sensor_reference.rs"
       ],
       "theorems": [
         {

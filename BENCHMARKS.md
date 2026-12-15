@@ -77,6 +77,10 @@ false alarms. `cargo xtask streams paired` runs a
 same-build control; pass `--baseline` with the path to an earlier
 `sklearn-bench` release executable to alternate two builds.
 
+For a small batch exercise, run `cargo run --locked -p sklearn-bench --example traffic`.
+Fit five models on two prefixes and [compare their forecasts on the same 11 issues](docs/streams/README.md#five-frozen-models-on-one-road).
+The optional `cargo xtask reference sensor_reference` checks both fits against scikit-learn.
+
 For a compact review, run `cargo xtask streams scorecard`. Every row
 compares two methods on the same answers. The last-32 frequency, GaussianNB
 and learned blend start scoring at different times. Use the

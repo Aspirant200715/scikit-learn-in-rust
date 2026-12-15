@@ -49,3 +49,9 @@ and the [benchmark notes](../streams/online.md). Some checks cover metrics
 or order statistics rather than an estimator, so they appear in the log
 without adding an import to the dashboard. The [field guide](../streams/README.md#which-readings-count)
 explains when the different forecast comparisons start.
+
+The [traffic exercise](../streams/README.md#five-frozen-models-on-one-road)
+uses the first 12 and 24 answered questions from the same small CSV.
+The [five checks](runs/sensor-2026-12-15.txt) report 24 training rows:
+the shorter prefix is contained in the longer one. Agreement with a
+reference and lower prediction error are two different questions.
