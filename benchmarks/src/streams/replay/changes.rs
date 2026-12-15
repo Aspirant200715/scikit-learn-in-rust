@@ -104,11 +104,21 @@ struct Scores {
 #[derive(Serialize)]
 struct Metrics {
     brier: f64,
+    decomposition: Decomposition,
     accuracy: f64,
     predicted_changes: usize,
     true_positives: usize,
     f1: f64,
     bins: Vec<Bin>,
+}
+
+#[derive(Serialize)]
+struct Decomposition {
+    uncertainty: f64,
+    resolution: f64,
+    reliability: f64,
+    grouped_brier: f64,
+    within_bin: f64,
 }
 
 #[derive(Serialize)]
@@ -141,8 +151,16 @@ impl Totals {
     }
 
     fn metrics(&self) -> Result<Metrics> {
+        let parts = self.probabilities.decomposition().map_err(Error::msg)?;
         Ok(Metrics {
             brier: self.probabilities.brier_score_loss().map_err(Error::msg)?,
+            decomposition: Decomposition {
+                uncertainty: parts.uncertainty,
+                resolution: parts.resolution,
+                reliability: parts.reliability,
+                grouped_brier: parts.grouped_brier,
+                within_bin: parts.within_bin,
+            },
             accuracy: self.labels.accuracy().map_err(Error::msg)?,
             predicted_changes: self.labels.predicted_count(1),
             true_positives: self.labels.true_positives(1),
@@ -355,14 +373,24 @@ pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> R
             s.mean_brier_delta
         );
         println!("                  Brier   Accuracy   Calls   Hits      F1");
-        for (label, m) in [
+        let methods = [
             ("Online", &s.online),
             ("Frequency", &s.frequency),
             ("No change", &s.no_change),
-        ] {
+        ];
+        for (label, m) in methods {
             println!(
                 "{label:<13}{:>10.6} {:>10.4} {:>7} {:>6} {:>7.4}",
                 m.brier, m.accuracy, m.predicted_changes, m.true_positives, m.f1
+            );
+        }
+        println!("\nFive bins · grouped = uncertainty − resolution + reliability");
+        println!("              Uncertainty  Resolution  Reliability    Grouped  Raw − grouped");
+        for (label, m) in methods {
+            let d = &m.decomposition;
+            println!(
+                "{label:<13}{:>12.6} {:>11.6} {:>12.6} {:>10.6} {:>+14.6}",
+                d.uncertainty, d.resolution, d.reliability, d.grouped_brier, d.within_bin
             );
         }
     }

@@ -137,6 +137,22 @@
         <p id="probability-hits"></p>
         <div id="reliability-bins" role="list" aria-label="Mean prediction and observed change rate by probability group"></div>
         <p class="note">If a group averages a 30% prediction, did about three in ten actually change? Each line uses only that group’s answers. We put exact boundary values in the lower group. The counts matter: a handful of examples can give a very noisy fraction.</p>
+        <details id="brier-panel">
+          <summary>Can two forecasts have the same bars but different scores?</summary>
+          <p>Suppose the first reading repeats and the second changes. Forecasts of 45% and 55% both land in the 40–60% group. Both bars show 50%. Try swapping which question gets the higher probability.</p>
+          <div class="controls">
+            <button id="brier-swap" type="button" aria-pressed="false">Swap forecasts</button>
+            <span id="brier-pair" aria-live="polite"></span>
+          </div>
+          <p class="note">Giving each question the group average would cost 0.2500 either way. In the recording, compare each forecast with its own group average. Switch the method above to see how much the bars leave out.</p>
+          <table>
+            <caption id="brier-caption"></caption>
+            <thead><tr><th>Score calculation</th><th>Value</th></tr></thead>
+            <tbody id="brier-parts"></tbody>
+          </table>
+          <p id="brier-gap"></p>
+          <p class="note"><b>Uncertainty</b> is the loss of guessing the overall change rate. Subtract <b>resolution</b> because some groups change more often than others. Add <b>reliability error</b> for gaps between predicted and observed rates in each group. Each answer counts equally. Using the original probabilities can move the score in either direction.</p>
+        </details>
         <p class="note">The running frequency starts with one change and one repeat, then counts only answers already received. All three methods face the same questions. <a href="changes.json" download>Probabilities and answers ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/80">Experiment plan ↗</a></p>
         <pre><code>cargo xtask streams changes</code></pre>
       </details>

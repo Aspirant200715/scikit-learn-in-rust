@@ -659,6 +659,41 @@ file, and which issue row came from the saved model? `change_answer_partition`
 in [Lean](../../proofs/Streaming.lean) checks the count with one question
 still open, including discarded questions and warm-up.
 
+#### What do the calibration bars leave out?
+
+Try [swapping two probabilities](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#brier-panel).
+The first answer is 0, the second 1. Predict 45% and 55%, in that order:
+both errors have magnitude 0.45, so Brier is **0.2025**. Reverse the
+forecasts and it rises to **0.3025**. Both times the 40–60% group has
+two answers, an average forecast of 50% and a change rate of 50%.
+
+The bars describe **group means**. Write `g` for the overall fraction of
+changes, `f` for the fraction in a forecast's group and `m` for that
+group's mean prediction. Average over answers, so a group with ten
+observations carries ten times the weight of a singleton. Then:
+
+| Term | Calculation | Meaning |
+|---|---|---|
+| Uncertainty `U` | `g(1 − g)` | Loss if every prediction were the overall change rate |
+| Resolution `R` | `mean((f − g)²)` | How much the change rates differ between groups |
+| Reliability error `C` | `mean((m − f)²)` | Squared gaps between the two bars |
+| Grouped Brier | `U − R + C` | Score after replacing each probability with its group mean |
+| Within-group difference `D` | `mean((p − m)² − 2(p − m)(y − f))` | Effect of keeping the original prediction paired with its answer |
+
+The original score is **`U − R + C + D`**. In the example, grouping
+costs 0.25 either way, so `D` is −0.0475 in the first ordering and
++0.0525 in the other. These are retrospective descriptions. The group
+means and final change rate were unknown when the questions were asked.
+
+`BinaryCalibration::decomposition()` reads the existing counts, sums and
+original score. It computes the grouped loss directly for each class
+and subtracts it from the original loss to recover `D`. This takes two
+passes over the bins and constant extra space, even after a restart.
+The [reference](../../benchmarks/tests/stream_reference/changes.rs)
+instead scores the grouped probabilities with scikit-learn and evaluates
+the centered expression for `D` row by row. See `brier_group` and
+`brier_within` in [Lean](../../proofs/Streaming.lean).
+
 ### How much history should we keep?
 
 If a station gets quieter overnight, a running average can be slow to

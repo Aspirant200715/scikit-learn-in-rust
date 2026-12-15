@@ -537,6 +537,13 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                            (p.status === 'pending' && !message.includes('capture ended')))
                             throw Error('wrong change answer '+feed+' '+i);
                     }
+                    el('brier-panel').open = true;
+                    for (const [i, loss] of ['0.2025','0.3025','0.2025'].entries()) {
+                        if(i) el('brier-swap').click();
+                        if(!el('brier-pair').textContent.endsWith(loss) ||
+                           el('brier-swap').getAttribute('aria-pressed') !== String(i === 1))
+                            throw Error('swapped Brier forecast');
+                    }
                     for(const [i, key] of ['online','frequency','no_change'].entries()) {
                         select('probability-model', key);
                         const m = scores?.[key];
@@ -550,7 +557,14 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                                return !bar.clientWidth || !group.textContent.endsWith('n='+bin.count) ||
                                   ['predicted','observed'].some(name =>
                                       bar.style.getPropertyValue('--'+name) !== bin[name]*100+'%');
-                           })) throw Error('wrong Brier, F1 or reliability diagram '+feed+' '+key);
+                            })) throw Error('wrong Brier, F1 or reliability diagram '+feed+' '+key);
+                        const d = m?.decomposition, parts = el('brier-parts').rows;
+                        if(parts.length !== 6 || [d?.uncertainty,d?.resolution,d?.reliability,d?.grouped_brier,
+                            d?.within_bin,m?.brier].some((x,j) => {
+                              const cell = parts[j].cells[1].textContent;
+                              return x == null ? cell !== '—' : !(Math.abs(Number(cell)-x) <= 0.000000501);
+                            }) || document.documentElement.scrollWidth > innerWidth)
+                            throw Error('wrong grouped Brier '+feed+' '+key);
                     }
                 }
                 if(feed !== 'weather') {

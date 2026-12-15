@@ -211,6 +211,23 @@ function intervalStudy(study, feed, endpoints) {
   render();
 }
 
+function brierParts(name, method) {
+  const d = method?.decomposition;
+  const score = x => x == null ? '—' : number(Math.abs(x) < 5e-7 ? 0 : x, 6);
+  text('brier-caption', `${name} · five probability groups`);
+  el('brier-parts').replaceChildren();
+  row('brier-parts', ['Uncertainty', score(d?.uncertainty)]);
+  row('brier-parts', ['− Resolution', score(d?.resolution)]);
+  row('brier-parts', ['+ Reliability error', score(d?.reliability)]);
+  row('brier-parts', ['= Grouped score', score(d?.grouped_brier)]);
+  row('brier-parts', ['+ Within-group difference', score(d?.within_bin)]);
+  row('brier-parts', ['= Original Brier', score(method?.brier)], true);
+  if (!d) return text('brier-gap', 'No scored answers yet.');
+  const gap = d.within_bin;
+  text('brier-gap', Math.abs(gap) < 5e-7 ? 'The two scores agree to six decimal places.' :
+    `Using the original probabilities ${gap < 0 ? 'lowered' : 'raised'} the loss by ${score(Math.abs(gap))}.`);
+}
+
 function changeStudy(study, feed) {
   const q = study?.feeds[feed];
   el('probability-panel').hidden = !q;
@@ -219,6 +236,14 @@ function changeStudy(study, feed) {
   const slider = el('probability-index'), reveal = el('reveal'), model = el('probability-model');
   const percent = p => `${number(100 * p, 1)}%`;
   const names = {online:'Online', frequency:'Frequency', no_change:'No change'};
+  const swap = el('brier-swap');
+  function example(swapped) {
+    swap.setAttribute('aria-pressed', String(swapped));
+    text('brier-pair', swapped ? 'P(change): 55%, 45% · Brier: 0.3025' :
+      'P(change): 45%, 55% · Brier: 0.2025');
+  }
+  swap.onclick = () => example(swap.getAttribute('aria-pressed') !== 'true');
+  example(false);
   text('probability-scope', `From minute ${study.from_minute}: ${c.scored} of ${c.issued} scored. ${c.gap} crossed a gap, ${c.nonpositive_lead} had no warning, ${c.warmup} lacked training and ${c.pending} remain open.`);
   slider.max = Math.max(1, forecasts.length);
   slider.value = 1;
@@ -251,6 +276,7 @@ function changeStudy(study, feed) {
   }
   function bins() {
     const method = scores?.[model.value];
+    brierParts(names[model.value], method);
     const plot = el('reliability-bins');
     plot.replaceChildren();
     if (!method) return text('probability-hits', 'No scored answers yet.');

@@ -58,7 +58,7 @@ fn compare<'py>(
     assert_eq!(counts.len(), bins); // every prefix includes p = 1
     assert!(counts.contains(&0));
     let positive_counts: Vec<usize> = np
-        .call_method1("bincount", (ids, &y))?
+        .call_method1("bincount", (&ids, &y))?
         .call_method0("tolist")?
         .extract::<Vec<f64>>()?
         .into_iter()
@@ -70,7 +70,9 @@ fn compare<'py>(
         assert_eq!([neg, pos], [count - expected, expected]);
     }
     let mut j = 0;
-    for (bin, count) in state.bins().zip(counts) {
+    let mut means = vec![0.; bins];
+    let mut fractions = vec![0.; bins];
+    for (i, (bin, count)) in state.bins().zip(counts).enumerate() {
         assert_eq!(bin.count, count);
         if count == 0 {
             assert_eq!(bin.mean_prediction, None);
@@ -78,11 +80,48 @@ fn compare<'py>(
         } else {
             close(bin.observed_fraction.unwrap(), observed[j]);
             close(bin.mean_prediction.unwrap(), predicted[j]);
+            means[i] = predicted[j];
+            fractions[i] = observed[j];
             j += 1;
         }
     }
     assert_eq!(j, observed.len());
     assert_eq!(j, predicted.len());
+
+    // Expand sklearn's calibration curve back to the original row order.
+    // Edges and assignments come from NumPy, including exact ties.
+    let bins: Vec<usize> = ids.call_method0("tolist")?.extract()?;
+    let grouped: Vec<f64> = bins.iter().map(|&i| means[i]).collect();
+    let pos = PyDict::new(py);
+    pos.set_item("pos_label", 1)?;
+    let grouped_loss: f64 = py
+        .import("sklearn.metrics")?
+        .call_method("brier_score_loss", (&y, grouped.to_pyarray(py)), Some(&pos))?
+        .extract()?;
+    let rate: f64 = y.call_method0("mean")?.extract()?;
+    let n = actual.len() as f64;
+    let d = state.decomposition().unwrap();
+    close(d.uncertainty, rate * (1. - rate));
+    close(
+        d.resolution,
+        bins.iter()
+            .map(|&i| (fractions[i] - rate).powi(2))
+            .sum::<f64>()
+            / n,
+    );
+    close(
+        d.reliability,
+        bins.iter()
+            .map(|&i| (means[i] - fractions[i]).powi(2))
+            .sum::<f64>()
+            / n,
+    );
+    close(d.grouped_brier, grouped_loss);
+    close(d.within_bin, loss - grouped_loss);
+    close(
+        d.uncertainty - d.resolution + d.reliability + d.within_bin,
+        loss,
+    );
     Ok(())
 }
 

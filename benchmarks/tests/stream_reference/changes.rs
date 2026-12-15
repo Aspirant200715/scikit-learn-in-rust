@@ -216,6 +216,7 @@ fn scores(py: Python<'_>, saved: &Value, labels: &[i64], probs: &[[f64; 3]]) -> 
         // for methods that never forecast an event. Scores use unbinned p.
         let groups = r["bins"].as_array().unwrap();
         assert_eq!(groups.len(), 5);
+        let mut rows = vec![];
         for (i, group) in groups.iter().enumerate() {
             let members: Vec<_> = p
                 .iter()
@@ -228,16 +229,47 @@ fn scores(py: Python<'_>, saved: &Value, labels: &[i64], probs: &[[f64; 3]]) -> 
                 assert!(group["predicted"].is_null() && group["observed"].is_null());
             } else {
                 let n = members.len() as f64;
-                close(
-                    group["predicted"].as_f64().unwrap(),
-                    members.iter().map(|v| v.0).sum::<f64>() / n,
-                );
-                close(
-                    group["observed"].as_f64().unwrap(),
-                    members.iter().map(|v| v.1).sum::<i64>() as f64 / n,
-                );
+                let m = members.iter().map(|v| v.0).sum::<f64>() / n;
+                let f = members.iter().map(|v| v.1).sum::<i64>() as f64 / n;
+                close(group["predicted"].as_f64().unwrap(), m);
+                close(group["observed"].as_f64().unwrap(), f);
+                rows.extend(members.into_iter().map(|(p, y)| (p, y, m, f)));
             }
         }
+        assert_eq!(rows.len(), labels.len());
+        // Keep every raw prediction paired with its answer. Compare the
+        // within-bin term to variance minus twice covariance, independently
+        // of the difference between the two Brier scores.
+        let n = rows.len() as f64;
+        let rate = changes as f64 / n;
+        let mut sums = [0.; 4];
+        let mut grouped = Vec::with_capacity(rows.len());
+        let mut outcomes = Vec::with_capacity(rows.len());
+        for (p, y, m, f) in rows {
+            outcomes.push(y);
+            grouped.push(m);
+            sums[0] += (y as f64 - rate).powi(2);
+            sums[1] += (f - rate).powi(2);
+            sums[2] += (m - f).powi(2);
+            sums[3] += (p - m).powi(2) - 2. * (p - m) * (y as f64 - f);
+        }
+        let grouped_loss = metrics
+            .call_method(
+                "brier_score_loss",
+                (outcomes.to_pyarray(py), grouped.to_pyarray(py)),
+                Some(&brier_args),
+            )?
+            .extract::<f64>()?;
+        let d = &r["decomposition"];
+        for (key, sum) in ["uncertainty", "resolution", "reliability", "within_bin"]
+            .into_iter()
+            .zip(sums)
+        {
+            close(d[key].as_f64().unwrap(), sum / n);
+        }
+        close(d["grouped_brier"].as_f64().unwrap(), grouped_loss);
+        close((sums[0] - sums[1] + sums[2]) / n, grouped_loss);
+        close(grouped_loss + sums[3] / n, brier[j]);
     }
     close(
         saved["mean_brier_delta"].as_f64().unwrap(),
