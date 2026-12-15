@@ -46,6 +46,16 @@ theorem duplicate_likelihood (a b : Int) (pos : 0 < b) (larger : b < a) :
     (Int.sub_pos_of_lt larger)
   grind
 
+-- A sensor with the same likelihood c in every class changes neither
+-- the normalized probability for one class nor the ordering. Here a
+-- is its unnormalized weight and b is the sum over the other classes.
+theorem common_sensor_likelihood (a b c : Int)
+    (mass : 0 < a + b) (factor : 0 < c) :
+    0 < c*a + c*b ∧ (c*a)*(a+b) = a*(c*a+c*b) ∧ (c*a < c*b ↔ a < b) := by
+  have total := Int.mul_pos factor mass
+  rw [Int.mul_add] at total
+  exact ⟨total, by grind, Int.mul_lt_mul_left factor⟩
+
 -- Two constant segments, one scored row each. A perfectly predicted
 -- target can still have arbitrarily large scatter. Checking only the
 -- residual sum of squares cannot protect a multi-metric checkpoint.
