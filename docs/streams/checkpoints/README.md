@@ -23,12 +23,15 @@ three-tick rule.
 - Source: Fintraffic / [digitraffic.fi](https://www.digitraffic.fi/en/terms-of-service/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Five-minute flow at Espoo station 20002, sensor 5116.
 - Oslo City Bike, [Norwegian Licence for Open Government Data 2.0](https://data.norge.no/nlod/no/2.0). Available bikes summed across installed stations.
 
-For traffic, put the header and **only** rows with `minute > 240` from
-[traffic.csv](../series/traffic.csv) into `target/next.csv`. Retain the
-original order. Repeat the saved policy:
+To resume, export **only** the observations from minute 241 onward.
+Check `earlier_observations` in `target/next/sources.json` against the
+accepted row counts above. Repeat the saved policy:
 
 ```sh
-cargo ml forecast target/next.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 161 --resume docs/streams/checkpoints/traffic.json --trace target/later-answers.csv
+cargo xtask streams series docs/streams/capture --from-minute 241 --output target/next
+cargo ml forecast target/next/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 161 --resume docs/streams/checkpoints/traffic.json --trace target/later-answers.csv
+cargo ml forecast target/next/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 241 --resume docs/streams/checkpoints/bikes.json
+cargo ml forecast target/next/weather.csv --target air_temperature_c --level-scale 50 --change-scale 1 --time measured_ms --issued issued_ms --interval 360000 --steps 3 --resume docs/streams/checkpoints/weather.json
 ```
 
 Read `issue_row` and `answer_row` in the full CSV, starting at 1 after

@@ -360,6 +360,18 @@ cargo ml forecast docs/streams/series/bikes.csv --target available_bikes --level
         <p>Need five minutes of warning? Add <code>--lead 300000 390000 --score-from-row 37 --trace target/warning.csv</code> to the traffic command. Row 37 was answered by row 41, just over 340 seconds after issue. Why is row 38 missing from the trace? <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#ask-for-minutes-of-warning-instead-of-rows">Check the timestamps ↗</a></p>
         <p class="note">Each file includes all accepted readings and no model outputs. See the <a href="#credits">source credits</a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#replay-all-three-feeds-from-csv">CSV verification steps ↗</a>.</p>
       </details>
+      <details>
+        <summary>What happens to unanswered forecasts when I restart?</summary>
+        <p>Four hours in, we saved the learner, scores and open questions. The traffic model had four unanswered forecasts. We <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/64#issuecomment-7719618252">posted its forecast ↗</a> of 31.54 vehicles/hour before the five-minute answer could arrive. Would you count it if the measurement was taken too late?</p>
+        <div class="files">
+          <b>Trained states</b>
+          <a href="checkpoints/weather.json" download>Weather ↓</a><a href="checkpoints/traffic.json" download>Traffic ↓</a><a href="checkpoints/bikes.json" download>Bikes ↓</a>
+        </div>
+        <p>Export only the observations after the pause. A forecast from before the pause can be answered by a row in the second file. The trace keeps the original row numbers.</p>
+        <pre><code>cargo xtask streams series docs/streams/capture --from-minute 241 --output target/next
+cargo ml forecast target/next/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 161 --resume docs/streams/checkpoints/traffic.json --trace target/later-answers.csv</code></pre>
+        <p class="note">Use <code>--save</code> on your own stream to pause between files. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/streams/checkpoints">Check the three saved states and their sources ↗</a></p>
+      </details>
       <p>Want a quick experiment? Save a baseline on the first 54 minutes, then double the learning rate. Does faster recovery also improve traffic and bike forecasts?</p>
       <pre><code>cargo xtask streams bench --output target/before.json
 cargo xtask streams bench --eta 0.1 --compare target/before.json</code></pre>

@@ -12,13 +12,17 @@ links individual checks to the exact fixtures and recorded outcomes.
 Run `cargo xtask reference NAME` with the last column below, or omit `NAME`
 to run the full independent comparison suite. These are Rust integration
 tests using a pinned scikit-learn interpreter. Inputs are dense `f64` unless
-specified. **Persistence:** none of the generic wrappers or new solvers in
-this table promises a reloadable model. The [versioned workflow](native-workflow.md)
-is a separate, narrower route that saves fitted mixed preprocessing and
-Ridge together. A warm start or incremental update is in-memory state.
+specified. **Persistence:** support for incremental updates alone does
+not imply a reloadable model. With `serde`, [SGD regression](streams/README.md#resume-an-online-model)
+can resume from a checked fitted state, including its averaging counter.
+The [forecast command](streams/README.md#pause-with-unanswered-forecasts)
+also saves outstanding predictions and scores. The separate
+[versioned workflow](native-workflow.md) saves fitted mixed preprocessing
+and Ridge together. The other wrappers and solvers below have no such guarantee.
 
 | Paths | Options and limits | Sparse behavior | Reference test |
 |---|---|---|---|
+| SGDRegressor | Single target, weighted updates, optional averaging; opt-in Serde for `SgdRegressorFit` | Dense and CSR; sparse intercept step is 0.01× the dense step | `solver_reference`, `stream_reference` |
 | ColumnTransformer, Pipeline, GridSearchCV | Ordered typed branches, explicit splits, fresh preprocessing per fold and refit; no dynamic parameter names | Dense mixed input, optional CSR output to compatible estimators | `selection_reference` |
 | FeatureUnion, TransformedTargetRegressor | Two branches per union; one target with a supplied inverse | Union densifies branch outputs | `composition_reference` |
 | RandomizedSearchCV, FixedThresholdClassifier, TunedThresholdClassifierCV, CalibratedClassifierCV | Finite draws without replacement; binary cutoffs; sigmoid or isotonic on out-of-fold scores | Search delegates row selection; dense classifiers | `calibration_reference` |

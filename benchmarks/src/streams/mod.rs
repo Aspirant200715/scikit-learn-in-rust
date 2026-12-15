@@ -140,6 +140,9 @@ enum Command {
         /// Completed capture or immutable preview.
         #[arg(default_value = "docs/streams/capture")]
         directory: PathBuf,
+        /// Keep observations from this zero-based scheduled minute onward.
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u32).range(0..1440))]
+        from_minute: u32,
         /// A new directory for three CSVs and their source notes.
         #[arg(long)]
         output: PathBuf,
@@ -243,7 +246,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&summary)?);
             Ok(())
         }
-        Command::Series { directory, output } => series::export(&directory, &output),
+        Command::Series {
+            directory,
+            from_minute,
+            output,
+        } => series::export(&directory, from_minute, &output),
         Command::Verify { directory } => verify::archive(&directory),
         Command::View { directory, output } => view::export(&directory, &output),
         Command::Preview {
