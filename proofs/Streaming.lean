@@ -482,6 +482,17 @@ theorem averaging_clock (seen start n : Nat) (positive : 0 < start) :
     rw [List.range_succ, List.filter_append, List.length_append]
     by_cases h : start ≤ seen + n + 1 <;> simp [h] <;> omega
 
+-- Includes pending questions and scoring state, not just fitted weights.
+-- A lossless checkpoint at any row boundary preserves the final state
+-- under the same ordered updates. Rust tests check the serialization premise.
+theorem forecast_restart {State Row Bytes : Type} (step : State → Row → State)
+    (save : State → Bytes) (restore : Bytes → State) (initial : State)
+    (rows : List Row) (k : Nat)
+    (lossless : ∀ s, restore (save s) = s) :
+    (rows.drop k).foldl step (restore (save ((rows.take k).foldl step initial))) =
+      rows.foldl step initial := by
+  rw [lossless, ← List.foldl_append, List.take_append_drop]
+
 -- Subtract opposite bin endpoints. A smaller reported upper bound
 -- alone does not certify a smaller measured duration.
 theorem p99_difference (aLo a aHi bLo b bHi : Int)

@@ -124,7 +124,8 @@ the first measurement at least five minutes later had a lead of
 `--score-from-row` counts **issues** starting at 1 after the header.
 The example uses an early development cutoff. To repeat the
 [five-minute study](#forecast-far-enough-ahead-to-act), use the first
-data row with `minute >= 240` in each transportation file. Keep all
+data row with `minute >= 240` in each transportation file: row **161**
+for traffic and **241** for bikes. Keep all
 earlier rows in the input. The trace includes every update.
 
 - `updates = warmup + training_only + scored`. Warm-up issues lacked a
@@ -175,6 +176,37 @@ cargo xtask reference solver_reference
 [`averaging_clock`](../../proofs/Streaming.lean) checks the count when
 each observation adds one iterate. Passive-aggressive I can skip rows of
 zero norm, so its count is bounded above by that formula.
+
+### Pause with unanswered forecasts
+
+Suppose you receive two CSV files with the same header. The first
+contains `t,v` pairs `(0,10)`, `(1,12)` and the second `(2,11)`, `(3,13)`.
+Save them as `target/first.csv` and `target/next.csv` with a `t,v`
+header and one comma-separated pair per line.
+
+```sh
+cargo ml forecast target/first.csv --target v --level-scale 20 --change-scale 2 --time t --steps 2 --save target/first.json
+cargo ml forecast target/next.csv --target v --level-scale 20 --change-scale 2 --time t --steps 2 --resume target/first.json --trace target/resumed.csv
+```
+
+The first file has **no labels yet**. The checkpoint contains two open
+questions. The first answer in `resumed.csv` links issue row 1 to answer
+row 3. The JSON summary now covers four rows, two updates and two pending
+questions. A trace contains only answers received in the current segment.
+
+Repeat the same settings and provide only new rows. With `--time` the
+clock must advance across the split. Without it the reader cannot detect
+repeated input. Use `--save` instead of `--trace` to write a new checkpoint
+after resuming. The versioned file includes scores, pending inputs and
+predictions, model snapshots and counters. The command checks the SHA-256
+of the decoded settings and state, their consistency and a 4 MiB size limit.
+It reads back the temporary file before publishing to a new path. The
+checksum detects accidental changes; it does not establish authorship.
+
+Try [three actual checkpoints](checkpoints/) saved before the first
+five-minute answers arrived. The [Lean result](../../proofs/Streaming.lean)
+`forecast_restart` assumes a lossless round trip. The CLI tests check
+that premise by comparing serialized state and future scores.
 
 ## Iterate in seconds
 

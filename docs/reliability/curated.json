@@ -816,6 +816,11 @@
           "scope": "For one iterate per row, adding eligible iterates in the next batch to a saved count gives the same averaging clock as processing the stream uninterrupted."
         },
         {
+          "name": "forecast_restart",
+          "path": "proofs/Streaming.lean",
+          "scope": "Given a lossless round trip of the complete state, restarting at any row boundary and processing the suffix in order gives the uninterrupted result."
+        },
+        {
           "name": "batch_missing_labels",
           "path": "proofs/Streaming.lean",
           "scope": "When n labels arrive together, the predictions in that group lack a total of n(n−1)/2 previous labels relative to immediate feedback."

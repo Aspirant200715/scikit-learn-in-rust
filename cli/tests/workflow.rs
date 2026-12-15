@@ -173,6 +173,8 @@ fn issue_clocks_disqualify_answers_already_measured_when_the_forecast_was_made()
     }
 }
 
+const IRREGULAR: &str = "t,at,v\n0,0,0\n1,1,1\n2,2,2\n3,4,3\n4,4,4\n7,7,7\n8,8,8\n9,9,9\n12,12,12\n13,13,13\n18,18,18\n";
+
 #[test]
 fn lead_window_resolves_oldest_first_and_scores_by_issue_row() {
     let dir = tempdir().unwrap();
@@ -203,9 +205,7 @@ fn lead_window_resolves_oldest_first_and_scores_by_issue_row() {
         "--trace",
         "trace.csv",
     ];
-    fs::write(dir.path().join("s.csv"),
-        "t,at,v\n0,0,0\n1,1,1\n2,2,2\n3,4,3\n4,4,4\n7,7,7\n8,8,8\n9,9,9\n12,12,12\n13,13,13\n18,18,18\n"
-    ).unwrap();
+    fs::write(dir.path().join("s.csv"), IRREGULAR).unwrap();
     let s = report(dir.path(), &args);
     assert_eq!(s["lead"], json!([2, 3]));
     assert!(s["steps"].is_null() && s["latest"]["target_row"].is_null());
@@ -234,6 +234,134 @@ fn lead_window_resolves_oldest_first_and_scores_by_issue_row() {
     // boundary by row 6. Reversing their updates changes row 6's forecast.
     assert_eq!(rows[4].3, 5.75);
     assert_eq!(rows[5].3, 8.9375);
+}
+
+#[test]
+fn restarting_at_each_boundary_keeps_pending_questions_and_cumulative_scores() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let options = [
+        "forecast",
+        "s.csv",
+        "--time",
+        "t",
+        "--issued",
+        "at",
+        "--target",
+        "v",
+        "--level-scale",
+        "5",
+        "--change-scale",
+        "2",
+        "--warmup",
+        "1",
+        "--max-gap",
+        "3",
+        "--score-from-row",
+        "4",
+    ];
+    for (mode, delay) in [
+        ("lead", &["--lead", "2", "3"][..]),
+        ("step", &["--steps", "2"]),
+    ] {
+        let base = [&options[..], delay].concat();
+        let all = format!("{mode}.json");
+        let file = dir.join("s.csv");
+        fs::write(&file, IRREGULAR).unwrap();
+        let uninterrupted = report(dir, &[&base[..], &["--save", &all]].concat());
+        let rows: Vec<_> = IRREGULAR.lines().skip(1).collect();
+        let mut last = String::new();
+        let mut result = Value::Null;
+        for (i, row) in rows.iter().enumerate() {
+            let next = format!("{mode}-{i}.json");
+            fs::write(&file, format!("t,at,v\n{row}\n")).unwrap();
+            let mut args = base.clone();
+            if !last.is_empty() {
+                args.extend(["--resume", &last]);
+            }
+            args.extend(["--save", &next]);
+            result = report(dir, &args);
+            assert_eq!(result["rows"], i + 1);
+            last = next;
+        }
+        assert_eq!(result, uninterrupted);
+        assert_eq!(
+            fs::read(dir.join(&last)).unwrap(),
+            fs::read(dir.join(&all)).unwrap()
+        );
+        if mode == "lead" {
+            // A trace on the resumed segment contains answers to earlier
+            // questions, with row numbers relative to the original input.
+            fs::write(&file, "t,at,v\n7,7,7\n").unwrap();
+            let resumed = report(
+                dir,
+                &[
+                    &base[..],
+                    &["--resume", "lead-4.json", "--trace", "cross.csv"],
+                ]
+                .concat(),
+            );
+            assert_eq!(resumed["scored"], 2);
+            let trace = fs::read_to_string(dir.join("cross.csv")).unwrap();
+            assert!(trace.lines().nth(1).unwrap().starts_with("4,6,"));
+            assert!(trace.lines().nth(2).unwrap().starts_with("5,6,"));
+        }
+    }
+}
+
+#[test]
+fn failed_continuations_leave_the_saved_forecast_intact() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let opts = [
+        "forecast",
+        "s.csv",
+        "--time",
+        "t",
+        "--issued",
+        "at",
+        "--target",
+        "v",
+        "--level-scale",
+        "1",
+        "--change-scale",
+        "1",
+    ];
+    let file = dir.join("s.csv");
+    fs::write(&file, "t,at,v\n10,20,1\n11,21,2\n").unwrap();
+    report(dir, &[&opts[..], &["--save", "old.json"]].concat());
+    let old = dir.join("old.json");
+    let original = fs::read(&old).unwrap();
+    let resume = [&opts[..], &["--resume", "old.json", "--save", "new.json"]].concat();
+    for rows in ["", "11,22,3\n", "12,20,3\n", "12,22,3\n13,23,nan\n"] {
+        fs::write(&file, format!("t,at,v\n{rows}")).unwrap();
+        run(dir, &resume, false);
+        assert!(!dir.join("new.json").exists());
+    }
+    fs::write(&file, "t,at,v\n22,23,3\n").unwrap();
+    for changed in [
+        ["--eta", "0.2"],
+        ["--steps", "3"],
+        ["--warmup", "1"],
+        ["--score-from-row", "3"],
+    ] {
+        assert!(run(dir, &[&resume[..], &changed].concat(), false).contains("settings differ"));
+    }
+    run(
+        dir,
+        &[&opts[..], &["--resume", "old.json", "--save", "old.json"]].concat(),
+        false,
+    );
+    assert_eq!(fs::read(&old).unwrap(), original);
+    let mut edited: Value = serde_json::from_slice(&original).unwrap();
+    edited["state"]["pending"][0]["persistence"] = json!(0.);
+    fs::write(dir.join("bad.json"), edited.to_string()).unwrap();
+    let args = [&opts[..], &["--resume", "bad.json", "--save", "new.json"]].concat();
+    assert!(run(dir, &args, false).contains("SHA-256"));
+    fs::write(dir.join("bad.json"), vec![0u8; 4 * 1024 * 1024 + 1]).unwrap();
+    assert!(run(dir, &args, false).contains("4 MiB"));
+    assert!(!dir.join("new.json").exists());
+    assert_eq!(report(dir, &resume)["rows"], 3);
 }
 
 #[test]

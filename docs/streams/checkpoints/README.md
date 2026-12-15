@@ -1,0 +1,37 @@
+# Stop with a forecast in flight
+
+These three files were saved on 15 December 2026 **through scheduled
+minute 240**, while measurements for the first two five-minute forecasts
+were still in the future. We [posted the predictions](https://github.com/dmoliveira/scikit-learn-in-rust/issues/64#issuecomment-7719618252)
+and [checkpoint file hashes](https://github.com/dmoliveira/scikit-learn-in-rust/issues/75#issuecomment-7719637245)
+before those answers could qualify. The 563 complete polls through that
+minute have SHA-256 `b8742fcbf862e4e4c222c759cee4a381d34407729104597c37103c8f7c032f7d`.
+
+| State | Accepted rows | Pending | File bytes | Forecast |
+|---|---:|---:|---:|---|
+| [Weather](weather.json) | 40 | 3 | 2,764 | Three six-minute ticks ahead |
+| [Traffic](traffic.json) | 161 | 4 | 2,043 | 300–390 seconds, score from row 161 |
+| [Bikes](bikes.json) | 241 | 6 | 2,382 | 300–390 seconds, score from row 241 |
+
+These are **trained states**, not the [observation-only CSVs](../series/).
+The files contain derived forecasts, scales, aggregates and the last
+observations still waiting for answers. The two transportation files
+use the separate offline warning experiment. Weather uses the original
+three-tick rule.
+
+- NOAA / NOS / CO-OPS, The Battery station 8518750. [Preliminary air temperature data](https://tidesandcurrents.noaa.gov/disclaimers.html), US public domain, supplied as is.
+- Source: Fintraffic / [digitraffic.fi](https://www.digitraffic.fi/en/terms-of-service/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Five-minute flow at Espoo station 20002, sensor 5116.
+- Oslo City Bike, [Norwegian Licence for Open Government Data 2.0](https://data.norge.no/nlod/no/2.0). Available bikes summed across installed stations.
+
+For traffic, put the header and **only** rows with `minute > 240` from
+[traffic.csv](../series/traffic.csv) into `target/next.csv`. Retain the
+original order. Repeat the saved policy:
+
+```sh
+cargo ml forecast target/next.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 161 --resume docs/streams/checkpoints/traffic.json --trace target/later-answers.csv
+```
+
+Read `issue_row` and `answer_row` in the full CSV, starting at 1 after
+the header. An issue row can precede the restart. To keep learning,
+replace `--trace target/later-answers.csv` with `--save target/next.json`.
+Use a new output path each time.

@@ -4983,6 +4983,11 @@
         },
         {
           "path": "proofs/Streaming.lean",
+          "name": "forecast_restart",
+          "scope": "Given a lossless round trip of the complete state, restarting at any row boundary and processing the suffix in order gives the uninterrupted result."
+        },
+        {
+          "path": "proofs/Streaming.lean",
           "name": "batch_missing_labels",
           "scope": "When n labels arrive together, the predictions in that group lack a total of n(n−1)/2 previous labels relative to immediate feedback."
         },
