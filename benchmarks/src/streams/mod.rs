@@ -160,6 +160,8 @@ enum Command {
     },
     /// Recompute each completed load window's error from the seed, without waiting.
     CheckLoad { directory: PathBuf },
+    /// Pace two builds and a copy of the second build concurrently at 1,000 rows/s each.
+    Together(soak::together::Settings),
     /// Test 2,000-row bursts with paired builds and controls (32 min) or read saved trials.
     Bursts(soak::bursts::Settings),
     /// Compare one vs two sleeps at the same deadlines, or read saved trials.
@@ -309,6 +311,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             output,
         } => soak::comparison::run(&baseline, &candidate, output.as_deref()),
         Command::CheckLoad { directory } => soak::audit::run(&directory),
+        Command::Together(settings) => soak::together::run(settings),
         Command::Bursts(settings) => soak::bursts::run(settings),
         Command::Waits {
             output,

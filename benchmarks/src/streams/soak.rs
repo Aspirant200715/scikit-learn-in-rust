@@ -20,6 +20,7 @@ pub(super) mod audit;
 pub(super) mod bursts;
 pub(super) mod comparison;
 mod ranks;
+pub(super) mod together;
 mod trials;
 pub(super) mod waits;
 
