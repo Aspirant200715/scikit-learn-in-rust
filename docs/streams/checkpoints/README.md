@@ -186,3 +186,52 @@ Bikes rose from 1,059 to 1,060. Score **11/34** first: the loss was
 entered, so the **next** forecast used 12/34. The replay through minute
 482 matched the uninterrupted traces, all 41 traffic and 62 bike scores,
 and the full final states of 3,542 and 3,671 bytes.
+
+## Resume a Gaussian change forecast
+
+GaussianNB needs the earlier counts, means and variances to keep
+learning. What about the next score? It needs the **probability issued
+before the pause**. Recalculating that probability after fitting the
+new observation would let the model see its answer.
+
+The [restart plan](https://github.com/dmoliveira/scikit-learn-in-rust/issues/104)
+uses the two feeds from the [Gaussian comparison](../README.md#can-a-repeated-clue-make-us-too-confident).
+Start at the beginning, count issues from minute 450, and pause through
+minute 510 inclusive. Row numbers count accepted readings, not polls.
+
+We [posted the probabilities and checkpoint hashes](https://github.com/dmoliveira/scikit-learn-in-rust/issues/104#issuecomment-7724888982)
+at **05:40:33 UTC** on 15 December 2026. The 1,193 polls, including
+rejections, have SHA-256 `7f3076998d29d5fca47bd3122f6102ac9c3b767c334fe036e800d85b53ccff15`.
+
+| Saved state | Score from row | Open row | Earlier scores | Gaussian P(change) | Full history | Bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| [Traffic](traffic-gaussian.json) | 300 | 340 | 40 | 0.999571824 | 0.837278107 | 4,184 |
+| [Bikes](bikes-gaussian.json) | 451 | 511 | 60 | 0.934710379 | 0.242187500 | 4,202 |
+
+```sh
+cargo xtask streams series docs/streams/capture --through-minute 510 --output target/before-510
+cargo ml changes target/before-510/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 300 --gaussian --save target/before-510/traffic.json
+cargo ml changes target/before-510/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 451 --gaussian --save target/before-510/bikes.json
+```
+
+Check `latest.gaussian` in each printed summary. Resume the published
+states with just the later rows. Compare that probability with `gaussian`
+on the first line of each new trace.
+
+```sh
+cargo xtask streams series docs/streams/capture --from-minute 511 --output target/after-510
+cargo ml changes target/after-510/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 300 --gaussian --resume docs/streams/checkpoints/traffic-gaussian.json --trace target/after-510/traffic-answers.csv
+cargo ml changes target/after-510/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 451 --gaussian --resume docs/streams/checkpoints/bikes-gaussian.json --trace target/after-510/bike-answers.csv
+```
+
+Traffic's first poll after the pause repeated a timestamp. The next
+poll brought a measurement taken at **05:41:01 UTC**, 45.069 seconds
+after issue. It was still **1,320 vehicles/hour**. Row 340's probability
+of change cost `0.999571824² ≈ 0.999144`. This was the classifier's
+third confident error in 41 scored traffic questions.
+
+The bike measurement at **05:41:00 UTC** fell from **1,062 to 1,061**.
+Row 511's squared error was `(1 − 0.934710379)² ≈ 0.004263`. The
+next probability dropped to 0.543304. The first replay through minute
+512 matched every resumed trace field, all 41 traffic and 62 bike
+scores, and both final files byte for byte (4,143 and 4,210 bytes).

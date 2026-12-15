@@ -1144,6 +1144,8 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "checkpoints/bikes-changes.json",
         "checkpoints/traffic-recent.json",
         "checkpoints/bikes-recent.json",
+        "checkpoints/traffic-gaussian.json",
+        "checkpoints/bikes-gaussian.json",
         "paced/windows.jsonl",
         "optimized/windows.jsonl",
         "unpaced/windows.jsonl",

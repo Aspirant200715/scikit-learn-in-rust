@@ -184,6 +184,8 @@ This example saved **4,098 bytes**, or **11,551** with `--recent` as
 well. The checkpoint includes the model, open question, settings and
 score summaries. It never needs to store the earlier observations.
 Repeat the same flags on resume and supply only new rows with their header.
+Try [restarting the Gaussian forecasts at minute 510](checkpoints/#resume-a-gaussian-change-forecast)
+and compare the probability in each saved state with the first resumed answer.
 
 ### Does a larger file need a larger checkpoint?
 
@@ -847,6 +849,14 @@ exactly one in floating point. This time it was right; a repeat would
 have cost a full Brier point and about 36 nats of clipped log loss.
 Look at the later blocks before judging how useful that confidence was.
 
+At minute **501**, the reading had just risen from 1,380 to 1,488
+vehicles/hour. GaussianNB predicted a change with probability 1. At
+minute **503**, a fresh timestamp brought **1,488** again. Even with
+both change features now zero, the next probability was 0.999999991.
+Minute 504 brought another **1,488**. Those two confident errors cost
+almost two Brier points in total. A repeated timestamp would have cost
+nothing: it would not have answered either question.
+
 ### Should we split the difference?
 
 Suppose two forecasts give a change a 20% and an 80% chance. If the
@@ -1053,7 +1063,7 @@ all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
 [forecast bands](intervals.json), [endpoint losses](endpoints.json), [change probabilities](changes.json),
-[recent histories](recent.json), [Gaussian change probabilities](gaussian.json),
+[recent histories](recent.json), [Gaussian change probabilities](gaussian.json), [Ridge weights](blend.json),
 [drift windows](drift.json), [repeated draws](drift-seeds.json),
 [delivery schedules](drift-batches.json) and [reset decisions](drift-alarms.json)
 to the saved results (absolute tolerance
@@ -1754,6 +1764,7 @@ cargo xtask streams intervals target/streams/preview --endpoints --output target
 cargo xtask streams changes target/streams/preview --output target/streams/preview/changes.json
 cargo xtask streams recent target/streams/preview --output target/streams/preview/recent.json
 cargo xtask streams gaussian target/streams/preview --output target/streams/preview/gaussian.json
+cargo xtask streams blend target/streams/preview --output target/streams/preview/blend.json
 SKLEARN_STREAM_PREVIEW=target/streams/preview cargo xtask reference stream_reference
 ```
 
@@ -1768,7 +1779,8 @@ issued from minutes 54 and 180 respectively. `horizon` starts at minute
 240 and can report pending forecasts before any are resolved. `intervals`
 and `changes` start at minute 300. The former needs 19 answers per feed
 for calibration; the latter needs 12 earlier labels. `recent` needs
-minute 420 and `gaussian` needs minute 450. Leave out studies whose
+minute 420, `gaussian` needs minute 450 and `blend` needs minute 540
+and the two component reports for the independent reference. Leave out studies whose
 first issue minute the preview has not yet reached. Earlier
 `--from-minute` cutoffs are for development only. The reference check tests
 each file when present. Only a completed run supplies final manifests and pooled

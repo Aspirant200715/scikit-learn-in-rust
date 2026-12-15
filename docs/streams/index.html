@@ -708,6 +708,11 @@ cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-s
           <b>Last 32 answers</b>
           <a href="checkpoints/traffic-recent.json" download>Traffic ↓</a><a href="checkpoints/bikes-recent.json" download>Bikes ↓</a>
         </div>
+        <p>At minute 510 we paused GaussianNB. Find <code>gaussian</code> in the pending question. Which squared error would this forecast pay for a repeat? Use <code>--gaussian</code> with the new rows from minute 511 to see the actual answer.</p>
+        <div class="files">
+          <b>GaussianNB</b>
+          <a href="checkpoints/traffic-gaussian.json" download>Traffic ↓</a><a href="checkpoints/bikes-gaussian.json" download>Bikes ↓</a>
+        </div>
         <p class="note">Use <code>--save</code> on your own stream to pause between files. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/streams/checkpoints">Check the saved states and their sources ↗</a></p>
       </details>
       <details id="csv-panel">
