@@ -1063,6 +1063,35 @@ that the forecast lies between the two probabilities, then score it twice:
 `p²` if the value repeats, `(1 − p)²` if it changes. Which answer would
 favor learning? Now check the `changed` field.
 
+You can stop the input just before either answer arrives:
+
+```sh
+cargo xtask streams series --through-minute 540 --output target/open-questions
+cargo ml changes target/open-questions/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --recent --gaussian --blend-from-row 300 --score-from-row 359
+cargo ml changes target/open-questions/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --recent --gaussian --blend-from-row 451 --score-from-row 541
+```
+
+Both models have one open question and `null` scores. Minute 540 was
+the **359th** accepted traffic reading and the **541st** bike reading.
+Their weights had already been updated 59 and 90 times respectively.
+We [posted both probabilities and the digest of the 1,263 polls](https://github.com/dmoliveira/scikit-learn-in-rust/issues/120#issuecomment-7725493773)
+at 06:10:34 UTC on 15 December. Use `prefix_events_sha256` in
+`target/open-questions/sources.json` to check the input, including polls
+that did not produce a CSV row.
+
+| Question | Weight on last 32 | Learned / equal probability of change | Next measurement (UTC) | Learned / equal loss |
+|---|---:|---:|---|---:|
+| Traffic · 972 vehicles/h | 0.693189 | 0.877672 / 0.911764 | 06:10:58 · 972 | 0.770309 / 0.831314 |
+| Bikes · 1,059 available | 0.860702 | 0.500775 / 0.502782 | 06:11:00 · 1,060 | 0.249225 / 0.247226 |
+
+The minute-541 traffic poll repeated the old timestamp. The next poll
+reported a **new timestamp with the same value**. Only the latter
+answered the question. GaussianNB had put almost all its probability
+on a change. The weight moved from 0.693189 to 0.805384 on recent
+history **after** scoring that mistake. The bike count did change, so
+the slightly more confident equal blend did better there. These are
+two worked answers; the comparison uses the entire eligible hour.
+
 ### How wide should a forecast be?
 
 Predict 60 with a radius of 12. The interval is 48–72. If we observe
