@@ -774,6 +774,10 @@ cargo ml changes docs/streams/series/traffic.csv --target vehicles_per_hour --le
 cargo ml changes docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 421 --recent
 ```
 
+To test a restart with an answer still in flight, try the
+[two saved histories at minute 480](checkpoints/#keep-a-32-answer-history-across-a-pause).
+The first new row resolves a forecast from the earlier process.
+
 ### Can a repeated clue make us too confident?
 
 Suppose both outcomes start equally likely. A clue occurs four times as

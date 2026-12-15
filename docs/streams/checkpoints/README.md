@@ -151,3 +151,38 @@ the published hashes, repeats the split and checks the full suffix.
 Different platforms can round a sigmoid slightly differently. Compare
 the published and rebuilt states numerically across platforms; require
 identical bytes for the two paths on the same platform.
+
+## Keep a 32-answer history across a pause
+
+At **05:10:32 UTC** we [posted two open forecasts and their file hashes](https://github.com/dmoliveira/scikit-learn-in-rust/issues/100#issuecomment-7724303448).
+The 1,123 polls through minute 480, including rejected polls, have SHA-256
+`ded8f1ca80b98c21c3501cdf911c17a64b7a13b2b8ac034c3d2280fe5866b24a`.
+Training started with the first observation. Scoring started at the first
+accepted issue from minute 420.
+
+| Saved state | Score from row | Pending row | Scored | Earlier changes · last 32 / all | Recent P(change) | Bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| [Traffic](traffic-recent.json) | 280 | 320 | 40 | 32 / 264 of 316 | 33/34 | 3,547 |
+| [Bikes](bikes-recent.json) | 421 | 481 | 60 | 10 / 110 of 480 | 11/34 | 3,670 |
+
+Each forecast adds one change and one repeat for smoothing. Traffic had
+32 changes in 32 answers, so every bit was set, but its probability was
+**33/34**, not 1. Each saved ranking needs just 33 levels because the
+history had filled before scoring began.
+
+```sh
+cargo xtask streams series docs/streams/capture --from-minute 481 --output target/after-480
+cargo ml changes target/after-480/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 280 --recent --resume docs/streams/checkpoints/traffic-recent.json --trace target/traffic-recent.csv
+cargo ml changes target/after-480/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 421 --recent --resume docs/streams/checkpoints/bikes-recent.json --trace target/bikes-recent.csv
+```
+
+Both answers were measured at **05:11:00 UTC**. Traffic changed from
+984 to 960 vehicles/hour, but the first poll after the pause repeated
+the earlier timestamp. The answer arrived at minute 482. All 32 history
+bits stayed set. Its squared error was `(1 − 33/34)² ≈ 0.000865`.
+
+Bikes rose from 1,059 to 1,060. Score **11/34** first: the loss was
+`(1 − 11/34)² ≈ 0.457612`. A repeat then left the window and a change
+entered, so the **next** forecast used 12/34. The replay through minute
+482 matched the uninterrupted traces, all 41 traffic and 62 bike scores,
+and the full final states of 3,542 and 3,671 bytes.

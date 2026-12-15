@@ -676,6 +676,11 @@ cargo ml forecast target/next/traffic.csv --target vehicles_per_hour --level-sca
         </div>
         <pre><code>cargo xtask streams series docs/streams/capture --from-minute 361 --output target/after-pause
 cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301 --resume docs/streams/checkpoints/bikes-changes.json --trace target/bike-changes.csv</code></pre>
+        <p>At minute 480 the last 32 bike readings had changed ten times. We <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/100#issuecomment-7724303448">posted a forecast ↗</a> of 11/34 after smoothing. The count and all 32 answers fit in the checkpoint. Resume with <code>--recent</code> and the observations from minute 481. Did the change count go up?</p>
+        <div class="files">
+          <b>Last 32 answers</b>
+          <a href="checkpoints/traffic-recent.json" download>Traffic ↓</a><a href="checkpoints/bikes-recent.json" download>Bikes ↓</a>
+        </div>
         <p class="note">Use <code>--save</code> on your own stream to pause between files. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/streams/checkpoints">Check the saved states and their sources ↗</a></p>
       </details>
       <details id="csv-panel">

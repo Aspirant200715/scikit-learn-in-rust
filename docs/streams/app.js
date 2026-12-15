@@ -896,7 +896,7 @@ function onlineTimings(files) {
     direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat',
     gaussian:'GaussianNB loop', likelihood:'GaussianNB score staging',
     constant:'GaussianNB constant sensors', varying:'GaussianNB varying inputs',
-    fields:'CSV trimming'
+    fields:'CSV trimming', errors:'Regression scores', reproduce:'Rebuild the lesson'
   };
   const menu = el('timing-group'), kind = el('timing-kind'), slider = el('timing-index');
   const experiments = [];
@@ -912,6 +912,7 @@ function onlineTimings(files) {
   }
   function show() {
     const {group, file} = experiments[+menu.value];
+    const unit = file === 'timing-reproduce.txt' ? 'poll' : 'row';
     const control = kind.value === 'control';
     const [left, right] = control ? ['B₁','B₂'] : ['A','B'];
     const methods = control ? `Both sides: ${group.b}.` : `A: ${group.a}. B: ${group.b}.`;
@@ -927,10 +928,10 @@ function onlineTimings(files) {
     const r = group.rounds[i], p = pairs[i];
     text('timing-position', `${i + 1} / ${pairs.length}`);
     const order = r.right_first ? `${right} then ${left}` : `${left} then ${right}`;
-    text('timing-pair', `Round ${i + 1} · ${r.control_first ? 'control' : 'comparison'} first. This pair ran ${order}. ${number(p.left_ns, 2)} ÷ ${number(p.right_ns, 2)} ns per row gives ${ratio(p.ratio)} using unrounded times.`);
+    text('timing-pair', `Round ${i + 1} · ${r.control_first ? 'control' : 'comparison'} first. This pair ran ${order}. ${number(p.left_ns, 2)} ÷ ${number(p.right_ns, 2)} ns per ${unit} gives ${ratio(p.ratio)} using unrounded times.`);
     slider.setAttribute('aria-valuetext', el('timing-pair').textContent);
     text('timing-result', `Median paired ratio: ${ratio(s.median)}. Middle half: ${ratio(s.q1)} to ${ratio(s.q3)}. Ratio of separate medians: ${ratio(s.ratio_of_medians)}.`);
-    text('timing-caption', `Nanoseconds per row · left ${left}, right ${right}`);
+    text('timing-caption', `Nanoseconds per ${unit} · left ${left}, right ${right}`);
     el('timing-rows').replaceChildren();
     pairs.forEach((p, j) => row('timing-rows', [j + 1, group.rounds[j].right_first ? right : left,
       number(p.left_ns, 2), number(p.right_ns, 2), ratio(p.ratio)], j === i));

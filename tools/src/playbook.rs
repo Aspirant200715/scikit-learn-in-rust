@@ -964,13 +964,18 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                     throw Error('timing source differs: '+file);
                 for(const group of groups) {
                     select('timing-group', groupIndex++);
+                    const choice = el('timing-group').selectedOptions[0].text;
+                    if (!choice || choice.includes('undefined')) throw Error('missing experiment name '+file);
                     for(const key of ['comparison','control']) {
                         select('timing-kind',key);
                         const s = group[key];
                         const ratio = x => x.toLocaleString('en-US',{minimumFractionDigits:3, maximumFractionDigits:3})+'×';
                         const number = node => +node.textContent.replaceAll(',','');
                         const rows = el('timing-rows').rows;
+                        const unit = file === 'timing-reproduce.txt' ? 'per poll' : 'per row';
                         if(rows.length !== 8 || !el('timing-source').hasAttribute('download') ||
+                           !el('timing-caption').textContent.includes(unit) ||
+                           !el('timing-pair').textContent.includes(unit) ||
                            el('timing-source').getAttribute('href') !== file ||
                            !el('timing-result').textContent.includes('ratio: '+ratio(s.median)) ||
                            !el('timing-result').textContent.includes(ratio(s.ratio_of_medians)) ||
@@ -1101,6 +1106,8 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "checkpoints/bikes.json",
         "checkpoints/traffic-changes.json",
         "checkpoints/bikes-changes.json",
+        "checkpoints/traffic-recent.json",
+        "checkpoints/bikes-recent.json",
         "paced/windows.jsonl",
         "optimized/windows.jsonl",
         "unpaced/windows.jsonl",
