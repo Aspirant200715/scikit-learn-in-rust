@@ -15,6 +15,8 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+const MAX_PENDING: usize = 10_000;
+
 #[derive(Args)]
 pub struct Settings {
     /// Headered CSV in observation order. Only the named columns are used.
@@ -29,8 +31,15 @@ pub struct Settings {
     #[arg(long)]
     change_scale: f64,
     /// Number of subsequent readings until the answer, not clock time.
-    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=10000))]
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=MAX_PENDING as i64))]
     steps: u32,
+    /// Instead of steps, take the first measurement MIN to MAX time units after issue (inclusive).
+    #[arg(long, requires = "issued", conflicts_with = "steps", num_args = 2, action = clap::ArgAction::Set,
+          value_names = ["MIN", "MAX"], value_parser = clap::value_parser!(u64).range(1..))]
+    lead: Vec<u64>,
+    /// Score only forecasts issued at or after this data row (one-based). Train from the start.
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u64).range(1..))]
+    score_from_row: u64,
     /// Freeze a reference model after this many updates.
     #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(1..))]
     warmup: u32,
@@ -71,17 +80,24 @@ struct Forecasts {
     errors: [RegressionStats; 3],
     discarded: usize,
     nonpositive_lead: usize,
+    expired: usize,
+    training_only: usize,
+    distinct_answers: usize,
 }
 
 impl Forecasts {
     fn learn(&mut self, cfg: &Settings, issue: Issue, observed: f64) -> Result<()> {
-        if let Some(frozen) = issue.frozen {
+        if let Some(frozen) = issue.frozen
+            && issue.row as u64 >= cfg.score_from_row
+        {
             let saved = [issue.online, frozen, issue.persistence];
             for (stats, forecast) in self.errors.iter_mut().zip(saved) {
                 stats
                     .partial_fit_one(observed, forecast)
                     .map_err(Error::msg)?;
             }
+        } else if issue.frozen.is_some() {
+            self.training_only += 1;
         }
         let change = observed - issue.persistence;
         if let Some(model) = &mut self.model {
@@ -115,6 +131,53 @@ impl Forecasts {
         self.model.as_ref().map_or(0, SgdRegressorFit::samples_seen)
     }
 
+    fn resolve(
+        &mut self,
+        cfg: &Settings,
+        row: usize,
+        measured: Option<i64>,
+        observed: f64,
+        trace: &mut Option<Writer<NamedTempFile>>,
+    ) -> Result<()> {
+        let before = self.errors[0].count();
+        while let Some(p) = self.pending.front() {
+            // Subtract in a wider type: both clocks may span all of i64.
+            let lead = measured
+                .zip(p.issued)
+                .map(|(end, start)| i128::from(end) - i128::from(start));
+            if let [min, max] = cfg.lead[..] {
+                let elapsed = lead.context("--lead requires measurement and issue clocks")?;
+                // Later issues are at least as recent as this one.
+                if elapsed < i128::from(min) {
+                    break;
+                }
+                if elapsed > i128::from(max) {
+                    self.pending.pop_front();
+                    self.expired += 1;
+                    continue;
+                }
+            } else {
+                if row - p.row < cfg.steps as usize {
+                    break;
+                }
+                if lead.is_some_and(|dt| dt <= 0) {
+                    self.pending.pop_front();
+                    self.nonpositive_lead += 1;
+                    continue;
+                }
+            }
+            let p = self.pending.pop_front().unwrap();
+            if let Some(writer) = trace {
+                writer.serialize((p.row, row, observed, p.online, p.frozen, p.persistence))?;
+            }
+            self.learn(cfg, p, observed)
+                .with_context(|| format!("learning at record {row}"))?;
+        }
+        // One measurement can answer several forecasts. Count it only once.
+        self.distinct_answers += usize::from(self.errors[0].count() > before);
+        Ok(())
+    }
+
     fn issue(
         &mut self,
         cfg: &Settings,
@@ -123,6 +186,10 @@ impl Forecasts {
         change: f64,
         issued: Option<i64>,
     ) -> Result<()> {
+        ensure!(
+            self.pending.len() < MAX_PENDING,
+            "more than {MAX_PENDING} pending forecasts at record {row}; check clock units or shorten --lead"
+        );
         let features = [
             (level / cfg.level_scale).clamp(-1., 1.),
             (change / cfg.change_scale).clamp(-1., 1.),
@@ -161,16 +228,20 @@ impl Forecasts {
                 });
             }
         }
+        let steps = cfg.lead.is_empty().then_some(cfg.steps);
+        let target_row = steps.and_then(|n| last.row.checked_add(n as usize));
         Ok(json!({
             "target":cfg.target, "time":cfg.time, "issued":cfg.issued,
-            "max_gap":cfg.max_gap, "interval":cfg.interval, "steps":cfg.steps,
+            "max_gap":cfg.max_gap, "interval":cfg.interval, "steps":steps,
+            "lead":(!cfg.lead.is_empty()).then_some(&cfg.lead), "score_from_row":cfg.score_from_row,
             "level_scale":cfg.level_scale, "change_scale":cfg.change_scale,
             "eta":cfg.eta, "warmup_updates":cfg.warmup,
             "rows":last.row, "updates":self.updates(), "scored":scored,
-            "warmup":self.updates() - scored, "pending":self.pending.len(), "discarded":self.discarded,
+            "warmup":self.updates() - scored - self.training_only, "pending":self.pending.len(), "discarded":self.discarded,
+            "expired":self.expired, "training_only":self.training_only, "distinct_answers":self.distinct_answers,
             "nonpositive_lead":self.nonpositive_lead,
             "scores":scores,
-            "latest":{"issue_row":last.row, "target_row":last.row + cfg.steps as usize,
+            "latest":{"issue_row":last.row, "target_row":target_row, "issued":last.issued,
                 "online":last.online, "frozen":last.frozen, "persistence":last.persistence}
         }))
     }
@@ -193,6 +264,10 @@ fn trace(path: &Path) -> Result<Writer<NamedTempFile>> {
 
 pub fn run(cfg: Settings) -> Result<()> {
     ensure!(cfg.eta > 0. && cfg.eta <= 0.5, "--eta must be in (0, 0.5]");
+    ensure!(
+        matches!(cfg.lead.as_slice(), [] | [_, _]) && cfg.lead.is_sorted(),
+        "--lead requires MIN <= MAX"
+    );
     ensure!(
         [cfg.level_scale, cfg.change_scale]
             .iter()
@@ -257,21 +332,7 @@ pub fn run(cfg: Settings) -> Result<()> {
         // the label arriving now belongs to a much earlier forecast.
         let change = series.pending.back().map_or(0., |p| level - p.persistence);
         ensure!(change.is_finite(), "change overflow at record {row}");
-        if series.pending.len() == cfg.steps as usize {
-            let p = series.pending.pop_front().unwrap();
-            if p.issued.zip(event).is_some_and(|(start, end)| end <= start) {
-                // A late reading still supplies features for the new question.
-                // It cannot answer an earlier one with zero or negative lead.
-                series.nonpositive_lead += 1;
-            } else {
-                if let Some(writer) = &mut trace {
-                    writer.serialize((p.row, row, level, p.online, p.frozen, p.persistence))?;
-                }
-                series
-                    .learn(&cfg, p, level)
-                    .with_context(|| format!("learning at record {row}"))?;
-            }
-        }
+        series.resolve(&cfg, row, event, level, &mut trace)?;
         series.issue(&cfg, row, level, change, issue)?;
     }
     let result = series.report(&cfg)?;

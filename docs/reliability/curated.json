@@ -790,6 +790,11 @@
           "scope": "For a measurement 300–390 seconds after issue, the five-minute flow window starts between zero and 90 seconds after the forecast."
         },
         {
+          "name": "ordered_issue_queue",
+          "path": "proofs/Streaming.lean",
+          "scope": "A measurement too early for the oldest pending forecast is too early for every later one. A forecast past its deadline cannot qualify later."
+        },
+        {
           "name": "horizon_warmup",
           "path": "proofs/Streaming.lean",
           "scope": "With a fixed delay and no gaps, the comparable issue interval, answered warm-up forecasts and pending tail partition the input rows."

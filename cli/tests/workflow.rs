@@ -174,6 +174,147 @@ fn issue_clocks_disqualify_answers_already_measured_when_the_forecast_was_made()
 }
 
 #[test]
+fn lead_window_resolves_oldest_first_and_scores_by_issue_row() {
+    let dir = tempdir().unwrap();
+    let args = [
+        "forecast",
+        "s.csv",
+        "--time",
+        "t",
+        "--issued",
+        "at",
+        "--target",
+        "v",
+        "--level-scale",
+        "1",
+        "--change-scale",
+        "1",
+        "--warmup",
+        "1",
+        "--eta",
+        "0.5",
+        "--max-gap",
+        "3",
+        "--lead",
+        "2",
+        "3",
+        "--score-from-row",
+        "4",
+        "--trace",
+        "trace.csv",
+    ];
+    fs::write(dir.path().join("s.csv"),
+        "t,at,v\n0,0,0\n1,1,1\n2,2,2\n3,4,3\n4,4,4\n7,7,7\n8,8,8\n9,9,9\n12,12,12\n13,13,13\n18,18,18\n"
+    ).unwrap();
+    let s = report(dir.path(), &args);
+    assert_eq!(s["lead"], json!([2, 3]));
+    assert!(s["steps"].is_null() && s["latest"]["target_row"].is_null());
+    assert_eq!(s["latest"]["issued"], 18);
+    assert_eq!(s["rows"], 11);
+    assert_eq!(s["updates"], 7);
+    assert_eq!(s["warmup"], 2);
+    assert_eq!(s["training_only"], 1);
+    assert_eq!(s["scored"], 4);
+    assert_eq!(s["distinct_answers"], 3);
+    assert_eq!(s["expired"], 1);
+    assert_eq!(s["discarded"], 2);
+    assert_eq!(s["pending"], 1);
+    assert_eq!(s["scores"]["persistence"]["mae"], 3.);
+    assert_eq!(s["scores"]["frozen"]["mae"], 2.);
+    let mut trace = csv::Reader::from_path(dir.path().join("trace.csv")).unwrap();
+    let rows: Vec<_> = trace
+        .deserialize::<(usize, usize, f64, f64, Option<f64>, f64)>()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        rows.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(),
+        [(1, 3), (2, 4), (3, 5), (4, 6), (5, 6), (6, 8), (8, 9)]
+    );
+    // Row 3 still trains. Both row 4 and row 5 are answered at the upper
+    // boundary by row 6. Reversing their updates changes row 6's forecast.
+    assert_eq!(rows[4].3, 5.75);
+    assert_eq!(rows[5].3, 8.9375);
+}
+
+#[test]
+fn lead_windows_require_both_clocks_and_cover_the_full_integer_range() {
+    let dir = tempdir().unwrap();
+    let base = [
+        "forecast",
+        "s.csv",
+        "--target",
+        "v",
+        "--level-scale",
+        "1",
+        "--change-scale",
+        "1",
+    ];
+    let args = [base.as_slice(), &["--time", "t", "--issued", "at"]].concat();
+    fs::write(
+        dir.path().join("s.csv"),
+        format!("t,at,v\n{0},{0},1\n{1},{1},2\n", i64::MIN, i64::MAX),
+    )
+    .unwrap();
+    for bad in [
+        &["--lead", "0", "1"][..],
+        &["--lead", "3", "2"],
+        &["--lead", "2", "3", "--steps", "1"],
+        &["--lead", "2", "3", "--lead", "4", "5"],
+        &["--lead", "1", "2", "--score-from-row", "0"],
+    ] {
+        run(dir.path(), &[&args[..], bad].concat(), false);
+    }
+    run(
+        dir.path(),
+        &[&base[..], &["--time", "t", "--lead", "2", "3"]].concat(),
+        false,
+    );
+    let max = u64::MAX.to_string();
+    let result = report(dir.path(), &[&args[..], &["--lead", &max, &max]].concat());
+    assert_eq!(result["updates"], 1);
+    assert_eq!(result["pending"], 1);
+    assert_eq!(result["scores"], Value::Null);
+}
+
+#[test]
+fn waiting_for_a_distant_measurement_cannot_grow_the_queue_without_limit() {
+    let dir = tempdir().unwrap();
+    let args = [
+        "forecast",
+        "s.csv",
+        "--target",
+        "v",
+        "--level-scale",
+        "1",
+        "--change-scale",
+        "1",
+        "--time",
+        "t",
+        "--issued",
+        "at",
+        "--lead",
+        "20000",
+        "20000",
+    ];
+    let mut csv = String::from("t,at,v\n");
+    for t in 0..10_000 {
+        csv.push_str(&format!("{t},{t},0\n"));
+    }
+    let path = dir.path().join("s.csv");
+    fs::write(&path, &csv).unwrap();
+    assert_eq!(report(dir.path(), &args)["pending"], 10_000);
+    csv.push_str("10000,10000,0\n");
+    fs::write(path, csv).unwrap();
+    let failed = run(
+        dir.path(),
+        &[&args[..], &["--trace", "partial.csv"]].concat(),
+        false,
+    );
+    assert!(failed.contains("pending forecasts at record 10001"));
+    assert!(!dir.path().join("partial.csv").exists());
+}
+
+#[test]
 fn regular_series_restart_after_both_missing_and_short_ticks() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();

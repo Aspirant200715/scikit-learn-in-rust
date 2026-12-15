@@ -45,7 +45,8 @@ existed. The JSON summary includes the latest unanswered forecast.
   `w + 2h`. For 36 rows, `w = 12` and `h = 3`, 14 answered forecasts
   predate the snapshot, 19 are scored and three are pending. See
   [`horizon_warmup`](../../proofs/Streaming.lean).
-- `scored + warmup + discarded + nonpositive_lead + pending` equals `rows`. Only `scored`
+- With a step count and no scoring cutoff,
+  `scored + warmup + discarded + nonpositive_lead + pending` equals `rows`. Only `scored`
   contributes to MAE and RMSE; `scores` is `null` when none qualify.
   The command reads one row at a time, retains at most `--steps` questions
   and creates the optional trace only on success. Use a new name or omit
@@ -99,6 +100,45 @@ and replays the forecasts before selecting the rows. `streams verify`
 regenerates the four published files byte for byte. The CLI test runs
 the three commands with traces and checks every update against the
 recorded answer, issued predictions and aggregate errors.
+
+### Ask for minutes of warning instead of rows
+
+An irregular stream may deliver five rows in less than five minutes.
+Use `--lead MIN MAX` with both clocks instead of `--steps` to ask for
+the first measurement in a **positive, inclusive** interval after issue.
+Use the clocks' units: here 300,000 to 390,000 milliseconds.
+
+```sh
+cargo ml forecast docs/streams/series/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 37 --trace target/warning.csv
+```
+
+In `target/warning.csv`, look at data row **37** of the input. At issue
+time `1797285855833` the latest traffic reading was 120 vehicles/hour.
+Row 40 was measured only 216.167 seconds
+after issue. Row 41 is the first match: `1797286196000 − 1797285855833 =
+340167` ms. The online model predicted 115.635, the frozen model 108.755
+and persistence 120. The answer was 60. The next issue, row 38, expired:
+the first measurement at least five minutes later had a lead of
+397.929 seconds, beyond the 390-second limit.
+
+`--score-from-row` counts **issues** starting at 1 after the header.
+The example uses an early development cutoff. To repeat the
+[five-minute study](#forecast-far-enough-ahead-to-act), use the first
+data row with `minute >= 240` in each transportation file. Keep all
+earlier rows in the input. The trace includes every update.
+
+- `updates = warmup + training_only + scored`. Warm-up issues lacked a
+  frozen prediction. Other answered issues before the cutoff train only,
+  even when their answers arrive after it. One measurement may answer
+  several questions; `distinct_answers` counts it once if any were scored.
+- `rows = updates + pending + discarded + expired + nonpositive_lead`.
+  A gap clears the queue first. In time-window mode, early measurements
+  leave an issue pending. A measurement past its window expires it.
+  In step mode, an answer already measured at issue has nonpositive lead.
+- The [ordered queue](../../proofs/Streaming.lean) stops as soon as the
+  measurement is too early for the oldest issue. The CLI refuses to
+  exceed 10,000 pending forecasts. The latest `target_row` is `null`
+  in time-window mode because the future row number is unknown.
 
 ## Iterate in seconds
 

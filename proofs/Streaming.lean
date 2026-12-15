@@ -453,6 +453,22 @@ theorem future_flow_window (issued measured received : Int)
     measured - issued ≤ received - issued := by
   omega
 
+-- The queue is ordered by issue time, with ties allowed. If a measurement
+-- is too early for its head, it is too early for every remaining issue.
+-- Conversely, an expired head cannot become eligible as time advances.
+theorem ordered_issue_queue (head measured low high : Int) (rest : List Int)
+    (ordered : ∀ t ∈ rest, head ≤ t) :
+    (measured - head < low → ∀ t ∈ head :: rest, measured - t < low) ∧
+    (high < measured - head → ∀ next ≥ measured, high < next - head) := by
+  constructor
+  · intro early t ht
+    rcases List.mem_cons.mp ht with rfl | later
+    · exact early
+    · have := ordered t later
+      omega
+  · intro expired next advances
+    omega
+
 -- Subtract opposite bin endpoints. A smaller reported upper bound
 -- alone does not certify a smaller measured duration.
 theorem p99_difference (aLo a aHi bLo b bHi : Int)

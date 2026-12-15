@@ -4967,6 +4967,11 @@
         },
         {
           "path": "proofs/Streaming.lean",
+          "name": "ordered_issue_queue",
+          "scope": "A measurement too early for the oldest pending forecast is too early for every later one. A forecast past its deadline cannot qualify later."
+        },
+        {
+          "path": "proofs/Streaming.lean",
           "name": "horizon_warmup",
           "scope": "With a fixed delay and no gaps, the comparable issue interval, answered warm-up forecasts and pending tail partition the input rows."
         },
