@@ -768,6 +768,32 @@ button to inspect one example after scoring. The [independent replay](../../benc
 refits on the available prefix for [full-history smoothing](online.md#14-learn-a-class-distribution-one-answer-at-a-time)
 and checks each issue, answer, score and block.
 
+#### Try the first two questions
+
+We [posted both probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/issues/102#issuecomment-7723743118)
+at 04:40:31 UTC on 15 December 2026. The answers were measured at
+04:41:00 UTC. Export the accepted rows from the first 1,053 polls to
+recreate the two open questions. Remove `--through-minute 450` and use a new
+output directory to see what happened.
+
+```sh
+cargo xtask streams series docs/streams/capture --through-minute 450 --output target/at-450
+cargo ml changes target/at-450/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 300 --gaussian
+cargo ml changes target/at-450/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 451 --gaussian
+```
+
+| First issue | Gaussian P(change) | Full history | Next accepted value | Gaussian / full Brier |
+|---|---:|---:|---|---:|
+| Traffic · row 300 | 1.000000 | 0.822148 | 984 → 972 | 0 / 0.031631 |
+| Bikes · row 451 | 0.142962 | 0.223451 | 1,056 → 1,056 | 0.020438 / 0.049930 |
+
+Traffic illustrates the difference between a poll and an answer. The
+next poll repeated a timestamp and did not count. The new measurement
+arrived in minute 452. GaussianNB had assigned a change probability of
+exactly one in floating point. This time it was right; a repeat would
+have cost a full Brier point and about 36 nats of clipped log loss.
+Look at the later blocks before judging how useful that confidence was.
+
 ### How wide should a forecast be?
 
 Predict 60 with a radius of 12. The interval is 48–72. If we observe
