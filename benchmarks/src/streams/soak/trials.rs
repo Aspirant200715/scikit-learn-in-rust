@@ -16,7 +16,7 @@ pub(super) fn design() -> impl Iterator<Item = (bool, bool)> {
 
 // The three entries are a lower bound, the reported change, and an
 // upper bound. Signed subtraction also works for the full u64 clock range.
-fn change((a, na): (&Latency, u64), (b, nb): (&Latency, u64)) -> [i128; 3] {
+pub(super) fn change((a, na): (&Latency, u64), (b, nb): (&Latency, u64)) -> [i128; 3] {
     [
         i128::from(b.p99_floor(nb)) - i128::from(a.p99),
         i128::from(b.p99) - i128::from(a.p99),
@@ -24,12 +24,12 @@ fn change((a, na): (&Latency, u64), (b, nb): (&Latency, u64)) -> [i128; 3] {
     ]
 }
 
-fn twice_median(mut values: Vec<i128>) -> i128 {
+pub(super) fn twice_median(mut values: Vec<i128>) -> i128 {
     values.sort_unstable();
     values[(values.len() - 1) / 2] + values[values.len() / 2]
 }
 
-fn half_ns(twice: i128) -> String {
+pub(super) fn half_ns(twice: i128) -> String {
     let sign = if twice < 0 { "-" } else { "" };
     let n = twice.unsigned_abs();
     format!("{sign}{}.{}", n / 2, (n % 2) * 5)
