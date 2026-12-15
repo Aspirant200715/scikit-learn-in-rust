@@ -87,6 +87,13 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             root.join("horizon.json"),
             serde_json::to_value(replay::horizon::evaluate(&capture, replay::horizon::FROM)?)?,
         ),
+        (
+            root.join("intervals.json"),
+            serde_json::to_value(replay::intervals::evaluate(
+                &capture,
+                replay::intervals::FROM,
+            )?)?,
+        ),
     ] {
         let saved = serde_json::from_slice(&read_bounded(&path, 1024 * 1024)?)?;
         ensure!(
@@ -108,7 +115,7 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     soak::bursts::archive(root)?;
     super::sparse::archive(root)?;
     println!(
-        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, drift by seed, three load reports, matched windows, wait policies, bursts and dense and sparse optimization studies"
+        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, drift by seed, three load reports, matched windows, wait policies, bursts and dense and sparse optimization studies"
     );
     Ok(())
 }

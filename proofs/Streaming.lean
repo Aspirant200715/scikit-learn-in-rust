@@ -402,6 +402,48 @@ theorem warning_counts (rows : List (Nat × Nat)) (short long : Nat)
     simp only [List.filter_cons, decide_eq_true_eq]
     split <;> split <;> split <;> grind
 
+-- Symmetric 90% band: pay for width and for distance outside the band.
+-- Use the same integer millionths as for the rounded absolute errors.
+def bandScore (r : Int) (errors : List Int) :=
+  (errors.map (fun e => 2*r + 20 * max 0 (e-r))).sum
+
+-- The penalty for a miss can fall by at most 20 times the increase in
+-- radius. At a tie either slope gives a lower bound on the new score.
+private theorem band_support (r s : Int) (errors : List Int) (miss : Int → Bool)
+    (valid : ∀ e ∈ errors, (miss e = true → r ≤ e) ∧ (miss e = false → e ≤ r)) :
+    bandScore r errors + 2 * (errors.length : Int) * (s-r) ≤
+      bandScore s errors + 20 * ((errors.filter miss).length : Int) * (s-r) := by
+  unfold bandScore
+  induction errors with
+  | nil => simp
+  | cons e es ih =>
+    simp only [List.forall_mem_cons] at valid
+    have rest := ih valid.2
+    simp only [List.map_cons, List.sum_cons, List.filter_cons, List.length_cons, Int.natCast_add,
+      Int.natCast_one]
+    split
+    · simp only [List.length_cons, Int.natCast_add, Int.natCast_one]
+      grind
+    · grind
+
+-- Rank 18 out of 19: at most one error strictly above r, at least two
+-- at or above r. This minimizes *calibration* cost, not future cost.
+theorem band_rank_optimal (r s : Int) (errors : List Int) (n : errors.length = 19)
+    (above : (errors.filter (fun e => decide (r < e))).length ≤ 1)
+    (atLeast : 2 ≤ (errors.filter (fun e => decide (r ≤ e))).length) :
+    bandScore r errors ≤ bandScore s errors := by
+  by_cases wider : r ≤ s
+  · have bound := band_support r s errors (fun e => decide (r < e)) (by simp; omega)
+    have k : ((errors.filter (fun e => decide (r < e))).length : Int) ≤ 1 := by omega
+    have := Int.mul_le_mul_of_nonneg_right k (by omega : 0 ≤ s-r)
+    rw [n] at bound
+    grind
+  · have bound := band_support r s errors (fun e => decide (r ≤ e)) (by simp; omega)
+    have k : 2 ≤ ((errors.filter (fun e => decide (r ≤ e))).length : Int) := by omega
+    have := Int.mul_le_mul_of_nonneg_right k (by omega : 0 ≤ r-s)
+    rw [n] at bound
+    grind
+
 -- Apply a single unpenalized step to the stored coordinates of a row.
 -- A coordinate absent from the row keeps its old value. This permits
 -- committing a validated sparse step without copying the dense vector.

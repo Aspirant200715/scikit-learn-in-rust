@@ -219,6 +219,7 @@ cargo xtask streams sparse
 cargo xtask streams holdout
 cargo xtask streams traffic
 cargo xtask streams horizon
+cargo xtask streams intervals
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`
@@ -337,6 +338,58 @@ equally, so a block with more answers has more influence. The extra feature
 was reconstructed from information available at issuance; it did not run
 in the collector. These are dependent observations from one station.
 
+### How wide should a forecast be?
+
+Predict 60 with a radius of 12. The interval is 48–72. If we observe
+70, the interval covers the answer and costs 24, its full width. If
+we observe 75, the miss is three units beyond the upper edge. The score
+is `24 + 20 × 3 = 84`. Simply increasing the radius to 25 would cover
+both answers but cost 50 even when the observation is exactly 60.
+
+We [specified the comparison](https://github.com/dmoliveira/scikit-learn-in-rust/issues/76)
+before minute 300. It replays the **original** weather, traffic and bike
+forecasts at rate 0.05 and repeats the exercise with the last reading.
+It uses the same shared targets as the live task. The five-minute
+warning experiment and learning-rate selection are separate.
+
+1. At issue time, look at the absolute errors of earlier shared forecasts
+   for this feed and method. Only an answer **received by then** can enter
+   the history. Include a label just processed at the same millisecond.
+   Keep the error history across gaps. Ignore warm-up, rejected and
+   unanswered forecasts.
+2. Round absolute errors to the nearest millionth of the original unit
+   (half up). Take the 18th smallest of 19, counting ties. Use the first
+   19 for a fixed radius or the latest 19 for a rolling one. If there
+   are fewer than 19 answers, report insufficient history. A radius of
+   zero is possible. Use `center ± radius` without clipping.
+3. Evaluate issues from minute 300 onward. Count an error equal to the
+   radius as covered. For radius `r` and absolute error `e`, use the
+   90% interval score `2r + 20 max(0, e − r)`. Compare rolling minus
+   fixed **on each target** before taking the mean, separately per feed.
+   A negative change favors recent errors. The online comparison is
+   primary; also inspect width, coverage and persistence. No eligible
+   rows means no score.
+
+Why the second-largest error? On 19 calibration examples, increasing
+the radius by one costs 38 in total width and can save at most 20 on
+the one larger error. Shrinking by one saves 38 but costs at least 40
+on the two largest errors. [`band_rank_optimal`](../../proofs/Streaming.lean)
+proves the minimum on those 19 answers, including ties. This is **not**
+a guarantee of 90% coverage on future data. Time dependence, delayed
+feedback and changing weights all complicate that prediction.
+
+```sh
+cargo xtask streams intervals
+cargo xtask reference stream_reference
+```
+
+The [recording](intervals.json) gives each center, radius and rounded
+absolute error, the number of answers available, the last receipt used,
+the issue clock and the eventual receipt. The independent check sorts
+the scikit-learn errors again at each issue and scores in integer
+millionths. To see why the receipt cutoff matters, compare weather’s
+three outstanding questions with the single-step traffic task.
+
 ## Reproduce the evidence
 
 From a checkout with stable Rust, run:
@@ -356,6 +409,7 @@ cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
+[forecast bands](intervals.json),
 [drift windows](drift.json) and
 [repeated draws](drift-seeds.json) and [delivery schedules](drift-batches.json)
 to the saved results (absolute tolerance
@@ -829,6 +883,7 @@ cargo xtask streams view target/streams/preview --output target/preview.html
 cargo xtask streams holdout target/streams/preview --output target/streams/preview/holdout.json
 cargo xtask streams traffic target/streams/preview --output target/streams/preview/traffic.json
 cargo xtask streams horizon target/streams/preview --output target/streams/preview/horizon.json
+cargo xtask streams intervals target/streams/preview --output target/streams/preview/intervals.json
 SKLEARN_STREAM_PREVIEW=target/streams/preview cargo xtask reference stream_reference
 ```
 
@@ -840,7 +895,8 @@ of these prefixes, measured throughput, misses and the **worst individual
 window p99**. The counts can change with more
 observations. The optional `holdout` and `traffic` commands need targets
 issued from minutes 54 and 180 respectively. `horizon` starts at minute
-240 and can report pending forecasts before any are resolved. Earlier
+240 and can report pending forecasts before any are resolved. `intervals`
+starts at minute 300 and needs 19 answers per feed for calibration. Earlier
 `--from-minute` cutoffs are for development only. The reference check tests
 each file when present. Only a completed run supplies final manifests and pooled
 percentiles.

@@ -13,6 +13,7 @@ use std::{collections::BTreeMap, path::Path};
 
 pub(super) mod holdout;
 pub(super) mod horizon;
+pub(super) mod intervals;
 pub(super) mod traffic;
 
 pub(super) fn events(dir: &Path) -> Result<Vec<u8>> {
@@ -80,6 +81,7 @@ pub(super) struct Summary {
 
 #[derive(Serialize)]
 pub(super) struct Point {
+    issue_minute: u32,
     event_s: i64,
     issued_ms: i64,
     received_ms: i64,
@@ -145,6 +147,7 @@ pub(super) fn evaluate_feed(
     let (mut lead, mut age, mut fetch) = (vec![], vec![], vec![]);
     let (mut predict, mut update) = (vec![], vec![]);
     let mut timeline = vec![];
+    let mut issued_minutes = vec![];
     let (mut absolute, mut squares) = ([0.; 3], [0.; 3]);
     let mut peak = 0;
     for poll in polls.iter().filter(|p| p.feed == feed) {
@@ -167,9 +170,16 @@ pub(super) fn evaluate_feed(
             update.extend(pred.update_ns);
         }
         if let Some(score) = step.scored {
+            // Only accepted readings advance the delay. After a gap there
+            // must be a fresh full horizon before another score is possible.
+            let issue = issued_minutes
+                .len()
+                .checked_sub(feed.horizon())
+                .context("missing issue minute")?;
             let reading = poll.reading.unwrap();
             let [online, frozen, persistence] = score.predictions;
             timeline.push(Point {
+                issue_minute: issued_minutes[issue],
                 event_s: reading.event_s,
                 issued_ms: score.issued_ms,
                 received_ms: poll.received_ms,
@@ -183,6 +193,9 @@ pub(super) fn evaluate_feed(
                 absolute[i] += e.abs();
                 squares[i] += e * e;
             }
+        }
+        if step.forecast.is_some() {
+            issued_minutes.push(poll.minute);
         }
     }
     let scored = lead.len();

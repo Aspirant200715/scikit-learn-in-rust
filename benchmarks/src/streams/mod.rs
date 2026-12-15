@@ -85,6 +85,18 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Compare fixed and rolling 90% forecast bands using only answers already received.
+    Intervals {
+        /// A completed capture or immutable preview.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// First issue minute to evaluate. Keep earlier answers for calibration.
+        #[arg(long, default_value_t = replay::intervals::FROM, value_parser = clap::value_parser!(u32).range(0..1440))]
+        from_minute: u32,
+        /// Save the calibration counts, radii and scores to a new JSON file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Inspect two saved bench reports without rerunning the workloads.
     Compare {
         baseline: PathBuf,
@@ -213,6 +225,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             from_minute,
             output,
         } => replay::horizon::run(&directory, from_minute, output.as_deref()),
+        Command::Intervals {
+            directory,
+            from_minute,
+            output,
+        } => replay::intervals::run(&directory, from_minute, output.as_deref()),
         Command::Compare {
             baseline,
             candidate,

@@ -151,7 +151,59 @@ function horizonStudy(study, feed) {
   render();
 }
 
-function replay(reports, timeline, holdout, traffic, horizon) {
+function intervalStudy(study, feed) {
+  const q = study?.feeds[feed];
+  el('band-panel').hidden = !q;
+  if (!q) return;
+  const {forecasts, unit} = q;
+  const count = forecasts.length;
+  const model = el('band-model'), slider = el('band-index');
+  text('band-scope', `From minute ${study.from_minute}: ${count} of ${q.shared} shared targets had enough prior answers. These are the original forecast horizons, with online rate ${study.eta.toFixed(2)}.`);
+  slider.max = Math.max(1, count);
+  slider.value = 1;
+  slider.disabled = count < 2;
+  model.disabled = !count;
+  const modes = [['fixed', 'Fixed'], ['rolling', 'Rolling']];
+  function example() {
+    const f = forecasts[Number(slider.value) - 1];
+    text('band-position', f ? `${slider.value} / ${count}` : '—');
+    el('bands').replaceChildren();
+    if (!f) {
+      slider.removeAttribute('aria-valuetext');
+      return text('band-example', 'No forecasts with enough history in this interval.');
+    }
+    const p = f[model.value];
+    const scale = Math.max(p.fixed, p.rolling, Math.abs(f.observed - p.center)) || 1;
+    const digits = feed === 'weather' ? 3 : 2;
+    for (const [key, name] of modes) {
+      const bar = document.createElement('div'), track = document.createElement('span'), label = document.createElement('small');
+      bar.setAttribute('role','listitem');
+      track.style.setProperty('--lo', `${50 - 45 * p[key] / scale}%`);
+      track.style.setProperty('--answer', `${50 + 45 * (f.observed - p.center) / scale}%`);
+      label.textContent = `${number(p.center - p[key], digits)} to ${number(p.center + p[key], digits)} · ${p.error <= p[key] ? 'inside' : 'outside'}`;
+      bar.append(name, track, label);
+      el('bands').append(bar);
+    }
+    text('band-example', `Minute ${f.issue_minute} · ${f.available} answers known at ${clock(f.issued_ms)} UTC. Forecast ${number(p.center, digits)}; observed ${number(f.observed, digits)} ${unit}.`);
+    slider.setAttribute('aria-valuetext', el('band-example').textContent);
+  }
+  function render() {
+    const stats = q[model.value];
+    text('band-unit', `${unit} · mean width and score across ${count} targets`);
+    el('band-scores').replaceChildren();
+    for (const [key, name] of modes) {
+      const m = stats?.[key];
+      row('band-scores', [name, ...(m ? [`${m.covered}/${count}`, number(m.mean_width, 3), number(m.mean_score, 3)] : ['—', '—', '—'])]);
+    }
+    text('band-result', stats ? `Mean score change, rolling minus fixed: ${number(stats.mean_score_delta, 3)} ${unit}. Negative favors the recent errors.` : 'No score yet.');
+    example();
+  }
+  slider.oninput = example;
+  model.onchange = render;
+  render();
+}
+
+function replay(reports, timeline, holdout, traffic, horizon, intervals) {
   const slider = el('target');
   let track, report, timer;
   if (traffic) trafficStudy(traffic);
@@ -213,6 +265,7 @@ function replay(reports, timeline, holdout, traffic, horizon) {
     el('split-panel').hidden = el('change-panel').hidden = el('warning-panel').hidden = true;
     el('traffic-panel').hidden = !traffic || report.feed !== 'traffic';
     horizonStudy(horizon, report.feed);
+    intervalStudy(intervals, report.feed);
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
       .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
@@ -516,16 +569,16 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
   compareTrials({short, long, heavy, burst});
-  const renderers = [replay(reports, timeline, holdout, traffic, horizon), drift(shift), compareDelivery(batches), loadTest({
+  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals), drift(shift), compareDelivery(batches), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   })];

@@ -134,6 +134,35 @@
         </table>
         <p class="note">An answer can resolve more than one forecast. We score each issue once. The learner used rate 0.05 from the start and the original issue clocks. This offline experiment predicts different targets from the next-reading task above. <a href="horizon.json" download>Every later issue ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/64">Experiment plan ↗</a></p>
       </details>
+      <details id="band-panel" hidden>
+        <summary>How wide should a forecast be?</summary>
+        <p>Suppose our forecast is 60. If our past errors suggest a radius of 12, we give a range of 48–72. A wider band catches more answers but tells us less. How does the balance change when we use recent errors?</p>
+        <p id="band-scope"></p>
+        <div class="controls">
+          <label>Center
+            <select id="band-model">
+              <option value="online">Online SGD</option>
+              <option value="persistence">Last reading</option>
+            </select>
+          </label>
+          <span class="key"><b>Forecast</b> <i>Observed</i></span>
+        </div>
+        <div id="bands" role="list" aria-label="Two prediction ranges for the same question"></div>
+        <div class="player">
+          <input id="band-index" type="range" aria-label="Forecast with both ranges" min="1" max="1" value="1">
+          <output id="band-position" for="band-index"></output>
+        </div>
+        <p id="band-example"></p>
+        <table>
+          <caption id="band-unit"></caption>
+          <thead><tr><th>Band</th><th>Covered</th><th>Width</th><th>Score</th></tr></thead>
+          <tbody id="band-scores"></tbody>
+        </table>
+        <p id="band-result"></p>
+        <p class="note">For each method, take the second-largest absolute error among the first 19 answers (fixed) or the latest 19 (rolling). Only answers already received at issue time qualify. A score charges the full width plus 20 times the distance outside the band. Lower is better.</p>
+        <p class="note">We aimed for 90% coverage. These readings depend on each other and the model changes, so future coverage can differ. <a href="intervals.json" download>Every radius and clock ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/76">Experiment plan ↗</a></p>
+        <pre><code>cargo xtask streams intervals</code></pre>
+      </details>
       <details id="traffic-panel" hidden>
         <summary>Does remembering five minutes of traffic help?</summary>
         <p>Each flow reading covers five minutes. Adjacent readings can count many of the same vehicles. What if the model also saw how much traffic changed over a whole window?</p>

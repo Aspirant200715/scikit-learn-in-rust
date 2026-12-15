@@ -750,6 +750,7 @@
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/stream_reference.rs",
         "benchmarks/tests/stream_reference/horizon.rs",
+        "benchmarks/tests/stream_reference/intervals.rs",
         "benchmarks/tests/stream_reference/sparse.rs",
         "tests/checkpoints.rs",
         "tests/stochastic.rs"
@@ -819,6 +820,11 @@
           "name": "forecast_restart",
           "path": "proofs/Streaming.lean",
           "scope": "Given a lossless round trip of the complete state, restarting at any row boundary and processing the suffix in order gives the uninterrupted result."
+        },
+        {
+          "name": "band_rank_optimal",
+          "path": "proofs/Streaming.lean",
+          "scope": "The second-largest of 19 absolute errors minimizes the 90% interval score on those calibration errors, including ties. This does not imply future coverage."
         },
         {
           "name": "batch_missing_labels",

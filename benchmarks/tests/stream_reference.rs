@@ -12,6 +12,8 @@ use std::{fs, path::Path};
 mod delivery;
 #[path = "stream_reference/horizon.rs"]
 mod horizon;
+#[path = "stream_reference/intervals.rs"]
+mod intervals;
 #[path = "stream_reference/sparse.rs"]
 mod sparse;
 #[path = "stream_reference/traffic.rs"]
@@ -336,6 +338,12 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
         root.join("docs/streams")
     };
     let split_file = results.join("holdout.json");
+    let interval_file = results.join("intervals.json");
+    let intervals: Option<serde_json::Value> = if preview.is_none() || interval_file.try_exists()? {
+        Some(serde_json::from_slice(&fs::read(interval_file)?).unwrap())
+    } else {
+        None
+    };
     let holdout: Option<serde_json::Value> = if preview.is_none() || split_file.try_exists()? {
         let result: serde_json::Value = serde_json::from_slice(&fs::read(split_file)?).unwrap();
         assert_eq!(result["prefix_minutes"], 54);
@@ -366,6 +374,7 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
             let mut model = Reference::new(py, 0.05)?;
             let mut faster = Reference::new(py, 0.1)?;
             let mut split = Split::default();
+            let mut answers = vec![];
             let mut segment: Vec<Example> = vec![];
             let mut accepted = 0;
             let mut compared = 0;
@@ -402,6 +411,7 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
                 if let Some(p) = source {
                     if let Some(fixed) = p.frozen {
                         split.record(p, poll, r);
+                        answers.push(intervals::Answer::new(p, poll.received_ms, r.value));
                         for (i, v) in [p.online, fixed, p.level].into_iter().enumerate() {
                             absolute[i] += (v - r.value).abs();
                             squares[i] += (v - r.value).powi(2);
@@ -443,6 +453,9 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
                 });
             }
             let report = reports.iter().find(|r| r["feed"] == feed).unwrap();
+            if let Some(saved) = &intervals {
+                intervals::check(feed, &answers, saved, preview.is_none());
+            }
             if let Some(saved) = &holdout {
                 split.check(feed, &saved["feeds"][feed]);
             }

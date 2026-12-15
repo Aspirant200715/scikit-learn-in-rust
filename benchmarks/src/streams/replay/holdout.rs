@@ -298,6 +298,7 @@ mod tests {
     #[test]
     fn warning_uses_measurement_time_including_the_boundary() {
         let rows = [29_999, 30_000, 45_000, 59_999].map(|lead| Point {
+            issue_minute: 0,
             issued_ms: 100_000 - lead,
             event_s: 100,
             received_ms: 135_000,

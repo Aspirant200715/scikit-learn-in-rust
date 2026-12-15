@@ -40,7 +40,6 @@ impl History {
 
 #[derive(Serialize)]
 struct Matched {
-    issue_minute: u32,
     source_s: i64,
     past: Option<Reading>,
     lookback: f64,
@@ -129,7 +128,7 @@ fn replay(polls: &[Poll], minutes: u32, from: u32) -> Result<Vec<Matched>> {
         if let Some(score) = step.scored {
             // Traffic has one pending forecast. Use its features and issue
             // minute, never the lookback computed when the label arrived.
-            let (issue_minute, source_s, past) = previous.context("missing traffic forecast")?;
+            let (source_s, past) = previous.context("missing traffic forecast")?;
             let p = original.next().context("extra lookback target")?;
             ensure!(
                 p.issued_ms == score.issued_ms
@@ -139,9 +138,8 @@ fn replay(polls: &[Poll], minutes: u32, from: u32) -> Result<Vec<Matched>> {
                     && p.persistence == score.predictions[2],
                 "different traffic targets"
             );
-            if issue_minute >= from {
+            if p.issue_minute >= from {
                 matched.push(Matched {
-                    issue_minute,
                     source_s,
                     past,
                     lookback: score.predictions[0],
@@ -149,7 +147,7 @@ fn replay(polls: &[Poll], minutes: u32, from: u32) -> Result<Vec<Matched>> {
                 });
             }
         }
-        previous = Some((poll.minute, r.event_s, past));
+        previous = Some((r.event_s, past));
     }
     ensure!(original.next().is_none(), "missing lookback targets");
     Ok(matched)
@@ -170,7 +168,7 @@ pub(in crate::streams) fn evaluate(directory: &Path, from: u32) -> Result<Report
     let mut blocks = vec![];
     for start in (from..minutes).step_by(BLOCK as usize) {
         let until = (start + BLOCK).min(minutes);
-        let count = remaining.partition_point(|r| r.issue_minute < until);
+        let count = remaining.partition_point(|r| r.original.issue_minute < until);
         blocks.push(Block::new(start, until, &remaining[..count]));
         remaining = &remaining[count..];
     }
@@ -264,10 +262,10 @@ mod tests {
         let (_, minutes, mut polls) = crate::streams::bench::input(None)?;
         let rows = replay(&polls, minutes, 0)?;
         let first = &rows[4];
-        let from = first.issue_minute + 1;
+        let from = first.original.issue_minute + 1;
         let later = replay(&polls, minutes, from)?;
         assert_eq!(later.len(), rows.len() - 5);
-        assert!(later[0].issue_minute >= from);
+        assert!(later[0].original.issue_minute >= from);
         // Perturb the final label and regenerate only that poll's recorded
         // forecast. Both predictions being evaluated must already be fixed.
         let last = rows.last().unwrap();
