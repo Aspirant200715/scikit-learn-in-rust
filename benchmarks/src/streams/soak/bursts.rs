@@ -18,8 +18,8 @@ use std::{
     process::{Command, Stdio},
 };
 
-const SECONDS: u64 = 60;
-const RATE: u64 = 100_000;
+pub(super) const SECONDS: u64 = 60;
+pub(super) const RATE: u64 = 100_000;
 
 #[derive(Args)]
 pub(in crate::streams) struct Settings {

@@ -112,6 +112,9 @@ enum Command {
         /// Use five-minute trials (160 minutes total) instead of 15 seconds.
         #[arg(long, conflicts_with = "read")]
         long: bool,
+        /// Offer 2,000 rows every 20 ms for one minute per trial (32 minutes total).
+        #[arg(long, conflicts_with_all = ["read", "long"])]
+        burst: bool,
         /// Inspect an existing experiment without waiting.
         #[arg(long)]
         read: Option<PathBuf>,
@@ -219,9 +222,14 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         } => soak::comparison::run(&baseline, &candidate, output.as_deref()),
         Command::CheckLoad { directory } => soak::audit::run(&directory),
         Command::Bursts(settings) => soak::bursts::run(settings),
-        Command::Waits { output, long, read } => match read {
+        Command::Waits {
+            output,
+            long,
+            burst,
+            read,
+        } => match read {
             Some(path) => soak::waits::review(&path),
-            None => soak::waits::run(&output.unwrap(), long),
+            None => soak::waits::run(&output.unwrap(), long, burst),
         },
         Command::Capture { minutes, output } => capture(minutes, &output),
         Command::Replay {

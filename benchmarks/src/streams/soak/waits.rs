@@ -1,7 +1,7 @@
 //! Hold the release binary, inputs and offered load fixed. Change only
 //! whether the worker gets a second chance to sleep before its deadline.
 use super::{
-    Counters, Experiment, PERIOD, RATE, SEED, SHIFT, TICKS, WARMUP, Window, audit, now_ms,
+    Counters, Experiment, PERIOD, RATE, SEED, SHIFT, TICKS, WARMUP, Window, audit, bursts, now_ms,
     trials::{self, PAIRS, design},
     wait_until, write_new,
 };
@@ -53,7 +53,7 @@ struct Study {
     pairs: Vec<Pair>,
 }
 
-fn trial(early_ms: u64, seconds: u64) -> Result<Trial> {
+fn trial(early_ms: u64, seconds: u64, rate: u64) -> Result<Trial> {
     let mut model = Experiment::default();
     let mut warm = Counters::default();
     for _ in 0..WARMUP {
@@ -63,7 +63,7 @@ fn trial(early_ms: u64, seconds: u64) -> Result<Trial> {
     let advance = Duration::from_millis(early_ms);
     let start_ms = now_ms()?;
     let start = Instant::now();
-    let stats = model.window(ROWS_PER_SECOND, start, 0, seconds, |due| {
+    let stats = model.window(rate, start, 0, seconds, |due| {
         if early_ms > 0
             && let Some(early) = due.checked_sub(advance)
         {
@@ -86,13 +86,15 @@ impl Study {
         let seconds = self.trial_seconds;
         ensure!(
             self.pairs.len() == 2 * PAIRS
-                && matches!(seconds, SHORT | LONG)
+                && matches!(
+                    (seconds, self.rows_per_second),
+                    (SHORT | LONG, ROWS_PER_SECOND) | (bursts::SECONDS, bursts::RATE)
+                )
                 && !self.system.is_empty()
                 && self.seed == SEED
                 && self.learning_rate == RATE
                 && self.flip_every == SHIFT
                 && self.warmup == WARMUP
-                && self.rows_per_second == ROWS_PER_SECOND
                 && self.period_ms == PERIOD.as_millis() as u64,
             "different scheduler experiment"
         );
@@ -123,7 +125,7 @@ impl Study {
                     "invalid scheduler trial"
                 );
                 last = trial.start_ms;
-                w.check(ROWS_PER_SECOND, seconds)?;
+                w.check(self.rows_per_second, seconds)?;
                 windows.push(w);
             }
         }
@@ -134,7 +136,10 @@ impl Study {
     fn print(&self) -> Result<()> {
         self.check()?;
         let seconds = self.trial_seconds;
-        println!("{PAIRS} pairs each · {seconds} seconds/trial · {ROWS_PER_SECOND} offered rows/s");
+        println!(
+            "{PAIRS} pairs each · {seconds} seconds/trial · {} offered rows/s",
+            self.rows_per_second
+        );
         for control in [true, false] {
             let pairs: Vec<_> = self.pairs.iter().filter(|p| p.control == control).collect();
             let windows: Vec<_> = pairs
@@ -167,29 +172,39 @@ pub(in crate::streams) fn review(path: &Path) -> Result<()> {
 pub(in crate::streams) fn archive(root: &Path) -> Result<()> {
     let short = load(&root.join("waits.json"))?;
     let long = load(&root.join("waits-long.json"))?;
+    let burst = load(&root.join("waits-burst.json"))?;
     ensure!(
-        short.trial_seconds == SHORT && long.trial_seconds == LONG && short.system == long.system,
-        "expected 15-second and five-minute wait trials on the same host"
+        short.trial_seconds == SHORT
+            && long.trial_seconds == LONG
+            && burst.trial_seconds == bursts::SECONDS
+            && short.system == long.system
+            && short.system == burst.system,
+        "expected short, long and burst wait trials on the same host"
     );
     short.check()?;
-    long.check()
+    long.check()?;
+    burst.check()
 }
 
-pub(in crate::streams) fn run(output: &Path, long: bool) -> Result<()> {
+pub(in crate::streams) fn run(output: &Path, long: bool, burst: bool) -> Result<()> {
     ensure!(!output.try_exists()?, "choose a new output file");
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let seconds = if long { LONG } else { SHORT };
+    let (seconds, rate) = if burst {
+        (bursts::SECONDS, bursts::RATE)
+    } else {
+        (if long { LONG } else { SHORT }, ROWS_PER_SECOND)
+    };
     let system = crate::report::system()?;
     let mut pairs = Vec::new();
     for (control, baseline_first) in design() {
         let early = if control { 0 } else { EARLY_MS };
         let (baseline, candidate) = if baseline_first {
-            (trial(0, seconds)?, trial(early, seconds)?)
+            (trial(0, seconds, rate)?, trial(early, seconds, rate)?)
         } else {
-            let candidate = trial(early, seconds)?;
-            (trial(0, seconds)?, candidate)
+            let candidate = trial(early, seconds, rate)?;
+            (trial(0, seconds, rate)?, candidate)
         };
         pairs.push(Pair {
             control,
@@ -204,7 +219,7 @@ pub(in crate::streams) fn run(output: &Path, long: bool) -> Result<()> {
         learning_rate: RATE,
         flip_every: SHIFT,
         warmup: WARMUP,
-        rows_per_second: ROWS_PER_SECOND,
+        rows_per_second: rate,
         period_ms: PERIOD.as_millis() as u64,
         trial_seconds: seconds,
         pairs,
@@ -219,6 +234,11 @@ fn reject_a_mislabeled_control_or_a_reordered_trial() -> Result<()> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/streams/waits.json");
     let mut study = load(&path)?;
     study.check()?;
+    study.rows_per_second = bursts::RATE;
+    assert!(study.check().is_err());
+    study.trial_seconds = bursts::SECONDS;
+    assert!(study.check().is_err());
+    study.rows_per_second = ROWS_PER_SECOND;
     study.trial_seconds = LONG;
     assert!(study.check().is_err());
     study.trial_seconds = SHORT;
