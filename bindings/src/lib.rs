@@ -21,19 +21,29 @@ mod decomposition;
 mod dictionary;
 mod discriminant;
 mod distributions;
+mod encoders;
 mod expansions;
 mod features;
+#[cfg(feature = "full")]
+mod ferro_tree;
 mod forest;
+#[cfg(feature = "full")]
+mod gaussian_process;
 mod glm;
 mod hierarchy;
+mod isotonic;
 mod kernels;
 mod latent;
 mod logistic;
 mod manifold;
 mod metrics;
+#[cfg(feature = "full")]
+mod mixture;
 mod modes;
 mod naive_bayes;
 mod neighbors;
+#[cfg(feature = "full")]
+mod neural;
 mod nonnegative;
 mod random_projection;
 mod reachability;
@@ -43,6 +53,8 @@ mod selection;
 mod semi_supervised;
 mod spectral;
 mod stochastic;
+#[cfg(feature = "full")]
+mod svm;
 mod target;
 mod topics;
 mod transforms;
@@ -242,12 +254,21 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Scale>()?;
     m.add_class::<distributions::Marginals>()?;
     m.add_class::<expansions::Expansion>()?;
+    m.add_class::<expansions::Poly>()?;
+    m.add_class::<encoders::LabelEnc>()?;
+    m.add_class::<encoders::LabelBin>()?;
+    m.add_class::<encoders::MultiLabelBin>()?;
+    m.add_class::<encoders::OrdinalEnc>()?;
+    m.add_class::<encoders::OneHotEnc>()?;
+    m.add_class::<isotonic::Isotonic>()?;
     m.add_class::<target::TargetMeans>()?;
     m.add_class::<covariance::Moments>()?;
     m.add_class::<covariance::Covariance>()?;
     m.add_class::<cross_decomposition::Paired>()?;
     m.add_class::<decomposition::Axes>()?;
     m.add_class::<dictionary::SparseAxes>()?;
+    m.add_class::<dictionary::MiniBatchDict>()?;
+    m.add_class::<dictionary::MiniBatchSparseAxes>()?;
     m.add_function(wrap_pyfunction!(dictionary::learn_dictionary, m)?)?;
     m.add_function(wrap_pyfunction!(dictionary::sparse_code, m)?)?;
     m.add_class::<latent::Latent>()?;
@@ -257,6 +278,10 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<features::Input>()?;
     m.add_class::<features::Vocabulary>()?;
     m.add_class::<features::Tfidf>()?;
+    m.add_class::<features::DictVec>()?;
+    m.add_function(wrap_pyfunction!(features::hash_features, m)?)?;
+    m.add_function(wrap_pyfunction!(features::hash_text, m)?)?;
+    m.add_function(wrap_pyfunction!(features::extract_patches, m)?)?;
     m.add_class::<random_projection::RandomAxes>()?;
     m.add_function(wrap_pyfunction!(random_projection::jl_dimension, m)?)?;
     m.add_class::<kernels::FeatureMap>()?;
@@ -324,5 +349,30 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<neighbors::ClassMeans>()?;
     m.add_class::<semi_supervised::Diffusion>()?;
     m.add_function(wrap_pyfunction!(semi_supervised::self_train, m)?)?;
+    #[cfg(feature = "full")]
+    {
+        m.add_class::<svm::FerroSvc>()?;
+        m.add_class::<svm::FerroSvr>()?;
+        m.add_class::<svm::FerroLinearSvc>()?;
+        m.add_class::<svm::FerroLinearSvr>()?;
+        m.add_class::<svm::FerroNuSvc>()?;
+        m.add_class::<svm::FerroNuSvr>()?;
+        m.add_class::<svm::FerroOneClassSvm>()?;
+        m.add_class::<mixture::FerroGmm>()?;
+        m.add_class::<mixture::FerroBayesianGmm>()?;
+        m.add_class::<gaussian_process::FerroGpr>()?;
+        m.add_class::<gaussian_process::FerroGpc>()?;
+        m.add_class::<neural::FerroMlpClassifier>()?;
+        m.add_class::<neural::FerroMlpRegressor>()?;
+        m.add_class::<neural::FerroRbm>()?;
+        m.add_class::<ferro_tree::FerroHistGbClassifier>()?;
+        m.add_class::<ferro_tree::FerroHistGbRegressor>()?;
+        m.add_class::<ferro_tree::FerroIsolationForest>()?;
+        m.add_class::<ferro_tree::FerroRandomTreesEmbedding>()?;
+        m.add_class::<ferro_tree::FerroAdaBoostClassifier>()?;
+        m.add_class::<ferro_tree::FerroAdaBoostRegressor>()?;
+        m.add_class::<ferro_tree::FerroBaggingClassifier>()?;
+        m.add_class::<ferro_tree::FerroBaggingRegressor>()?;
+    }
     m.add_class::<Density>()
 }

@@ -213,6 +213,62 @@ class SparsePCA(_Components):
         return self._store(model, x)
 
 
+class MiniBatchDictionaryLearning(_Transformer):
+    """Mini-batch dictionary learning."""
+    _params = ("n_components", "alpha", "batch_size", "max_iter", "random_state")
+
+    def __init__(self, n_components=None, *, alpha=1.0, batch_size=256, max_iter=100, random_state=None):
+        self.n_components = n_components
+        self.alpha = alpha
+        self.batch_size = batch_size
+        self.max_iter = max_iter
+        self.random_state = random_state
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        k = x.shape[1] if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        model = _native.MiniBatchDict(
+            x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
+            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state)
+        )
+        self.components_ = model.components()
+        self.n_components_ = len(self.components_)
+        return self._store(model, x)
+
+    def inverse_transform(self, X):
+        return self._fitted().inverse(_array(X))
+
+
+class MiniBatchSparsePCA(_Transformer):
+    """Mini-batch sparse principal components analysis."""
+    _params = ("n_components", "alpha", "batch_size", "max_iter", "random_state")
+
+    def __init__(self, n_components=None, *, alpha=1.0, batch_size=256, max_iter=100, random_state=None):
+        self.n_components = n_components
+        self.alpha = alpha
+        self.batch_size = batch_size
+        self.max_iter = max_iter
+        self.random_state = random_state
+
+    def fit(self, X, y=None):
+        x = _array(X)
+        k = x.shape[1] if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        model = _native.MiniBatchSparseAxes(
+            x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
+            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state)
+        )
+        self.components_ = model.components()
+        self.mean_ = model.mean()
+        self.n_components_ = len(self.components_)
+        return self._store(model, x)
+
+    def transform(self, X):
+        return self._fitted().transform(_features(X))
+
+    def inverse_transform(self, X):
+        return self._fitted().inverse(_array(X))
+
+
 class LatentDirichletAllocation(_Transformer):
     """Variational Bayes topics for dense and sparse document counts."""
     _params = ("n_components", "doc_topic_prior", "topic_word_prior", "learning_method",

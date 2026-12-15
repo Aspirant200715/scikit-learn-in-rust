@@ -116,3 +116,165 @@ class SelectFwe(SelectFpr):
 
 class SelectFdr(SelectFpr):
     mode = "fdr"
+
+
+def _feature_importance(est):
+    if hasattr(est, "coef_"):
+        c = np.asarray(est.coef_)
+        return np.abs(c).sum(axis=0) if c.ndim > 1 else np.abs(c)
+    if hasattr(est, "feature_importances_"):
+        return np.asarray(est.feature_importances_)
+    raise ValueError("Estimator must expose coef_ or feature_importances_")
+
+
+class _MaskSelector(_Transformer):
+    def get_support(self, indices=False):
+        mask = self._fitted()
+        return np.flatnonzero(mask) if indices else mask.copy()
+
+    def transform(self, X):
+        x = _matrix(X)
+        return x[:, self._fitted()]
+
+
+class RFE(_MaskSelector):
+    """Feature ranking with recursive feature elimination."""
+    _params = ("estimator", "n_features_to_select", "step")
+
+    def __init__(self, estimator, *, n_features_to_select=None, step=1):
+        self.estimator = estimator
+        self.n_features_to_select = n_features_to_select
+        self.step = step
+
+    def fit(self, X, y):
+        import copy
+        x = _array(X)
+        y_arr = np.asarray(y)
+        n_features = x.shape[1]
+        target = n_features // 2 if self.n_features_to_select is None else _integer(self.n_features_to_select, "n_features_to_select", 1)
+        support = np.ones(n_features, dtype=bool)
+        ranking = np.ones(n_features, dtype=np.intp)
+        step = max(1, int(self.step * n_features)) if isinstance(self.step, float) and self.step < 1 else _integer(self.step, "step", 1)
+        while support.sum() > target:
+            features = np.flatnonzero(support)
+            est = copy.deepcopy(self.estimator).fit(x[:, features], y_arr)
+            imp = _feature_importance(est)
+            drop = min(step, int(support.sum()) - target)
+            worst = features[np.argsort(imp)[:drop]]
+            support[worst] = False
+            ranking[~support] += 1
+        final_features = np.flatnonzero(support)
+        self.estimator_ = copy.deepcopy(self.estimator).fit(x[:, final_features], y_arr)
+        self.support_ = support
+        self.ranking_ = ranking
+        self.n_features_ = int(support.sum())
+        return self._store(support, x)
+
+
+class RFECV(_MaskSelector):
+    """Recursive feature elimination with cross-validation."""
+    _params = ("estimator", "step", "min_features_to_select", "cv")
+
+    def __init__(self, estimator, *, step=1, min_features_to_select=1, cv=5):
+        self.estimator = estimator
+        self.step = step
+        self.min_features_to_select = min_features_to_select
+        self.cv = cv
+
+    def fit(self, X, y):
+        import copy
+        from .model_selection import _is_classifier, _kfold_splits
+        x = _array(X)
+        y_arr = np.asarray(y)
+        n_features = x.shape[1]
+        min_f = _integer(self.min_features_to_select, "min_features_to_select", 1)
+        splits = (
+            list(self.cv.split(x, y_arr))
+            if hasattr(self.cv, "split")
+            else _kfold_splits(len(x), _integer(self.cv, "cv", 2), y=y_arr, stratified=_is_classifier(self.estimator))
+        )
+        best_score, best_k = -np.inf, n_features
+        for k in range(min_f, n_features + 1):
+            rfe = RFE(self.estimator, n_features_to_select=k, step=self.step)
+            scores = []
+            for train, test in splits:
+                rfe.fit(x[train], y_arr[train])
+                scores.append(float(rfe.estimator_.score(x[test][:, rfe.support_], y_arr[test])))
+            m = float(np.mean(scores))
+            if m > best_score:
+                best_score, best_k = m, k
+        final = RFE(self.estimator, n_features_to_select=best_k, step=self.step).fit(x, y_arr)
+        self.estimator_ = final.estimator_
+        self.support_ = final.support_
+        self.ranking_ = final.ranking_
+        self.n_features_ = final.n_features_
+        return self._store(self.support_, x)
+
+
+class SelectFromModel(_MaskSelector):
+    """Meta-transformer for selecting features based on importance weights."""
+    _params = ("estimator", "threshold", "max_features")
+
+    def __init__(self, estimator, *, threshold=None, max_features=None):
+        self.estimator = estimator
+        self.threshold = threshold
+        self.max_features = max_features
+
+    def fit(self, X, y=None):
+        import copy
+        x = _array(X)
+        self.estimator_ = copy.deepcopy(self.estimator).fit(x, y) if y is not None else copy.deepcopy(self.estimator).fit(x)
+        imp = _feature_importance(self.estimator_)
+        thresh = float(np.mean(imp)) if self.threshold in (None, "mean") else (
+            float(np.median(imp)) if self.threshold == "median" else float(self.threshold)
+        )
+        mask = imp >= thresh
+        if self.max_features is not None and mask.sum() > self.max_features:
+            keep = np.argsort(-imp)[:int(self.max_features)]
+            mask = np.zeros_like(mask)
+            mask[keep] = True
+        self.threshold_ = thresh
+        return self._store(mask, x)
+
+
+class SequentialFeatureSelector(_MaskSelector):
+    """Transformer that performs Sequential Feature Selection."""
+    _params = ("estimator", "n_features_to_select", "direction", "cv")
+
+    def __init__(self, estimator, *, n_features_to_select="auto", direction="forward", cv=5):
+        self.estimator = estimator
+        self.n_features_to_select = n_features_to_select
+        self.direction = direction
+        self.cv = cv
+
+    def fit(self, X, y=None):
+        import copy
+        from .model_selection import _is_classifier, _kfold_splits
+        x = _array(X)
+        y_arr = None if y is None else np.asarray(y)
+        n_features = x.shape[1]
+        target = n_features // 2 if self.n_features_to_select == "auto" else _integer(self.n_features_to_select, "n_features_to_select", 1)
+        splits = (
+            list(self.cv.split(x, y_arr))
+            if hasattr(self.cv, "split")
+            else _kfold_splits(len(x), _integer(self.cv, "cv", 2), y=y_arr, stratified=_is_classifier(self.estimator))
+        )
+        selected = np.zeros(n_features, dtype=bool) if self.direction == "forward" else np.ones(n_features, dtype=bool)
+        while selected.sum() != target:
+            candidates = np.flatnonzero(~selected if self.direction == "forward" else selected)
+            best_score, best_idx = -np.inf, candidates[0]
+            for c in candidates:
+                trial = selected.copy()
+                trial[c] = self.direction == "forward"
+                cols = np.flatnonzero(trial)
+                scores = []
+                for train, test in splits:
+                    est = copy.deepcopy(self.estimator).fit(x[train][:, cols], y_arr[train])
+                    scores.append(float(est.score(x[test][:, cols], y_arr[test])))
+                m = float(np.mean(scores))
+                if m > best_score:
+                    best_score, best_idx = m, c
+            selected[best_idx] = self.direction == "forward"
+        self.support_ = selected
+        self.n_features_to_select_ = int(selected.sum())
+        return self._store(selected, x)

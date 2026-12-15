@@ -10,7 +10,7 @@
       "module": "calibration",
       "name": "CalibratedClassifierCV",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -316,7 +316,7 @@
       "module": "compose",
       "name": "ColumnTransformer",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -344,7 +344,7 @@
       "module": "compose",
       "name": "TransformedTargetRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -642,7 +642,7 @@
       "module": "decomposition",
       "name": "MiniBatchDictionaryLearning",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -672,7 +672,7 @@
       "module": "decomposition",
       "name": "MiniBatchSparsePCA",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -822,7 +822,7 @@
       "module": "ensemble",
       "name": "AdaBoostClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -850,7 +850,7 @@
       "module": "ensemble",
       "name": "AdaBoostRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -878,7 +878,7 @@
       "module": "ensemble",
       "name": "BaggingClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -906,7 +906,7 @@
       "module": "ensemble",
       "name": "BaggingRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -994,7 +994,7 @@
       "module": "ensemble",
       "name": "HistGradientBoostingClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1113,7 +1113,7 @@
       "module": "ensemble",
       "name": "HistGradientBoostingRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1225,7 +1225,7 @@
       "module": "ensemble",
       "name": "IsolationForest",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1364,7 +1364,7 @@
       "module": "ensemble",
       "name": "RandomTreesEmbedding",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1398,7 +1398,7 @@
       "module": "ensemble",
       "name": "StackingClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -1413,7 +1413,7 @@
       "module": "ensemble",
       "name": "StackingRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -1428,7 +1428,7 @@
       "module": "ensemble",
       "name": "VotingClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1456,7 +1456,7 @@
       "module": "ensemble",
       "name": "VotingRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -1486,7 +1486,7 @@
       "module": "feature_extraction",
       "name": "DictVectorizer",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -1501,7 +1501,7 @@
       "module": "feature_extraction",
       "name": "FeatureHasher",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -1516,7 +1516,7 @@
       "module": "feature_extraction",
       "name": "HashingVectorizer",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -1531,7 +1531,7 @@
       "module": "feature_extraction",
       "name": "PatchExtractor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -1591,7 +1591,7 @@
       "module": "feature_selection",
       "name": "RFE",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1619,7 +1619,7 @@
       "module": "feature_selection",
       "name": "RFECV",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1677,7 +1677,7 @@
       "module": "feature_selection",
       "name": "SelectFromModel",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1750,7 +1750,7 @@
       "module": "feature_selection",
       "name": "SequentialFeatureSelector",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1793,7 +1793,7 @@
       "module": "frozen",
       "name": "FrozenEstimator",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -1808,7 +1808,7 @@
       "module": "gaussian_process",
       "name": "GaussianProcessClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1852,7 +1852,7 @@
       "module": "gaussian_process",
       "name": "GaussianProcessRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -1957,7 +1957,7 @@
       "module": "isotonic",
       "name": "IsotonicRegression",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -5382,7 +5382,7 @@
       "module": "mixture",
       "name": "BayesianGaussianMixture",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5410,7 +5410,7 @@
       "module": "mixture",
       "name": "GaussianMixture",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5438,7 +5438,7 @@
       "module": "model_selection",
       "name": "FixedThresholdClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5466,7 +5466,7 @@
       "module": "model_selection",
       "name": "GridSearchCV",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5494,7 +5494,7 @@
       "module": "model_selection",
       "name": "RandomizedSearchCV",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5522,7 +5522,7 @@
       "module": "model_selection",
       "name": "TunedThresholdClassifierCV",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5550,7 +5550,7 @@
       "module": "multiclass",
       "name": "OneVsOneClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5578,7 +5578,7 @@
       "module": "multiclass",
       "name": "OneVsRestClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5606,7 +5606,7 @@
       "module": "multiclass",
       "name": "OutputCodeClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5634,7 +5634,7 @@
       "module": "multioutput",
       "name": "ClassifierChain",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5662,7 +5662,7 @@
       "module": "multioutput",
       "name": "MultiOutputClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5690,7 +5690,7 @@
       "module": "multioutput",
       "name": "MultiOutputRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -5718,7 +5718,7 @@
       "module": "multioutput",
       "name": "RegressorChain",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -6749,7 +6749,7 @@
       "module": "neural_network",
       "name": "BernoulliRBM",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -6777,7 +6777,7 @@
       "module": "neural_network",
       "name": "MLPClassifier",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -7374,7 +7374,7 @@
       "module": "neural_network",
       "name": "MLPRegressor",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -7402,7 +7402,7 @@
       "module": "pipeline",
       "name": "FeatureUnion",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -7430,7 +7430,7 @@
       "module": "pipeline",
       "name": "Pipeline",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -7473,7 +7473,7 @@
       "module": "preprocessing",
       "name": "FunctionTransformer",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -7518,7 +7518,7 @@
       "module": "preprocessing",
       "name": "LabelBinarizer",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -7533,7 +7533,7 @@
       "module": "preprocessing",
       "name": "LabelEncoder",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -7578,7 +7578,7 @@
       "module": "preprocessing",
       "name": "MultiLabelBinarizer",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -7608,7 +7608,7 @@
       "module": "preprocessing",
       "name": "OneHotEncoder",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -7623,7 +7623,7 @@
       "module": "preprocessing",
       "name": "OrdinalEncoder",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -7638,7 +7638,7 @@
       "module": "preprocessing",
       "name": "PolynomialFeatures",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "unknown",
       "imported": false,
       "source": [
@@ -7922,7 +7922,7 @@
       "module": "svm",
       "name": "LinearSVC",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -7950,7 +7950,7 @@
       "module": "svm",
       "name": "LinearSVR",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -7978,7 +7978,7 @@
       "module": "svm",
       "name": "NuSVC",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -8017,7 +8017,7 @@
       "module": "svm",
       "name": "NuSVR",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -8056,7 +8056,7 @@
       "module": "svm",
       "name": "OneClassSVM",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -8095,7 +8095,7 @@
       "module": "svm",
       "name": "SVC",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [
@@ -8134,7 +8134,7 @@
       "module": "svm",
       "name": "SVR",
       "implementation": "core",
-      "python": false,
+      "python": true,
       "status": "passed",
       "imported": true,
       "source": [

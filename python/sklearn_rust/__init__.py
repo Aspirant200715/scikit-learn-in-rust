@@ -4,11 +4,13 @@ import numpy as np
 
 from . import _native, metrics
 from ._base import _array, _Classifier, _Estimator, _Regressor, _Transformer
+from .calibration import CalibratedClassifierCV
 from .cluster import (
     AffinityPropagation, AgglomerativeClustering, Birch, BisectingKMeans, DBSCAN,
     FeatureAgglomeration, HDBSCAN, KMeans, MeanShift, MiniBatchKMeans, OPTICS,
     SpectralBiclustering, SpectralClustering, SpectralCoclustering,
 )
+from .compose import ColumnTransformer, TransformedTargetRegressor
 from .covariance import (
     EllipticEnvelope, EmpiricalCovariance, GraphicalLasso, GraphicalLassoCV, LedoitWolf,
     MinCovDet, OAS, ShrunkCovariance,
@@ -16,18 +18,29 @@ from .covariance import (
 from .cross_decomposition import CCA, PLSCanonical, PLSRegression, PLSSVD
 from .decomposition import (
     DictionaryLearning, FactorAnalysis, FastICA, IncrementalPCA, KernelPCA, LatentDirichletAllocation,
-    MiniBatchNMF, NMF, PCA, SparseCoder, SparsePCA, TruncatedSVD,
+    MiniBatchDictionaryLearning, MiniBatchNMF, MiniBatchSparsePCA, NMF, PCA, SparseCoder, SparsePCA,
+    TruncatedSVD,
 )
 from .discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
 from .ensemble import (
+    AdaBoostClassifier, AdaBoostRegressor, BaggingClassifier, BaggingRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor, GradientBoostingClassifier,
-    GradientBoostingRegressor, RandomForestClassifier, RandomForestRegressor,
+    GradientBoostingRegressor, HistGradientBoostingClassifier, HistGradientBoostingRegressor,
+    IsolationForest, RandomForestClassifier, RandomForestRegressor, RandomTreesEmbedding,
+    StackingClassifier, StackingRegressor, VotingClassifier, VotingRegressor,
 )
-from .feature_extraction import CountVectorizer, TfidfTransformer, TfidfVectorizer
+from .feature_extraction import (
+    CountVectorizer, DictVectorizer, FeatureHasher, HashingVectorizer, PatchExtractor,
+    TfidfTransformer, TfidfVectorizer,
+)
 from .feature_selection import (
-    GenericUnivariateSelect, SelectFdr, SelectFpr, SelectFwe, SelectKBest, SelectPercentile,
+    GenericUnivariateSelect, RFE, RFECV, SelectFdr, SelectFpr, SelectFromModel, SelectFwe,
+    SelectKBest, SelectPercentile, SequentialFeatureSelector,
 )
+from .frozen import FrozenEstimator
+from .gaussian_process import GaussianProcessClassifier, GaussianProcessRegressor
 from .impute import IterativeImputer, KNNImputer, MissingIndicator, SimpleImputer
+from .isotonic import IsotonicRegression
 from .kernel_approximation import (
     AdditiveChi2Sampler, KernelCenterer, Nystroem, PolynomialCountSketch, RBFSampler, SkewedChi2Sampler,
 )
@@ -41,17 +54,30 @@ from .linear_model import (
     SGDRegressor, TheilSenRegressor, TweedieRegressor,
 )
 from .manifold import ClassicalMDS, Isomap, LocallyLinearEmbedding, MDS, SpectralEmbedding, TSNE
+from .mixture import BayesianGaussianMixture, GaussianMixture
+from .model_selection import (
+    FixedThresholdClassifier, GridSearchCV, RandomizedSearchCV, TunedThresholdClassifierCV,
+)
+from .multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
+from .multioutput import (
+    ClassifierChain, MultiOutputClassifier, MultiOutputRegressor, RegressorChain,
+)
 from .naive_bayes import BernoulliNB, CategoricalNB, ComplementNB, MultinomialNB
 from .neighbors import (
     KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer,
     LocalOutlierFactor, NearestCentroid, NearestNeighbors, NeighborhoodComponentsAnalysis, RadiusNeighborsClassifier,
     RadiusNeighborsRegressor, RadiusNeighborsTransformer,
 )
+from .neural_network import BernoulliRBM, MLPClassifier, MLPRegressor
+from .pipeline import FeatureUnion, Pipeline
 from .preprocessing import (
-    KBinsDiscretizer, PowerTransformer, QuantileTransformer, SplineTransformer, TargetEncoder,
+    FunctionTransformer, KBinsDiscretizer, LabelBinarizer, LabelEncoder, MultiLabelBinarizer,
+    OneHotEncoder, OrdinalEncoder, PolynomialFeatures, PowerTransformer, QuantileTransformer,
+    SplineTransformer, TargetEncoder,
 )
 from .random_projection import GaussianRandomProjection, SparseRandomProjection
 from .semi_supervised import LabelPropagation, LabelSpreading, SelfTrainingClassifier
+from .svm import LinearSVC, LinearSVR, NuSVC, NuSVR, OneClassSVM, SVC, SVR
 from .tree import DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor
 
 __all__ = [
@@ -96,6 +122,23 @@ __all__ = [
     "SkewedChi2Sampler",
     "Nystroem", "KernelRidge",
     "LabelPropagation", "LabelSpreading", "SelfTrainingClassifier",
+    "IsotonicRegression", "PolynomialFeatures", "FunctionTransformer", "FrozenEstimator",
+    "LabelEncoder", "LabelBinarizer", "MultiLabelBinarizer", "OrdinalEncoder", "OneHotEncoder",
+    "DictVectorizer", "FeatureHasher", "HashingVectorizer", "PatchExtractor",
+    "MiniBatchDictionaryLearning", "MiniBatchSparsePCA",
+    "StackingClassifier", "StackingRegressor", "VotingClassifier", "VotingRegressor",
+    "HistGradientBoostingClassifier", "HistGradientBoostingRegressor", "IsolationForest",
+    "RandomTreesEmbedding", "AdaBoostClassifier", "AdaBoostRegressor",
+    "BaggingClassifier", "BaggingRegressor",
+    "SVC", "SVR", "LinearSVC", "LinearSVR", "NuSVC", "NuSVR", "OneClassSVM",
+    "GaussianMixture", "BayesianGaussianMixture",
+    "GaussianProcessClassifier", "GaussianProcessRegressor",
+    "MLPClassifier", "MLPRegressor", "BernoulliRBM",
+    "Pipeline", "FeatureUnion", "ColumnTransformer", "TransformedTargetRegressor",
+    "GridSearchCV", "RandomizedSearchCV", "FixedThresholdClassifier", "TunedThresholdClassifierCV",
+    "CalibratedClassifierCV", "OneVsOneClassifier", "OneVsRestClassifier", "OutputCodeClassifier",
+    "MultiOutputClassifier", "MultiOutputRegressor", "ClassifierChain", "RegressorChain",
+    "RFE", "RFECV", "SelectFromModel", "SequentialFeatureSelector",
 ]
 
 
