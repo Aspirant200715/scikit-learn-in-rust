@@ -1,0 +1,3293 @@
+[
+  {
+    "file": "timing-transport.txt",
+    "sha256": "8b44227041c3f6da7db860e63b9e2f3f6c2a3f6448cd1f65e00af8b3013320ba",
+    "groups": [
+      {
+        "label": "traffic · 36 accepted · 23 scored · identical 2965-byte checkpoint · 1024 passes per trial",
+        "a": "owned",
+        "b": "buffer",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 163.48944769965277,
+              "right_ns": 133.89756944444446,
+              "ratio": 1.2210038492706643
+            },
+            "control": {
+              "left_ns": 154.51163736979166,
+              "right_ns": 150.65171983506946,
+              "ratio": 1.0256214634585517
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 157.80300564236111,
+              "right_ns": 136.66110568576389,
+              "ratio": 1.1547031238369352
+            },
+            "control": {
+              "left_ns": 145.72257486979166,
+              "right_ns": 149.45814344618054,
+              "ratio": 0.9750059214556345
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 146.54991319444446,
+              "right_ns": 136.83517795138889,
+              "ratio": 1.0709958900079537
+            },
+            "control": {
+              "left_ns": 154.83034939236111,
+              "right_ns": 146.46742078993054,
+              "ratio": 1.0570975344368563
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 158.69254557291666,
+              "right_ns": 144.14469401041666,
+              "ratio": 1.1009253352152435
+            },
+            "control": {
+              "left_ns": 140.646484375,
+              "right_ns": 144.20912000868054,
+              "ratio": 0.9752953514072751
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 144.15714518229166,
+              "right_ns": 139.19520399305554,
+              "ratio": 1.0356473574296687
+            },
+            "control": {
+              "left_ns": 133.79131401909723,
+              "right_ns": 138.56222873263889,
+              "ratio": 0.9655684326300256
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 148.11990017361111,
+              "right_ns": 141.31108940972223,
+              "ratio": 1.048183131220135
+            },
+            "control": {
+              "left_ns": 142.13053385416666,
+              "right_ns": 139.43253580729166,
+              "ratio": 1.0193498456529821
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 150.75569661458334,
+              "right_ns": 138.46389431423611,
+              "ratio": 1.0887726173037693
+            },
+            "control": {
+              "left_ns": 140.47466362847223,
+              "right_ns": 145.31453450520834,
+              "ratio": 0.9666938280247346
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 154.31833224826389,
+              "right_ns": 134.79839409722223,
+              "ratio": 1.1448083879765145
+            },
+            "control": {
+              "left_ns": 137.07703993055554,
+              "right_ns": 134.78143988715277,
+              "ratio": 1.01703201898811
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 152.53701443142361,
+          "right_ns": 137.6495361328125,
+          "ratio_of_medians": 1.1081549470987448,
+          "median": 1.0948489762595064,
+          "q1": 1.0595895106140443,
+          "q3": 1.1497557559067249,
+          "faster": 8,
+          "left_first": 1.0798842536558615,
+          "right_first": 1.122866861595879
+        },
+        "control": {
+          "left_ns": 141.38850911458331,
+          "right_ns": 144.76182725694446,
+          "ratio_of_medians": 0.9766974608826008,
+          "median": 0.9961636851976925,
+          "q1": 0.9708498747401846,
+          "q3": 1.022485654555767,
+          "faster": 4,
+          "left_first": 0.9961576457416431,
+          "right_first": 0.9961636851976925
+        }
+      },
+      {
+        "label": "bikes · 54 accepted · 41 scored · identical 2979-byte checkpoint · 1024 passes per trial",
+        "a": "owned",
+        "b": "buffer",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 138.25895182291666,
+              "right_ns": 133.6074580439815,
+              "ratio": 1.0348146267209422
+            },
+            "control": {
+              "left_ns": 135.05723741319446,
+              "right_ns": 132.80949797453704,
+              "ratio": 1.016924538326983
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 148.68089916087962,
+              "right_ns": 131.7440140335648,
+              "ratio": 1.128559048785319
+            },
+            "control": {
+              "left_ns": 132.93381076388889,
+              "right_ns": 133.5547236689815,
+              "ratio": 0.9953508727506221
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 145.3525752314815,
+              "right_ns": 114.68655960648148,
+              "ratio": 1.2673897946736117
+            },
+            "control": {
+              "left_ns": 122.20896629050925,
+              "right_ns": 129.53092447916666,
+              "ratio": 0.943473280854758
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 136.3563187210648,
+              "right_ns": 128.16780598958334,
+              "ratio": 1.0638889982414692
+            },
+            "control": {
+              "left_ns": 113.40632233796296,
+              "right_ns": 114.76569733796296,
+              "ratio": 0.9881552150901248
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 131.69654224537038,
+              "right_ns": 127.79255280671296,
+              "ratio": 1.0305494283736722
+            },
+            "control": {
+              "left_ns": 129.08331524884258,
+              "right_ns": 124.69858579282408,
+              "ratio": 1.0351626237630582
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 138.87382450810185,
+              "right_ns": 124.98869719328704,
+              "ratio": 1.111091063645078
+            },
+            "control": {
+              "left_ns": 126.63212528935185,
+              "right_ns": 132.92854817708334,
+              "ratio": 0.9526330274867397
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 151.55181206597223,
+              "right_ns": 140.40196397569446,
+              "ratio": 1.0794137615639618
+            },
+            "control": {
+              "left_ns": 135.73540581597223,
+              "right_ns": 132.06801576967592,
+              "ratio": 1.0277689493926536
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 157.66811342592592,
+              "right_ns": 143.01593243634258,
+              "ratio": 1.1024513894359647
+            },
+            "control": {
+              "left_ns": 142.69643373842592,
+              "right_ns": 132.41766131365742,
+              "ratio": 1.077623878286305
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 142.11319986979169,
+          "right_ns": 129.95591001157408,
+          "ratio_of_medians": 1.093549341904765,
+          "median": 1.0909325754999633,
+          "q1": 1.0493518124812056,
+          "q3": 1.1198250562151983,
+          "faster": 8,
+          "left_first": 1.057114194142452,
+          "right_first": 1.1067712265405212
+        },
+        "control": {
+          "left_ns": 131.00856300636573,
+          "right_ns": 132.24283854166669,
+          "ratio_of_medians": 0.9906665982905981,
+          "median": 1.0061377055388026,
+          "q1": 0.9703941212884323,
+          "q3": 1.031465786577856,
+          "faster": 4,
+          "left_first": 1.0223467438598184,
+          "right_first": 0.9917530439203734
+        }
+      }
+    ]
+  },
+  {
+    "file": "timing-buffer.txt",
+    "sha256": "0808c572519f5b1bdab4095f9026da2197ec75998bbbfa3e074599744fd21871",
+    "groups": [
+      {
+        "label": "seed 42, 2 classes, 8192 × 3",
+        "a": "predict_proba_one",
+        "b": "predict_proba_one_into",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 53.461669921875,
+              "right_ns": 22.3236083984375,
+              "ratio": 2.394848940533151
+            },
+            "control": {
+              "left_ns": 23.0203857421875,
+              "right_ns": 22.2930908203125,
+              "ratio": 1.0326242299794661
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 42.2464599609375,
+              "right_ns": 22.45068359375,
+              "ratio": 1.8817449270319058
+            },
+            "control": {
+              "left_ns": 23.0458984375,
+              "right_ns": 22.18115234375,
+              "ratio": 1.0389856252889251
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 41.88037109375,
+              "right_ns": 22.5474853515625,
+              "ratio": 1.8574297949747982
+            },
+            "control": {
+              "left_ns": 23.6156005859375,
+              "right_ns": 23.2137451171875,
+              "ratio": 1.0173111002434703
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 42.2261962890625,
+              "right_ns": 22.88818359375,
+              "ratio": 1.8448906666666667
+            },
+            "control": {
+              "left_ns": 24.9735107421875,
+              "right_ns": 28.9052734375,
+              "ratio": 0.863977668164465
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 40.130615234375,
+              "right_ns": 23.67138671875,
+              "ratio": 1.6953216856783349
+            },
+            "control": {
+              "left_ns": 25.812744140625,
+              "right_ns": 23.1068115234375,
+              "ratio": 1.1171054091319714
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 40.2679443359375,
+              "right_ns": 26.8350830078125,
+              "ratio": 1.5005708879012705
+            },
+            "control": {
+              "left_ns": 22.73046875,
+              "right_ns": 23.0814208984375,
+              "ratio": 0.9847950371001095
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 42.02783203125,
+              "right_ns": 23.091552734375,
+              "ratio": 1.8200522292589578
+            },
+            "control": {
+              "left_ns": 24.9990234375,
+              "right_ns": 22.003173828125,
+              "ratio": 1.1361553398058253
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 45.2982177734375,
+              "right_ns": 24.251220703125,
+              "ratio": 1.8678737176970392
+            },
+            "control": {
+              "left_ns": 28.47802734375,
+              "right_ns": 22.405029296875,
+              "ratio": 1.271055126347103
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 42.12701416015625,
+          "right_ns": 22.9898681640625,
+          "ratio_of_medians": 1.8324165175513585,
+          "median": 1.8511602308207324,
+          "q1": 1.7576869574686462,
+          "q3": 1.8748093223644724,
+          "faster": 8,
+          "left_first": 1.838741012116878,
+          "right_first": 1.856382192181853
+        },
+        "control": {
+          "left_ns": 24.2945556640625,
+          "right_ns": 22.74322509765625,
+          "ratio_of_medians": 1.068210667561221,
+          "median": 1.0358049276341956,
+          "q1": 1.0010530686717898,
+          "q3": 1.1266303744688984,
+          "faster": 6,
+          "left_first": 1.0748648195557187,
+          "right_first": 1.0118903311945173
+        }
+      },
+      {
+        "label": "seed 42, 7 classes, 8192 × 3",
+        "a": "predict_proba_one",
+        "b": "predict_proba_one_into",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 142.5426025390625,
+              "right_ns": 89.0400390625,
+              "ratio": 1.6008820755234325
+            },
+            "control": {
+              "left_ns": 78.4656982421875,
+              "right_ns": 76.9144287109375,
+              "ratio": 1.0201687714158294
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 103.815673828125,
+              "right_ns": 78.5623779296875,
+              "ratio": 1.321442611131742
+            },
+            "control": {
+              "left_ns": 78.7506103515625,
+              "right_ns": 73.735595703125,
+              "ratio": 1.0680134825061833
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 107.843994140625,
+              "right_ns": 70.0277099609375,
+              "ratio": 1.5400188611162922
+            },
+            "control": {
+              "left_ns": 69.9056396484375,
+              "right_ns": 76.0955810546875,
+              "ratio": 0.9186557048325646
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 116.1346435546875,
+              "right_ns": 77.57568359375,
+              "ratio": 1.4970495672698663
+            },
+            "control": {
+              "left_ns": 78.8167724609375,
+              "right_ns": 79.859375,
+              "ratio": 0.9869445191743299
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 101.4404296875,
+              "right_ns": 79.0914306640625,
+              "ratio": 1.282571687422926
+            },
+            "control": {
+              "left_ns": 77.7740478515625,
+              "right_ns": 78.2369384765625,
+              "ratio": 0.9940834772677274
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 100.8758544921875,
+              "right_ns": 77.3824462890625,
+              "ratio": 1.3036012601018745
+            },
+            "control": {
+              "left_ns": 79.3914794921875,
+              "right_ns": 79.2135009765625,
+              "ratio": 1.0022468204716475
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 100.372314453125,
+              "right_ns": 77.7486572265625,
+              "ratio": 1.2909845395867907
+            },
+            "control": {
+              "left_ns": 79.203369140625,
+              "right_ns": 79.55419921875,
+              "ratio": 0.9955900495313852
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 107.5845947265625,
+              "right_ns": 77.229736328125,
+              "ratio": 1.393046251892784
+            },
+            "control": {
+              "left_ns": 84.833740234375,
+              "right_ns": 80.13916015625,
+              "ratio": 1.0585803503427267
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 105.70013427734375,
+          "right_ns": 77.66217041015625,
+          "ratio_of_medians": 1.3610247269566502,
+          "median": 1.357244431512263,
+          "q1": 1.2972928998443325,
+          "q3": 1.518534214193079,
+          "faster": 8,
+          "left_first": 1.4155017003515415,
+          "right_first": 1.357244431512263
+        },
+        "control": {
+          "left_ns": 78.78369140625,
+          "right_ns": 78.7252197265625,
+          "ratio_of_medians": 1.0007427312351822,
+          "median": 0.9989184350015163,
+          "q1": 0.9905139982210287,
+          "q3": 1.0393745608792782,
+          "faster": 4,
+          "left_first": 0.9948367633995563,
+          "right_first": 1.030413585407187
+        }
+      },
+      {
+        "label": "seed 42, 2 classes, 8192 × 32",
+        "a": "predict_proba_one",
+        "b": "predict_proba_one_into",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 63.93945312500001,
+              "right_ns": 29.9581298828125,
+              "ratio": 2.1342938753224105
+            },
+            "control": {
+              "left_ns": 31.4586181640625,
+              "right_ns": 33.6353759765625,
+              "ratio": 0.9352836782910711
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 51.79345703125,
+              "right_ns": 30.736206054687504,
+              "ratio": 1.685095972453344
+            },
+            "control": {
+              "left_ns": 30.827880859375004,
+              "right_ns": 33.538818359375,
+              "ratio": 0.9191701546860783
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 52.556396484375,
+              "right_ns": 31.188964843749996,
+              "ratio": 1.6850958904109592
+            },
+            "control": {
+              "left_ns": 30.9091796875,
+              "right_ns": 33.3963623046875,
+              "ratio": 0.9255253433144603
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 53.50244140625,
+              "right_ns": 30.3751220703125,
+              "ratio": 1.7613901693103406
+            },
+            "control": {
+              "left_ns": 30.303955078125,
+              "right_ns": 31.575561523437504,
+              "ratio": 0.9597281446802258
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 50.1912841796875,
+              "right_ns": 28.656005859375,
+              "ratio": 1.7515101171459
+            },
+            "control": {
+              "left_ns": 32.3638916015625,
+              "right_ns": 28.7322998046875,
+              "ratio": 1.1263940520446096
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 52.3631591796875,
+              "right_ns": 28.666259765625,
+              "ratio": 1.8266477596940818
+            },
+            "control": {
+              "left_ns": 28.594970703125,
+              "right_ns": 28.6966552734375,
+              "ratio": 0.996456570658023
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 60.5264892578125,
+              "right_ns": 30.024169921875,
+              "ratio": 2.015925483212581
+            },
+            "control": {
+              "left_ns": 33.574462890625,
+              "right_ns": 32.170654296875,
+              "ratio": 1.0436363084441949
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 60.86230468750001,
+              "right_ns": 35.0341796875,
+              "ratio": 1.7372264808362372
+            },
+            "control": {
+              "left_ns": 28.74755859375,
+              "right_ns": 39.9984130859375,
+              "ratio": 0.7187174784155865
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 53.0294189453125,
+          "right_ns": 30.19964599609375,
+          "ratio_of_medians": 1.7559616080324825,
+          "median": 1.7564501432281203,
+          "q1": 1.7111612266447906,
+          "q3": 1.9212866214533313,
+          "faster": 8,
+          "left_first": 1.8837178001792405,
+          "right_first": 1.7493083250732888
+        },
+        "control": {
+          "left_ns": 30.8685302734375,
+          "right_ns": 32.78350830078125,
+          "ratio_of_medians": 0.9415871538282523,
+          "median": 0.9475059114856484,
+          "q1": 0.9223477490002694,
+          "q3": 1.0200464395511089,
+          "faster": 2,
+          "left_first": 0.9894599933676329,
+          "right_first": 0.9394491496831521
+        }
+      },
+      {
+        "label": "seed 42, 7 classes, 8192 × 32",
+        "a": "predict_proba_one",
+        "b": "predict_proba_one_into",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 168.792724609375,
+              "right_ns": 120.64099121093751,
+              "ratio": 1.3991324417605744
+            },
+            "control": {
+              "left_ns": 134.968994140625,
+              "right_ns": 132.466552734375,
+              "ratio": 1.0188911189624446
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 174.1688232421875,
+              "right_ns": 145.56884765625,
+              "ratio": 1.1964704402515722
+            },
+            "control": {
+              "left_ns": 125.28479003906249,
+              "right_ns": 123.077392578125,
+              "ratio": 1.0179350359533845
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 179.1126708984375,
+              "right_ns": 135.7371826171875,
+              "ratio": 1.3195549476194717
+            },
+            "control": {
+              "left_ns": 124.46594238281249,
+              "right_ns": 117.37060546875,
+              "ratio": 1.0604524180967236
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 158.26416015625,
+              "right_ns": 116.93310546875,
+              "ratio": 1.3534589671745747
+            },
+            "control": {
+              "left_ns": 122.13647460937501,
+              "right_ns": 137.0035400390625,
+              "ratio": 0.8914840782548497
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 153.717041015625,
+              "right_ns": 116.51611328125,
+              "ratio": 1.319277108433735
+            },
+            "control": {
+              "left_ns": 124.7608642578125,
+              "right_ns": 124.6337890625,
+              "ratio": 1.0010195886385895
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 174.3673095703125,
+              "right_ns": 128.9112548828125,
+              "ratio": 1.3526150973305013
+            },
+            "control": {
+              "left_ns": 118.281005859375,
+              "right_ns": 120.17822265624999,
+              "ratio": 0.9842133062468259
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 185.3433837890625,
+              "right_ns": 120.6767578125,
+              "ratio": 1.5358664514092883
+            },
+            "control": {
+              "left_ns": 116.155029296875,
+              "right_ns": 121.82116699218751,
+              "ratio": 0.9534880691491333
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 151.0416259765625,
+              "right_ns": 134.3333740234375,
+              "ratio": 1.124379009122557
+            },
+            "control": {
+              "left_ns": 131.3070068359375,
+              "right_ns": 145.0755615234375,
+              "ratio": 0.9050939073203198
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 171.48077392578125,
+          "right_ns": 124.79400634765625,
+          "ratio_of_medians": 1.3741106559882619,
+          "median": 1.3360850224749865,
+          "q1": 1.2578737743426536,
+          "q3": 1.3762957044675745,
+          "faster": 8,
+          "left_first": 1.359343694690023,
+          "right_first": 1.274542768791037
+        },
+        "control": {
+          "left_ns": 124.6134033203125,
+          "right_ns": 123.8555908203125,
+          "ratio_of_medians": 1.0061185166933597,
+          "median": 0.9926164474427077,
+          "q1": 0.9292909882347266,
+          "q3": 1.0184130774579145,
+          "faster": 4,
+          "left_first": 1.009955353800517,
+          "right_first": 0.9446536067835729
+        }
+      },
+      {
+        "label": "seed 73, 2 classes, 8192 × 3",
+        "a": "predict_proba_one",
+        "b": "predict_proba_one_into",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 40.1611328125,
+              "right_ns": 21.845458984375,
+              "ratio": 1.8384201879770672
+            },
+            "control": {
+              "left_ns": 22.2982177734375,
+              "right_ns": 21.830322265625,
+              "ratio": 1.0214332844984735
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 38.630126953125,
+              "right_ns": 21.687744140625,
+              "ratio": 1.7811961770963494
+            },
+            "control": {
+              "left_ns": 24.439453125,
+              "right_ns": 21.75390625,
+              "ratio": 1.1234512479798886
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 37.653564453125,
+              "right_ns": 21.6217041015625,
+              "ratio": 1.741470712773465
+            },
+            "control": {
+              "left_ns": 29.9072265625,
+              "right_ns": 30.0191650390625,
+              "ratio": 0.9962710995986451
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 39.4134521484375,
+              "right_ns": 23.3865966796875,
+              "ratio": 1.6853008878658335
+            },
+            "control": {
+              "left_ns": 27.740478515625,
+              "right_ns": 21.6217041015625,
+              "ratio": 1.2829922371206774
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 41.0665283203125,
+              "right_ns": 29.642822265625,
+              "ratio": 1.3853784890089527
+            },
+            "control": {
+              "left_ns": 21.403076171875,
+              "right_ns": 21.5404052734375,
+              "ratio": 0.9936245813475085
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 43.00439453125,
+              "right_ns": 38.330078125,
+              "ratio": 1.1219490445859872
+            },
+            "control": {
+              "left_ns": 26.2044677734375,
+              "right_ns": 27.0589599609375,
+              "ratio": 0.9684211001186465
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 43.9656982421875,
+              "right_ns": 25.7823486328125,
+              "ratio": 1.7052635067634427
+            },
+            "control": {
+              "left_ns": 23.7274169921875,
+              "right_ns": 24.9837646484375,
+              "ratio": 0.9497134369487997
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 44.1080322265625,
+              "right_ns": 27.07421875,
+              "ratio": 1.629152539316116
+            },
+            "control": {
+              "left_ns": 23.92578125,
+              "right_ns": 25.9603271484375,
+              "ratio": 0.9216286494848754
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 40.61383056640625,
+          "right_ns": 24.58447265625,
+          "ratio_of_medians": 1.6520114600091362,
+          "median": 1.6952821973146381,
+          "q1": 1.5072655141625342,
+          "q3": 1.7613334449349072,
+          "faster": 8,
+          "left_first": 1.723367109768454,
+          "right_first": 1.6572267135909748
+        },
+        "control": {
+          "left_ns": 24.1826171875,
+          "right_ns": 23.40704345703125,
+          "ratio_of_medians": 1.0331342030398878,
+          "median": 0.9949478404730768,
+          "q1": 0.9590672685337231,
+          "q3": 1.072442266239181,
+          "faster": 3,
+          "left_first": 0.9949478404730768,
+          "right_first": 1.0459361740492676
+        }
+      },
+      {
+        "label": "seed 73, 7 classes, 8192 × 3",
+        "a": "predict_proba_one",
+        "b": "predict_proba_one_into",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 119.53735351562501,
+              "right_ns": 78.64892578125,
+              "ratio": 1.5198853935793089
+            },
+            "control": {
+              "left_ns": 73.486328125,
+              "right_ns": 97.6156005859375,
+              "ratio": 0.7528133585605008
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 109.2376708984375,
+              "right_ns": 77.7181396484375,
+              "ratio": 1.405562091328748
+            },
+            "control": {
+              "left_ns": 84.0250244140625,
+              "right_ns": 86.1612548828125,
+              "ratio": 0.9752065998614403
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 103.754638671875,
+              "right_ns": 77.9979248046875,
+              "ratio": 1.3302230659557186
+            },
+            "control": {
+              "left_ns": 70.73974609375,
+              "right_ns": 73.79150390625,
+              "ratio": 0.9586435070306039
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 108.9884033203125,
+              "right_ns": 70.1395263671875,
+              "ratio": 1.5538799442378213
+            },
+            "control": {
+              "left_ns": 92.900634765625,
+              "right_ns": 86.029052734375,
+              "ratio": 1.0798751330258958
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 103.5411376953125,
+              "right_ns": 74.371337890625,
+              "ratio": 1.3922183011899878
+            },
+            "control": {
+              "left_ns": 77.692626953125,
+              "right_ns": 76.4312744140625,
+              "ratio": 1.016503094430026
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 113.2862548828125,
+              "right_ns": 75.2054443359375,
+              "ratio": 1.5063570979884204
+            },
+            "control": {
+              "left_ns": 73.08447265625,
+              "right_ns": 75.439453125,
+              "ratio": 0.9687831715210355
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 114.4205322265625,
+              "right_ns": 77.509521484375,
+              "ratio": 1.4762125998884965
+            },
+            "control": {
+              "left_ns": 88.9688720703125,
+              "right_ns": 99.4517822265625,
+              "ratio": 0.8945930387414402
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 120.22912597656251,
+              "right_ns": 90.510009765625,
+              "ratio": 1.3283517070420714
+            },
+            "control": {
+              "left_ns": 80.2816162109375,
+              "right_ns": 85.540771484375,
+              "ratio": 0.9385187299322155
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 111.261962890625,
+          "right_ns": 77.61383056640625,
+          "ratio_of_medians": 1.4335326845571612,
+          "median": 1.4408873456086222,
+          "q1": 1.3612206835728533,
+          "q3": 1.5131212457838648,
+          "faster": 8,
+          "left_first": 1.4342154505392422,
+          "right_first": 1.4559595946585842
+        },
+        "control": {
+          "left_ns": 78.98712158203125,
+          "right_ns": 85.784912109375,
+          "ratio_of_medians": 0.9207577374599787,
+          "median": 0.9637133392758197,
+          "q1": 0.9165558843368279,
+          "q3": 0.9958548471457331,
+          "faster": 2,
+          "left_first": 0.926618272886022,
+          "right_first": 0.9719948856912379
+        }
+      },
+      {
+        "label": "seed 73, 2 classes, 8192 × 32",
+        "a": "predict_proba_one",
+        "b": "predict_proba_one_into",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 61.48278808593749,
+              "right_ns": 30.736206054687504,
+              "ratio": 2.000337581565663
+            },
+            "control": {
+              "left_ns": 31.45849609375,
+              "right_ns": 28.935791015625,
+              "ratio": 1.0871828621088246
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 54.8858642578125,
+              "right_ns": 40.9290771484375,
+              "ratio": 1.3409993110462255
+            },
+            "control": {
+              "left_ns": 28.9661865234375,
+              "right_ns": 38.945556640625,
+              "ratio": 0.7437610095222572
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 51.3153076171875,
+              "right_ns": 30.878662109375,
+              "ratio": 1.6618371429249124
+            },
+            "control": {
+              "left_ns": 31.229614257812504,
+              "right_ns": 36.80419921875,
+              "ratio": 0.8485339966832505
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 47.79052734375,
+              "right_ns": 30.136108398437504,
+              "ratio": 1.5858227848101263
+            },
+            "control": {
+              "left_ns": 28.9356689453125,
+              "right_ns": 29.2867431640625,
+              "ratio": 0.9880125209968448
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 51.6612548828125,
+              "right_ns": 28.4525146484375,
+              "ratio": 1.8157008447634533
+            },
+            "control": {
+              "left_ns": 29.5970458984375,
+              "right_ns": 28.94091796875,
+              "ratio": 1.0226712895007677
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 56.5389404296875,
+              "right_ns": 40.990234375,
+              "ratio": 1.3793270834326012
+            },
+            "control": {
+              "left_ns": 28.4576416015625,
+              "right_ns": 28.5390625,
+              "ratio": 0.9971470366821791
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 46.7884521484375,
+              "right_ns": 32.3079833984375,
+              "ratio": 1.4482009468501928
+            },
+            "control": {
+              "left_ns": 31.9112548828125,
+              "right_ns": 33.7982177734375,
+              "ratio": 0.9441697516930022
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 58.6700439453125,
+              "right_ns": 35.2222900390625,
+              "ratio": 1.6657078196859372
+            },
+            "control": {
+              "left_ns": 34.820556640625,
+              "right_ns": 28.6356201171875,
+              "ratio": 1.215987518277113
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 53.2735595703125,
+          "right_ns": 31.59332275390625,
+          "ratio_of_medians": 1.6862284472349673,
+          "median": 1.6238299638675193,
+          "q1": 1.413764015141397,
+          "q3": 1.7407043322246953,
+          "faster": 8,
+          "left_first": 1.7387689938441828,
+          "right_first": 1.4825749341213639
+        },
+        "control": {
+          "left_ns": 30.413330078125,
+          "right_ns": 29.11383056640625,
+          "ratio_of_medians": 1.0446351265510974,
+          "median": 0.9925797788395119,
+          "q1": 0.8963518741881263,
+          "q3": 1.0549270758047962,
+          "faster": 3,
+          "left_first": 0.9834205205968849,
+          "right_first": 0.9925797788395119
+        }
+      },
+      {
+        "label": "seed 73, 7 classes, 8192 × 32",
+        "a": "predict_proba_one",
+        "b": "predict_proba_one_into",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 161.0870361328125,
+              "right_ns": 128.0618896484375,
+              "ratio": 1.2578842665451637
+            },
+            "control": {
+              "left_ns": 132.349609375,
+              "right_ns": 131.841064453125,
+              "ratio": 1.003857257402953
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 156.3619384765625,
+              "right_ns": 132.38525390625,
+              "ratio": 1.1811129552789303
+            },
+            "control": {
+              "left_ns": 133.7789306640625,
+              "right_ns": 123.4945068359375,
+              "ratio": 1.0832783910120622
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 159.6883544921875,
+              "right_ns": 136.3626708984375,
+              "ratio": 1.1710562241122637
+            },
+            "control": {
+              "left_ns": 118.5352783203125,
+              "right_ns": 117.1925048828125,
+              "ratio": 1.011457843987913
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 181.0302734375,
+              "right_ns": 120.269775390625,
+              "ratio": 1.5052017254503933
+            },
+            "control": {
+              "left_ns": 129.7760009765625,
+              "right_ns": 139.348388671875,
+              "ratio": 0.9313060754663429
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 151.2603759765625,
+              "right_ns": 120.2646484375,
+              "ratio": 1.257729332283132
+            },
+            "control": {
+              "left_ns": 140.818359375,
+              "right_ns": 128.19921875,
+              "ratio": 1.0984338340595388
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 172.71923828125,
+              "right_ns": 125.3255615234375,
+              "ratio": 1.3781644876089325
+            },
+            "control": {
+              "left_ns": 135.5438232421875,
+              "right_ns": 126.24108886718749,
+              "ratio": 1.0736902260466639
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 153.25927734375,
+              "right_ns": 115.2547607421875,
+              "ratio": 1.3297435729060643
+            },
+            "control": {
+              "left_ns": 115.6768798828125,
+              "right_ns": 122.33471679687501,
+              "ratio": 0.9455768804768869
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 166.015625,
+              "right_ns": 143.488525390625,
+              "ratio": 1.1569958263077031
+            },
+            "control": {
+              "left_ns": 132.0037841796875,
+              "right_ns": 148.96142578125,
+              "ratio": 0.8861608533039633
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 160.3876953125,
+          "right_ns": 126.6937255859375,
+          "ratio_of_medians": 1.265948211489823,
+          "median": 1.2578067994141477,
+          "q1": 1.1760845896955971,
+          "q3": 1.3539540302574984,
+          "faster": 8,
+          "left_first": 1.2578067994141477,
+          "right_first": 1.2796387214439315
+        },
+        "control": {
+          "left_ns": 132.17669677734375,
+          "right_ns": 127.22015380859375,
+          "ratio_of_medians": 1.03896035982009,
+          "median": 1.0076575506954328,
+          "q1": 0.9384414779716149,
+          "q3": 1.078484308529363,
+          "faster": 5,
+          "left_first": 1.0076575506954328,
+          "right_first": 1.0024981507565034
+        }
+      }
+    ]
+  },
+  {
+    "file": "timing-rank.txt",
+    "sha256": "e9ea5cf7f09ee7fc469f43b8d6a09a0d21850098cbfe8447df86ae5c6e2534de",
+    "groups": [
+      {
+        "label": "continuous, window 19, rank 18, 65536 rows",
+        "a": "ring + copy + select",
+        "b": "RollingErrorRank",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 130.07418823242188,
+              "right_ns": 54.04853820800781,
+              "ratio": 2.406618061192081
+            },
+            "control": {
+              "left_ns": 52.988677978515625,
+              "right_ns": 54.11592102050781,
+              "ratio": 0.9791698446458112
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 131.32350158691406,
+              "right_ns": 52.59004211425781,
+              "ratio": 2.497117254661993
+            },
+            "control": {
+              "left_ns": 52.810028076171875,
+              "right_ns": 54.18840026855469,
+              "ratio": 0.9745633348548457
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 135.08670043945312,
+              "right_ns": 53.29132080078125,
+              "ratio": 2.534872440944882
+            },
+            "control": {
+              "left_ns": 56.18157958984375,
+              "right_ns": 43.49327087402344,
+              "ratio": 1.2917303863526728
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 132.01141357421875,
+              "right_ns": 51.84745788574219,
+              "ratio": 2.546150167384027
+            },
+            "control": {
+              "left_ns": 51.73175048828125,
+              "right_ns": 55.870697021484375,
+              "ratio": 0.9259191892377583
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 121.42817687988281,
+              "right_ns": 52.344635009765625,
+              "ratio": 2.31978266458881
+            },
+            "control": {
+              "left_ns": 53.592681884765625,
+              "right_ns": 48.72575378417969,
+              "ratio": 1.0998841007599995
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 137.1625213623047,
+              "right_ns": 54.58641052246094,
+              "ratio": 2.512759495440092
+            },
+            "control": {
+              "left_ns": 52.86662292480469,
+              "right_ns": 53.42230224609375,
+              "ratio": 0.9895983643922853
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 132.34519958496094,
+              "right_ns": 54.444000244140625,
+              "ratio": 2.430850029231719
+            },
+            "control": {
+              "left_ns": 56.87522888183594,
+              "right_ns": 54.89476013183594,
+              "ratio": 1.0360775554031694
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 127.18644714355469,
+              "right_ns": 51.18052673339844,
+              "ratio": 2.485055454901321
+            },
+            "control": {
+              "left_ns": 53.57423400878906,
+              "right_ns": 56.666046142578125,
+              "ratio": 0.9454380119267591
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 131.6674575805664,
+          "right_ns": 52.94068145751953,
+          "ratio_of_medians": 2.487075231289165,
+          "median": 2.491086354781657,
+          "q1": 2.4187340452118997,
+          "q3": 2.523815968192487,
+          "faster": 8,
+          "left_first": 2.4187340452118997,
+          "right_first": 2.5049383750510428
+        },
+        "control": {
+          "left_ns": 53.281455993652344,
+          "right_ns": 54.15216064453125,
+          "ratio_of_medians": 0.983921146626181,
+          "median": 0.9843841045190482,
+          "q1": 0.9600006733908024,
+          "q3": 1.0679808280815846,
+          "faster": 3,
+          "left_first": 1.0679808280815846,
+          "right_first": 0.9600006733908024
+        }
+      },
+      {
+        "label": "eight discrete errors, window 19, rank 18, 65536 rows",
+        "a": "ring + copy + select",
+        "b": "RollingErrorRank",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 132.06100463867188,
+              "right_ns": 55.4288330078125,
+              "ratio": 2.382532654441026
+            },
+            "control": {
+              "left_ns": 54.75425720214844,
+              "right_ns": 55.22346496582031,
+              "ratio": 0.9915034711428867
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 100.39329528808594,
+              "right_ns": 80.15379333496094,
+              "ratio": 1.2525083481519654
+            },
+            "control": {
+              "left_ns": 54.097503662109375,
+              "right_ns": 53.931549072265625,
+              "ratio": 1.0030771337500686
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 101.73606872558594,
+              "right_ns": 42.47029113769531,
+              "ratio": 2.3954643587382467
+            },
+            "control": {
+              "left_ns": 44.405609130859375,
+              "right_ns": 47.29779052734375,
+              "ratio": 0.9388516595756762
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 100.80909729003906,
+              "right_ns": 41.3665771484375,
+              "ratio": 2.4369697528587237
+            },
+            "control": {
+              "left_ns": 42.75639343261719,
+              "right_ns": 44.86274719238281,
+              "ratio": 0.9530489349942605
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 96.55952453613281,
+              "right_ns": 43.1029052734375,
+              "ratio": 2.240209190623593
+            },
+            "control": {
+              "left_ns": 41.60118103027344,
+              "right_ns": 42.2242431640625,
+              "ratio": 0.9852439715409901
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 118.69874572753906,
+              "right_ns": 48.76263427734375,
+              "ratio": 2.4342152036418847
+            },
+            "control": {
+              "left_ns": 42.20709228515625,
+              "right_ns": 41.42315673828125,
+              "ratio": 1.0189250556597615
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 109.69099426269531,
+              "right_ns": 51.706939697265625,
+              "ratio": 2.121397918827055
+            },
+            "control": {
+              "left_ns": 42.52433776855469,
+              "right_ns": 41.89935302734375,
+              "ratio": 1.0149163339300984
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 109.28153991699219,
+              "right_ns": 41.68955993652344,
+              "ratio": 2.621316705750417
+            },
+            "control": {
+              "left_ns": 55.030181884765625,
+              "right_ns": 51.544830322265625,
+              "ratio": 1.0676178685759383
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 105.50880432128906,
+          "right_ns": 45.932769775390625,
+          "ratio_of_medians": 2.297026825014534,
+          "median": 2.3889985065896364,
+          "q1": 2.180803554725324,
+          "q3": 2.435592478250304,
+          "faster": 8,
+          "left_first": 2.3113709225323094,
+          "right_first": 2.435592478250304
+        },
+        "control": {
+          "left_ns": 43.58100128173828,
+          "right_ns": 46.08026885986328,
+          "ratio_of_medians": 0.945762738804202,
+          "median": 0.9972903024464777,
+          "q1": 0.9691464532676253,
+          "q3": 1.0169206947949299,
+          "faster": 4,
+          "left_first": 0.9883737213419383,
+          "right_first": 1.011001094704915
+        }
+      },
+      {
+        "label": "continuous, window 255, rank 230, 32768 rows",
+        "a": "ring + copy + select",
+        "b": "RollingErrorRank",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 569.1324768066406,
+              "right_ns": 72.90396118164062,
+              "ratio": 7.806605671105358
+            },
+            "control": {
+              "left_ns": 75.87942504882812,
+              "right_ns": 77.81475830078125,
+              "ratio": 0.9751289691799545
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 579.973876953125,
+              "right_ns": 71.16571044921875,
+              "ratio": 8.149625336305371
+            },
+            "control": {
+              "left_ns": 62.90817260742187,
+              "right_ns": 67.48834228515625,
+              "ratio": 0.9321339134634253
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 516.3180236816406,
+              "right_ns": 77.67105102539062,
+              "ratio": 6.6474962919306515
+            },
+            "control": {
+              "left_ns": 80.18112182617188,
+              "right_ns": 65.31649780273438,
+              "ratio": 1.227578399385878
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 599.6640625,
+              "right_ns": 78.60183715820312,
+              "ratio": 7.6291354525600585
+            },
+            "control": {
+              "left_ns": 76.61691284179688,
+              "right_ns": 83.83432006835938,
+              "ratio": 0.9139086805895563
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 570.8122253417969,
+              "right_ns": 67.45401000976562,
+              "ratio": 8.462243019490728
+            },
+            "control": {
+              "left_ns": 67.32049560546875,
+              "right_ns": 71.71630859375,
+              "ratio": 0.9387055319148936
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 549.92041015625,
+              "right_ns": 74.17422485351562,
+              "ratio": 7.413901678679768
+            },
+            "control": {
+              "left_ns": 65.9879150390625,
+              "right_ns": 64.65911865234375,
+              "ratio": 1.020550796460177
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 524.1622924804688,
+              "right_ns": 70.69525146484375,
+              "ratio": 7.41439179604773
+            },
+            "control": {
+              "left_ns": 77.53753662109375,
+              "right_ns": 83.64230346679688,
+              "ratio": 0.9270134059838929
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 520.5141906738281,
+              "right_ns": 66.47366333007812,
+              "ratio": 7.83038220850249
+            },
+            "control": {
+              "left_ns": 72.74502563476562,
+              "right_ns": 70.7613525390625,
+              "ratio": 1.0280332840530158
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 559.5264434814453,
+          "right_ns": 72.03483581542969,
+          "ratio_of_medians": 7.767442476235868,
+          "median": 7.717870561832708,
+          "q1": 7.414146737363749,
+          "q3": 7.990003772403931,
+          "faster": 8,
+          "left_first": 7.610498733576544,
+          "right_first": 7.729758830531274
+        },
+        "control": {
+          "left_ns": 74.31222534179688,
+          "right_ns": 71.23883056640625,
+          "ratio_of_medians": 1.0431421284004054,
+          "median": 0.956917250547424,
+          "q1": 0.9295736597236591,
+          "q3": 1.0242920402565963,
+          "faster": 3,
+          "left_first": 0.956917250547424,
+          "right_first": 0.9763423549618011
+        }
+      },
+      {
+        "label": "eight discrete errors, window 255, rank 230, 32768 rows",
+        "a": "ring + copy + select",
+        "b": "RollingErrorRank",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 514.2796630859375,
+              "right_ns": 77.91519165039062,
+              "ratio": 6.600505654834762
+            },
+            "control": {
+              "left_ns": 75.38729858398438,
+              "right_ns": 67.29635620117188,
+              "ratio": 1.1202285359793611
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 500.8964538574219,
+              "right_ns": 74.07635498046875,
+              "ratio": 6.761893913239793
+            },
+            "control": {
+              "left_ns": 73.54611206054688,
+              "right_ns": 73.59695434570312,
+              "ratio": 0.9993091794951536
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 516.9550476074219,
+              "right_ns": 68.63531494140625,
+              "ratio": 7.531910475660303
+            },
+            "control": {
+              "left_ns": 69.15664672851562,
+              "right_ns": 68.8997802734375,
+              "ratio": 1.0037281171878738
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 492.28540039062506,
+              "right_ns": 73.754638671875,
+              "ratio": 6.674636460233236
+            },
+            "control": {
+              "left_ns": 79.38894653320312,
+              "right_ns": 74.57479858398438,
+              "ratio": 1.0645546222132558
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 486.23150634765625,
+              "right_ns": 61.0198974609375,
+              "ratio": 7.968409102275569
+            },
+            "control": {
+              "left_ns": 62.40081787109376,
+              "right_ns": 70.14846801757812,
+              "ratio": 0.8895535374408615
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 497.3284606933594,
+              "right_ns": 67.80242919921875,
+              "ratio": 7.334965230111399
+            },
+            "control": {
+              "left_ns": 70.11923217773438,
+              "right_ns": 63.23367309570313,
+              "ratio": 1.1088907024523162
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 508.1393127441406,
+              "right_ns": 64.16702270507812,
+              "ratio": 7.919010284763094
+            },
+            "control": {
+              "left_ns": 75.45217895507812,
+              "right_ns": 78.26739501953125,
+              "ratio": 0.9640307938733542
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 520.3298034667969,
+              "right_ns": 98.02880859375,
+              "ratio": 5.307927444299995
+            },
+            "control": {
+              "left_ns": 78.61453247070312,
+              "right_ns": 82.1864013671875,
+              "ratio": 0.9565394172628853
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 504.51788330078125,
+          "right_ns": 71.19497680664062,
+          "ratio_of_medians": 7.086425277881725,
+          "median": 7.048429571675596,
+          "q1": 6.637571057533998,
+          "q3": 7.725460380211699,
+          "faster": 8,
+          "left_first": 7.725460380211699,
+          "right_first": 6.718265186736515
+        },
+        "control": {
+          "left_ns": 74.46670532226562,
+          "right_ns": 71.87271118164062,
+          "ratio_of_medians": 1.0360915025741733,
+          "median": 1.0015186483415137,
+          "q1": 0.9602851055681197,
+          "q3": 1.086722662332786,
+          "faster": 4,
+          "left_first": 0.9838794555306141,
+          "right_first": 1.0319319008542047
+        }
+      },
+      {
+        "label": "continuous, window 4095, rank 3686, 8192 rows",
+        "a": "ring + copy + select",
+        "b": "RollingErrorRank",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 5959.2996826171875,
+              "right_ns": 281.8603515625,
+              "ratio": 21.142738414898226
+            },
+            "control": {
+              "left_ns": 279.5257568359375,
+              "right_ns": 264.404296875,
+              "ratio": 1.057190674053555
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6331.3699951171875,
+              "right_ns": 261.1591796875,
+              "ratio": 24.24333696672363
+            },
+            "control": {
+              "left_ns": 268.7021484375,
+              "right_ns": 293.925048828125,
+              "ratio": 0.9141859447121354
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 7201.6092529296875,
+              "right_ns": 262.517333984375,
+              "ratio": 27.432890406232474
+            },
+            "control": {
+              "left_ns": 254.42504882812503,
+              "right_ns": 231.9080810546875,
+              "ratio": 1.0970943645906315
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6119.9493408203125,
+              "right_ns": 630.864501953125,
+              "ratio": 9.700893491190667
+            },
+            "control": {
+              "left_ns": 221.98486328125,
+              "right_ns": 299.1129150390625,
+              "ratio": 0.7421440269547037
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 5998.896240234375,
+              "right_ns": 253.79443359375003,
+              "ratio": 23.636831412295027
+            },
+            "control": {
+              "left_ns": 393.61572265625,
+              "right_ns": 258.70263671875,
+              "ratio": 1.5214986891848787
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6329.345703125,
+              "right_ns": 286.310791015625,
+              "ratio": 22.106556587242235
+            },
+            "control": {
+              "left_ns": 301.5645751953125,
+              "right_ns": 271.148681640625,
+              "ratio": 1.1121742262239729
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 6171.93603515625,
+              "right_ns": 237.309814453125,
+              "ratio": 26.007925754690486
+            },
+            "control": {
+              "left_ns": 232.48291015625,
+              "right_ns": 245.11718749999997,
+              "ratio": 0.9484561752988049
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 5942.815185546875,
+              "right_ns": 258.9365234375,
+              "ratio": 22.950857247379794
+            },
+            "control": {
+              "left_ns": 242.93518066406253,
+              "right_ns": 226.9796142578125,
+              "ratio": 1.0702951516523729
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 6145.942687988281,
+          "right_ns": 261.8382568359375,
+          "ratio_of_medians": 23.472286908170197,
+          "median": 23.293844329837412,
+          "q1": 21.62464750107023,
+          "q3": 25.125631360707057,
+          "faster": 8,
+          "left_first": 24.822378583492757,
+          "right_first": 22.528706917311013
+        },
+        "control": {
+          "left_ns": 261.5635986328125,
+          "right_ns": 261.553466796875,
+          "ratio_of_medians": 1.000038737150234,
+          "median": 1.0637429128529639,
+          "q1": 0.9313210600054702,
+          "q3": 1.104634295407302,
+          "faster": 5,
+          "left_first": 1.0771425193220932,
+          "right_first": 0.9922405481822542
+        }
+      },
+      {
+        "label": "eight discrete errors, window 4095, rank 3686, 8192 rows",
+        "a": "ring + copy + select",
+        "b": "RollingErrorRank",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 6283.87451171875,
+              "right_ns": 235.1226806640625,
+              "ratio": 26.725939386073073
+            },
+            "control": {
+              "left_ns": 320.607421875,
+              "right_ns": 267.2374267578125,
+              "ratio": 1.1997100322536587
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6354.6041259765625,
+              "right_ns": 224.431396484375,
+              "ratio": 28.314238673905738
+            },
+            "control": {
+              "left_ns": 241.5821533203125,
+              "right_ns": 243.0267333984375,
+              "ratio": 0.9940558799522823
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 6390.045166015625,
+              "right_ns": 263.697265625,
+              "ratio": 24.23250446253324
+            },
+            "control": {
+              "left_ns": 264.83154296875,
+              "right_ns": 283.48291015625,
+              "ratio": 0.9342063788705296
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6367.02978515625,
+              "right_ns": 281.06689453125,
+              "ratio": 22.65307622149837
+            },
+            "control": {
+              "left_ns": 248.479248046875,
+              "right_ns": 222.7274169921875,
+              "ratio": 1.1156203910701787
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 6292.327880859375,
+              "right_ns": 226.9185791015625,
+              "ratio": 27.72945214875113
+            },
+            "control": {
+              "left_ns": 353.8614501953125,
+              "right_ns": 337.6820068359375,
+              "ratio": 1.0479132527995065
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6126.25634765625,
+              "right_ns": 221.2728271484375,
+              "ratio": 27.68643771856607
+            },
+            "control": {
+              "left_ns": 222.20361328125,
+              "right_ns": 220.2861328125,
+              "ratio": 1.008704499208682
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 6244.1864013671875,
+              "right_ns": 276.30615234375,
+              "ratio": 22.598796112215595
+            },
+            "control": {
+              "left_ns": 328.425048828125,
+              "right_ns": 270.696044921875,
+              "ratio": 1.2132613497286635
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6136.8968505859375,
+              "right_ns": 278.569580078125,
+              "ratio": 22.03003231316514
+            },
+            "control": {
+              "left_ns": 242.3197021484375,
+              "right_ns": 255.839111328125,
+              "ratio": 0.9471565973259333
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 6288.1011962890625,
+          "right_ns": 249.40997314453125,
+          "ratio_of_medians": 25.21190759539176,
+          "median": 25.479221924303154,
+          "q1": 22.62593616685698,
+          "q3": 27.7079449336586,
+          "faster": 8,
+          "left_first": 25.479221924303154,
+          "right_first": 25.169756970032218
+        },
+        "control": {
+          "left_ns": 256.6553955078125,
+          "right_ns": 261.53826904296875,
+          "ratio_of_medians": 0.9813301756831845,
+          "median": 1.0283088760040942,
+          "q1": 0.9706062386391078,
+          "q3": 1.1576652116619188,
+          "faster": 5,
+          "left_first": 1.1238116425265825,
+          "right_first": 1.0013801895804821
+        }
+      }
+    ]
+  },
+  {
+    "file": "timing-ap.txt",
+    "sha256": "5c552796a3509128d9ad1900e4aa1451e1b48609b3730417f5759e4df0186a65",
+    "groups": [
+      {
+        "label": "continuous: AP 0.434880359891",
+        "a": "per-threshold recount",
+        "b": "native sort + scan",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 11448.872802734375,
+              "right_ns": 30.181884765625004,
+              "ratio": 379.3292861476238
+            },
+            "control": {
+              "left_ns": 51.01513671875,
+              "right_ns": 39.55078125,
+              "ratio": 1.2898641975308642
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 11280.14111328125,
+              "right_ns": 20.0908203125,
+              "ratio": 561.4574685267098
+            },
+            "control": {
+              "left_ns": 20.060302734375,
+              "right_ns": 21.342041015625,
+              "ratio": 0.939943031675761
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 11202.056884765625,
+              "right_ns": 24.627685546875,
+              "ratio": 454.85625774473357
+            },
+            "control": {
+              "left_ns": 21.392822265625,
+              "right_ns": 20.222900390625,
+              "ratio": 1.05785133944201
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 11869.333984375,
+              "right_ns": 19.91796875,
+              "ratio": 595.9108648754658
+            },
+            "control": {
+              "left_ns": 20.700927734375,
+              "right_ns": 27.03857421875,
+              "ratio": 0.765607223476298
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 11955.24072265625,
+              "right_ns": 28.859375,
+              "ratio": 414.25847658364916
+            },
+            "control": {
+              "left_ns": 20.00927734375,
+              "right_ns": 18.98193359375,
+              "ratio": 1.0541221864951769
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 12179.0263671875,
+              "right_ns": 18.73779296875,
+              "ratio": 649.9712312703583
+            },
+            "control": {
+              "left_ns": 18.890380859375,
+              "right_ns": 20.843505859375,
+              "ratio": 0.9062957540263543
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 11117.044921875,
+              "right_ns": 27.984619140625,
+              "ratio": 397.25553762268265
+            },
+            "control": {
+              "left_ns": 21.942138671875,
+              "right_ns": 20.609619140625,
+              "ratio": 1.0646552234739448
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 11201.670166015625,
+              "right_ns": 20.0908203125,
+              "ratio": 557.5516575122733
+            },
+            "control": {
+              "left_ns": 25.960205078125,
+              "right_ns": 32.002685546875,
+              "ratio": 0.8111883310574216
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 11364.506958007812,
+          "right_ns": 22.3592529296875,
+          "ratio_of_medians": 508.2686346339679,
+          "median": 506.2039576285034,
+          "q1": 405.7570071031659,
+          "q3": 578.6841667010879,
+          "faster": 8,
+          "left_first": 405.7570071031659,
+          "right_first": 578.6841667010879
+        },
+        "control": {
+          "left_ns": 21.046875,
+          "right_ns": 21.0927734375,
+          "ratio_of_medians": 0.9978239733320987,
+          "median": 0.9970326090854689,
+          "q1": 0.8587420425418879,
+          "q3": 1.0612532814579774,
+          "faster": 4,
+          "left_first": 1.0612532814579774,
+          "right_first": 0.8587420425418879
+        }
+      },
+      {
+        "label": "eight tied levels: AP 0.408031988429",
+        "a": "per-threshold recount",
+        "b": "native sort + scan",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 31.4228515625,
+              "right_ns": 7.792236328125,
+              "ratio": 4.032584516088605
+            },
+            "control": {
+              "left_ns": 7.3037109375,
+              "right_ns": 6.845947265625,
+              "ratio": 1.0668663742377233
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 63.2119140625,
+              "right_ns": 27.496337890625,
+              "ratio": 2.2989211986681464
+            },
+            "control": {
+              "left_ns": 6.91748046875,
+              "right_ns": 6.998779296875,
+              "ratio": 0.9883838560016744
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 32.053466796875,
+              "right_ns": 9.134765625,
+              "ratio": 3.508953388924524
+            },
+            "control": {
+              "left_ns": 7.232666015625,
+              "right_ns": 6.9580078125,
+              "ratio": 1.0394736842105263
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 42.37890625,
+              "right_ns": 6.89697265625,
+              "ratio": 6.144566371681416
+            },
+            "control": {
+              "left_ns": 10.945556640625,
+              "right_ns": 24.25146484375,
+              "ratio": 0.45133589707451627
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 28.03564453125,
+              "right_ns": 18.39208984375,
+              "ratio": 1.5243316430828047
+            },
+            "control": {
+              "left_ns": 7.588867187500001,
+              "right_ns": 7.7109375,
+              "ratio": 0.9841691995947316
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 26.875732421875,
+              "right_ns": 7.700439453125,
+              "ratio": 3.4901556703972605
+            },
+            "control": {
+              "left_ns": 7.863525390625001,
+              "right_ns": 12.298583984375,
+              "ratio": 0.6393846153846154
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 32.2060546875,
+              "right_ns": 8.097412109375,
+              "ratio": 3.9773268610365724
+            },
+            "control": {
+              "left_ns": 7.619140624999999,
+              "right_ns": 7.62939453125,
+              "ratio": 0.9986559999999999
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 26.591064453125,
+              "right_ns": 7.670166015625,
+              "ratio": 3.4668173281981094
+            },
+            "control": {
+              "left_ns": 7.731201171875,
+              "right_ns": 7.659912109374999,
+              "ratio": 1.0093067729083667
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 31.7381591796875,
+          "right_ns": 7.94482421875,
+          "ratio_of_medians": 3.9948220760862885,
+          "median": 3.4995545296608923,
+          "q1": 2.882869263433128,
+          "q3": 4.004955688562589,
+          "faster": 8,
+          "left_first": 3.743140124980548,
+          "right_first": 3.478486499297685
+        },
+        "control": {
+          "left_ns": 7.60400390625,
+          "right_ns": 7.6446533203125,
+          "ratio_of_medians": 0.994682634730539,
+          "median": 0.9935199280008371,
+          "q1": 0.8117769074896735,
+          "q3": 1.0243902285594464,
+          "faster": 3,
+          "left_first": 1.019064842105263,
+          "right_first": 0.8138842356931449
+        }
+      }
+    ]
+  },
+  {
+    "file": "timing-log_loss.txt",
+    "sha256": "33364b93e2e0920827e04305e53fce72c284c7370e19c34be5dd2569d5061e5d",
+    "groups": [
+      {
+        "label": "Binary log loss: 0.062951950 nats",
+        "a": "scalar",
+        "b": "prebuilt batches",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 14.456748962402344,
+              "right_ns": 8.373580932617188,
+              "ratio": 1.726471515440867
+            },
+            "control": {
+              "left_ns": 7.19293212890625,
+              "right_ns": 7.2085113525390625,
+              "ratio": 0.9978387737951852
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 12.743309020996094,
+              "right_ns": 7.407508850097656,
+              "ratio": 1.7203231584162189
+            },
+            "control": {
+              "left_ns": 9.960807800292969,
+              "right_ns": 8.26104736328125,
+              "ratio": 1.2057560454824194
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 13.027191162109375,
+              "right_ns": 7.2313995361328125,
+              "ratio": 1.8014757858443566
+            },
+            "control": {
+              "left_ns": 7.205322265625,
+              "right_ns": 7.16558837890625,
+              "ratio": 1.005545097571571
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 16.910552978515625,
+              "right_ns": 7.162727355957031,
+              "ratio": 2.3609097677648743
+            },
+            "control": {
+              "left_ns": 8.015953063964844,
+              "right_ns": 9.08343505859375,
+              "ratio": 0.8824803625783649
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 14.914512634277344,
+              "right_ns": 8.156135559082031,
+              "ratio": 1.8286249077444177
+            },
+            "control": {
+              "left_ns": 7.247611999511719,
+              "right_ns": 7.3016510009765625,
+              "ratio": 0.9925990708871711
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 14.2027587890625,
+              "right_ns": 7.195152282714844,
+              "ratio": 1.9739344257080236
+            },
+            "control": {
+              "left_ns": 7.266998291015625,
+              "right_ns": 8.351646423339844,
+              "ratio": 0.8701276278539501
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 13.882316589355469,
+              "right_ns": 7.391288757324219,
+              "ratio": 1.8781997355466762
+            },
+            "control": {
+              "left_ns": 7.265724182128906,
+              "right_ns": 7.390022277832031,
+              "ratio": 0.9831802813266228
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 13.021148681640625,
+              "right_ns": 7.2037353515625,
+              "ratio": 1.8075551149746667
+            },
+            "control": {
+              "left_ns": 7.2581024169921875,
+              "right_ns": 7.215179443359375,
+              "ratio": 1.00594898213825
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 14.042537689208984,
+          "right_ns": 7.311344146728516,
+          "ratio_of_medians": 1.920650622839627,
+          "median": 1.8180900113595422,
+          "q1": 1.7639736506426118,
+          "q3": 1.9260670806273499,
+          "faster": 8,
+          "left_first": 1.8150503467943873,
+          "right_first": 1.8907447703413451
+        },
+        "control": {
+          "left_ns": 7.261913299560547,
+          "right_ns": 7.345836639404297,
+          "ratio_of_medians": 0.9885753871256038,
+          "median": 0.9952189223411781,
+          "q1": 0.9328303219524938,
+          "q3": 1.0057470398549104,
+          "faster": 3,
+          "left_first": 0.9952189223411781,
+          "right_first": 0.9442146723583074
+        }
+      }
+    ]
+  },
+  {
+    "file": "timing-levels.txt",
+    "sha256": "128e46be9f11c28a593b2f04dbe9e5cb7ba801172e8c9d5ce1dd323a0e888a46",
+    "groups": [
+      {
+        "label": "33 levels, 65536 rows, 3179 positives, 62357 negatives: AP 0.059924890798, ROC AUC 0.543250670652",
+        "a": "two sorts",
+        "b": "count + scans",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 11.088043212890625,
+              "right_ns": 0.8061676025390625,
+              "ratio": 13.754017375503947
+            },
+            "control": {
+              "left_ns": 0.8055419921875,
+              "right_ns": 0.7870941162109375,
+              "ratio": 1.0234379543648102
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 13.09967041015625,
+              "right_ns": 0.8017120361328125,
+              "ratio": 16.339620486857882
+            },
+            "control": {
+              "left_ns": 0.806182861328125,
+              "right_ns": 0.80108642578125,
+              "ratio": 1.0063619047619048
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 13.527557373046875,
+              "right_ns": 0.8290557861328125,
+              "ratio": 16.316824029595274
+            },
+            "control": {
+              "left_ns": 0.7978973388671875,
+              "right_ns": 0.8023529052734375,
+              "ratio": 0.9944468744651314
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 11.163070678710938,
+              "right_ns": 0.79345703125,
+              "ratio": 14.068903846153846
+            },
+            "control": {
+              "left_ns": 0.8716583251953125,
+              "right_ns": 0.79345703125,
+              "ratio": 1.0985576923076923
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 11.070892333984375,
+              "right_ns": 0.800445556640625,
+              "ratio": 13.830912348926761
+            },
+            "control": {
+              "left_ns": 0.7877349853515625,
+              "right_ns": 0.7877349853515625,
+              "ratio": 1.0
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 11.07659912109375,
+              "right_ns": 0.7890167236328125,
+              "ratio": 14.038484596491907
+            },
+            "control": {
+              "left_ns": 0.786468505859375,
+              "right_ns": 0.7915496826171875,
+              "ratio": 0.9935807228915663
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 11.585235595703125,
+              "right_ns": 0.81634521484375,
+              "ratio": 14.19158878504673
+            },
+            "control": {
+              "left_ns": 0.8449554443359375,
+              "right_ns": 0.796630859375,
+              "ratio": 1.0606612013484524
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 11.147811889648438,
+              "right_ns": 0.79791259765625,
+              "ratio": 13.97121930696856
+            },
+            "control": {
+              "left_ns": 0.7960052490234375,
+              "right_ns": 0.8087158203125,
+              "ratio": 0.9842830188679246
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 11.155441284179688,
+          "right_ns": 0.8010787963867188,
+          "ratio_of_medians": 13.925523100220001,
+          "median": 14.053694221322877,
+          "q1": 13.901065827947662,
+          "q3": 15.254206407321002,
+          "faster": 8,
+          "left_first": 14.011250566986746,
+          "right_first": 14.053694221322877
+        },
+        "control": {
+          "left_ns": 0.8017196655273438,
+          "right_ns": 0.7950439453125,
+          "ratio_of_medians": 1.0083966682020575,
+          "median": 1.0031809523809523,
+          "q1": 0.9940137986783488,
+          "q3": 1.0420495778566314,
+          "faster": 4,
+          "left_first": 1.011718977182405,
+          "right_first": 0.9999713138267355
+        }
+      },
+      {
+        "label": "256 levels, 65536 rows, 3179 positives, 62357 negatives: AP 0.077760850876, ROC AUC 0.542595057996",
+        "a": "two sorts",
+        "b": "count + scans",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 14.705657958984375,
+              "right_ns": 1.067474365234375,
+              "ratio": 13.77612281654707
+            },
+            "control": {
+              "left_ns": 0.9307861328125,
+              "right_ns": 0.8131561279296875,
+              "ratio": 1.1446585727421141
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 19.659042358398438,
+              "right_ns": 0.8137969970703125,
+              "ratio": 24.15718223238895
+            },
+            "control": {
+              "left_ns": 0.7991790771484375,
+              "right_ns": 0.8137969970703125,
+              "ratio": 0.9820373877336733
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 15.638992309570312,
+              "right_ns": 0.8366851806640625,
+              "ratio": 18.691609067532326
+            },
+            "control": {
+              "left_ns": 0.9244232177734375,
+              "right_ns": 0.7998199462890625,
+              "ratio": 1.1557891523742296
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 14.63763427734375,
+              "right_ns": 0.7960052490234375,
+              "ratio": 18.38886652481454
+            },
+            "control": {
+              "left_ns": 0.98291015625,
+              "right_ns": 1.1107177734375,
+              "ratio": 0.884932410154962
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 14.084503173828125,
+              "right_ns": 0.8360595703125,
+              "ratio": 16.846291429405753
+            },
+            "control": {
+              "left_ns": 0.9021759033203125,
+              "right_ns": 0.8042755126953125,
+              "ratio": 1.1217249426094216
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 14.219284057617188,
+              "right_ns": 0.809356689453125,
+              "ratio": 17.56862486331586
+            },
+            "control": {
+              "left_ns": 0.803619384765625,
+              "right_ns": 0.7960052490234375,
+              "ratio": 1.009565434086683
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 13.82763671875,
+              "right_ns": 0.8118896484375,
+              "ratio": 17.03142384603819
+            },
+            "control": {
+              "left_ns": 0.808074951171875,
+              "right_ns": 0.7928314208984375,
+              "ratio": 1.0192266979734022
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 14.149337768554688,
+              "right_ns": 0.79791259765625,
+              "ratio": 17.73294194140595
+            },
+            "control": {
+              "left_ns": 0.7890167236328125,
+              "right_ns": 0.8386077880859375,
+              "ratio": 0.9408650084608526
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 14.428459167480469,
+          "right_ns": 0.8128433227539062,
+          "ratio_of_medians": 17.750603054223255,
+          "median": 17.650783402360908,
+          "q1": 16.938857637721974,
+          "q3": 18.540237796173432,
+          "faster": 8,
+          "left_first": 16.938857637721974,
+          "right_first": 18.060904233110243
+        },
+        "control": {
+          "left_ns": 0.8551254272460938,
+          "right_ns": 0.8087158203125,
+          "ratio_of_medians": 1.0573867924528302,
+          "median": 1.0143960660300426,
+          "q1": 0.961451198097263,
+          "q3": 1.133191757675768,
+          "faster": 5,
+          "left_first": 1.133191757675768,
+          "right_first": 0.961451198097263
+        }
+      }
+    ]
+  },
+  {
+    "file": "timing-summary.txt",
+    "sha256": "666f99440fb2ae1647d1023d13ebef9cfabc0838f999e7e34ad424e538a14267",
+    "groups": [
+      {
+        "label": "MAE, MSE, RMSE, MAPE, R², explained variance, pinball(0.9): [22.285714285714285, 785.8285714285714, 28.032634043710047, 0.17537942449704103, 0.7670407025369432, 0.7687482575968736, 10.182857142857141]",
+        "a": "baseline",
+        "b": "current",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 18.975320870535715,
+              "right_ns": 33.48475864955357,
+              "ratio": 0.5666853110434081
+            },
+            "control": {
+              "left_ns": 20.287649972098215,
+              "right_ns": 61.565216936383926,
+              "ratio": 0.32953104011737155
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 16.186305454799108,
+              "right_ns": 45.10156598772321,
+              "ratio": 0.35888566395244614
+            },
+            "control": {
+              "left_ns": 25.233822195870534,
+              "right_ns": 41.447230747767854,
+              "ratio": 0.6088180498579994
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 36.45440848214286,
+              "right_ns": 39.35256173270089,
+              "ratio": 0.9263541400368417
+            },
+            "control": {
+              "left_ns": 42.845589773995535,
+              "right_ns": 41.25315464564732,
+              "ratio": 1.0386015358589367
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 27.803475516183035,
+              "right_ns": 26.22927769252232,
+              "ratio": 1.060016819453229
+            },
+            "control": {
+              "left_ns": 71.96684395926339,
+              "right_ns": 50.007048688616074,
+              "ratio": 1.4391339990365475
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 22.81966378348214,
+              "right_ns": 36.56492745535714,
+              "ratio": 0.6240861221820589
+            },
+            "control": {
+              "left_ns": 40.05773751395089,
+              "right_ns": 71.00067138671875,
+              "ratio": 0.5641881510636534
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 39.77864467075893,
+              "right_ns": 81.03223528180804,
+              "ratio": 0.49089901731600566
+            },
+            "control": {
+              "left_ns": 74.10089285714285,
+              "right_ns": 69.33099714006697,
+              "ratio": 1.0687988910276227
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 21.000017438616073,
+              "right_ns": 28.41259068080357,
+              "ratio": 0.7391095614805846
+            },
+            "control": {
+              "left_ns": 30.027699497767856,
+              "right_ns": 64.72712925502232,
+              "ratio": 0.46391211603808213
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 23.255121721540178,
+              "right_ns": 238.82678745814732,
+              "ratio": 0.0973723340210129
+            },
+            "control": {
+              "left_ns": 47.57755824497768,
+              "right_ns": 52.57379324776786,
+              "ratio": 0.9049671957424852
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 23.03739275251116,
+          "right_ns": 37.958744594029014,
+          "ratio_of_medians": 0.6069060765548866,
+          "median": 0.5953857166127335,
+          "q1": 0.4248923406342259,
+          "q3": 0.8327318507587131,
+          "faster": 1,
+          "left_first": 0.6815978418313218,
+          "right_first": 0.4248923406342259
+        },
+        "control": {
+          "left_ns": 41.45166364397321,
+          "right_ns": 57.06950509207589,
+          "ratio_of_medians": 0.7263364835054226,
+          "median": 0.7568926228002423,
+          "q1": 0.5140501335508678,
+          "q3": 1.0537002134432796,
+          "faster": 3,
+          "left_first": 0.5140501335508678,
+          "right_first": 0.986883043385054
+        }
+      }
+    ]
+  },
+  {
+    "file": "timing-repeat.txt",
+    "sha256": "0238562f2e332e72c6200b84d780a72c63dd7e743c911dcc89c2617a936fe3ce",
+    "groups": [
+      {
+        "label": "MAE, MSE, RMSE, MAPE, R², explained variance, pinball(0.9): [22.285714285714285, 785.8285714285714, 28.032634043710047, 0.17537942449704103, 0.7670407025369432, 0.7687482575968736, 10.182857142857141]",
+        "a": "baseline",
+        "b": "current",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 7.1510689871651785,
+              "right_ns": 7.680255998883928,
+              "ratio": 0.931097737914511
+            },
+            "control": {
+              "left_ns": 7.4662702287946425,
+              "right_ns": 7.222494070870535,
+              "ratio": 1.0337523514082614
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6.98096923828125,
+              "right_ns": 7.021076311383928,
+              "ratio": 0.994287617549798
+            },
+            "control": {
+              "left_ns": 7.155573381696429,
+              "right_ns": 7.393174525669643,
+              "ratio": 0.9678620945375703
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 7.221622140066964,
+              "right_ns": 7.0984619140625,
+              "ratio": 1.0173502693253134
+            },
+            "control": {
+              "left_ns": 7.817149135044643,
+              "right_ns": 7.9528076171875,
+              "ratio": 0.9829420641523285
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 7.039170619419643,
+              "right_ns": 7.282584054129464,
+              "ratio": 0.9665759525876261
+            },
+            "control": {
+              "left_ns": 7.851518903459821,
+              "right_ns": 7.266599818638393,
+              "ratio": 1.0804941925274523
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 7.026890345982143,
+              "right_ns": 7.257516043526786,
+              "ratio": 0.9682225025530127
+            },
+            "control": {
+              "left_ns": 7.231504603794643,
+              "right_ns": 7.229396275111607,
+              "ratio": 1.0002916327453641
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 7.072086007254464,
+              "right_ns": 7.024710518973214,
+              "ratio": 1.006744119654937
+            },
+            "control": {
+              "left_ns": 7.111467633928571,
+              "right_ns": 7.447523716517857,
+              "ratio": 0.9548768026285103
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 6.928362165178571,
+              "right_ns": 6.988743373325893,
+              "ratio": 0.9913602195814228
+            },
+            "control": {
+              "left_ns": 7.126143973214286,
+              "right_ns": 7.008290318080357,
+              "ratio": 1.0168163203556055
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 6.91383056640625,
+              "right_ns": 7.081314522879464,
+              "ratio": 0.976348465255698
+            },
+            "control": {
+              "left_ns": 6.986345563616071,
+              "right_ns": 7.006181989397321,
+              "ratio": 0.9971687253041287
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 7.033030482700893,
+          "right_ns": 7.089888218470982,
+          "ratio_of_medians": 0.991980446797178,
+          "median": 0.9838543424185604,
+          "q1": 0.9673992275703194,
+          "q3": 1.0005158686023674,
+          "faster": 2,
+          "left_first": 0.9797913610672178,
+          "right_first": 0.985318041402748
+        },
+        "control": {
+          "left_ns": 7.193538992745536,
+          "right_ns": 7.247998046875,
+          "ratio_of_medians": 0.9924863315666945,
+          "median": 0.9987301790247465,
+          "q1": 0.9754020793449494,
+          "q3": 1.0252843358819335,
+          "faster": 4,
+          "left_first": 1.008553976550485,
+          "right_first": 0.9825154099208495
+        }
+      }
+    ]
+  }
+]

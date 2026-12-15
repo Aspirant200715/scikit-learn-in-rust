@@ -453,6 +453,12 @@ cargo ml changes docs/streams/series/traffic.csv --target vehicles_per_hour --le
 cargo ml changes docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301
 ```
 
+Try the [minute-360 pause](checkpoints/README.md#restart-with-a-change-probability).
+Find the first line in the resumed trace. Which answer row is in the new
+file, and which issue row came from the saved model? `change_answer_partition`
+in [Lean](../../proofs/Streaming.lean) checks the count with one question
+still open, including discarded questions and warm-up.
+
 ### How much history should we keep?
 
 If a station gets quieter overnight, a running average can be slow to
@@ -499,6 +505,10 @@ newest answer occupies the lowest bit of `recent_bits`. The [independent
 check](../../benchmarks/tests/stream_reference/changes/recent.rs) instead
 slices the complete history at each issue, then compares every bit,
 probability, loss and block, using scikit-learn for the three metrics.
+Once all the scored forecasts have 32 earlier answers, the recent
+probabilities have exactly [33 possible ranks](online.md#12-when-does-counting-preserve-the-exact-ranking).
+We also check AP and ROC AUC using just two counts per rank. This
+tests the score implementation without changing the comparison.
 See `rolling_at_issue` and `recent_change_update` in the
 [Lean checks](../../proofs/Streaming.lean).
 

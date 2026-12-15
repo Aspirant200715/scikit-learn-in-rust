@@ -2,6 +2,7 @@
 //! fresh slice for each issue. The production code instead shifts a word.
 use super::{PyDict, PyResult, Python, ToPyArray, Value, close};
 use pyo3::prelude::*;
+use sklearn_rust::metrics::native::DiscreteBinaryRanking;
 
 pub(super) struct Query {
     pub minute: u32,
@@ -19,6 +20,7 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
     let minutes = study["minutes"].as_u64().unwrap() as u32;
     let mut counts = [0; 5];
     let mut scored = vec![];
+    let mut levels = DiscreteBinaryRanking::new(33).unwrap();
     let mut past = Vec::<i64>::new();
     let mut last = None;
     for q in queries {
@@ -72,6 +74,12 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
                     close(row[key].as_f64().unwrap(), value);
                 }
                 if bucket == 4 {
+                    // The denominator is constant only after 32 answers.
+                    // Never round an earlier probability to a nearby level.
+                    if sample.len() == 32 {
+                        let level = sample.iter().sum::<i64>() as usize;
+                        levels.partial_fit_one(changed as usize, level).unwrap();
+                    }
                     scored.push((q.minute, changed, p, losses[0] - losses[1]));
                 }
             } else {
@@ -146,6 +154,20 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
             .extract()?;
         close(m["brier"].as_f64().unwrap(), brier[i]);
         close(m["log_loss"].as_f64().unwrap(), loss);
+        // Check the histogram against the original, unrounded probabilities.
+        // The extra AUC check is a consistency test, not a selection rule.
+        if key == "recent" && levels.count() == scored.len() {
+            close(
+                levels.average_precision_score().unwrap(),
+                m["average_precision"].as_f64().unwrap_or(0.),
+            );
+            if changes > 0 && changes < scored.len() as i64 {
+                let auc = metrics.call_method1("roc_auc_score", (&y, &p))?.extract()?;
+                close(levels.roc_auc_score().unwrap(), auc);
+            } else {
+                assert!(levels.roc_auc_score().is_err());
+            }
+        }
         if changes == 0 {
             assert!(m["average_precision"].is_null());
         } else {

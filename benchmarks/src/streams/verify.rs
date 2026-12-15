@@ -121,7 +121,8 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     super::series::check(&capture, &root.join("series"))?;
     let saved = serde_json::from_slice(&read_bounded(
         &root.join("load-comparison.json"),
-        32 * 1024,
+        // Includes the individual whole-window matches and their bin bounds.
+        256 * 1024,
     )?)?;
     ensure!(agrees(&comparison, &saved), "stale load comparison");
     soak::verify_unpaced(&root.join("unpaced"))?;
@@ -129,8 +130,9 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     super::bench::paired::archive(root)?;
     soak::bursts::archive(root)?;
     super::sparse::archive(root)?;
+    super::timings::verify(root)?;
     println!(
-        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, change classification, drift by seed, delivery and reset policy, three load reports, matched windows, wait policies, bursts and dense and sparse optimization studies"
+        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, change classification and recent histories, drift by seed, delivery and reset policy, three load reports, matched windows, wait policies, bursts, dense and sparse optimization studies and online timing pairs"
     );
     Ok(())
 }

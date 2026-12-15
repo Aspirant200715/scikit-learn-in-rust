@@ -638,6 +638,54 @@ function compareLoad({matched}) {
   }
 }
 
+function onlineTimings(files) {
+  const names = {
+    buffer:'Probability buffer', transport:'Transport loop', rank:'Rolling rank',
+    ap:'Average precision', log_loss:'Log loss', levels:'Discrete ranking',
+    summary:'Regression checks', repeat:'Regression checks · repeat'
+  };
+  const menu = el('timing-group'), kind = el('timing-kind'), slider = el('timing-index');
+  const experiments = [];
+  const ratio = v => `${number(v, 3)}×`;
+  for (const {file, groups} of files) {
+    const title = names[file.slice(7, -4)];
+    for (const group of groups) {
+      const name = groups.length === 1 ? title : `${title} · ${group.label.split(' · ')[0]}`;
+      menu.add(new Option(name, experiments.length));
+      experiments.push({file, group});
+    }
+  }
+  function show() {
+    const {group, file} = experiments[+menu.value];
+    const control = kind.value === 'control';
+    const [left, right] = control ? ['B₁','B₂'] : ['A','B'];
+    const methods = control ? `Both sides: ${group.b}.` : `A: ${group.a}. B: ${group.b}.`;
+    text('timing-methods', methods);
+    el('timing-source').href = file;
+    const s = group[kind.value], i = +slider.value - 1;
+    const pairs = group.rounds.map(r => r[kind.value]);
+    const indices = pairs.map((_, j) => j + 1);
+    if (el('timing-panel').open) {
+      chart('timing-plot', indices, [pairs.map(p => p.ratio), pairs.map(() => 1)],
+        {label: n => `Round ${n}`, cursor: i});
+    }
+    const r = group.rounds[i], p = pairs[i];
+    text('timing-position', `${i + 1} / ${pairs.length}`);
+    const order = r.right_first ? `${right} then ${left}` : `${left} then ${right}`;
+    text('timing-pair', `Round ${i + 1} · ${r.control_first ? 'control' : 'comparison'} first. This pair ran ${order}. ${number(p.left_ns, 2)} ÷ ${number(p.right_ns, 2)} ns per row gives ${ratio(p.ratio)} using unrounded times.`);
+    slider.setAttribute('aria-valuetext', el('timing-pair').textContent);
+    text('timing-result', `Median paired ratio: ${ratio(s.median)}. Middle half: ${ratio(s.q1)} to ${ratio(s.q3)}. Ratio of separate medians: ${ratio(s.ratio_of_medians)}.`);
+    text('timing-caption', `Nanoseconds per row · left ${left}, right ${right}`);
+    el('timing-rows').replaceChildren();
+    pairs.forEach((p, j) => row('timing-rows', [j + 1, group.rounds[j].right_first ? right : left,
+      number(p.left_ns, 2), number(p.right_ns, 2), ratio(p.ratio)], j === i));
+    text('timing-order', `Median with ${left} first: ${ratio(s.left_first)}. With ${right} first: ${ratio(s.right_first)}. The right side was faster in ${s.faster} of ${pairs.length} pairs.`);
+  }
+  menu.onchange = kind.onchange = slider.oninput = el('timing-panel').ontoggle = show;
+  show();
+  return show;
+}
+
 function compareTrials(studies) {
   const policy = el('wait-pair'), length = el('wait-length');
   const median = values => {
@@ -743,11 +791,11 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, timings] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'timings.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
@@ -755,7 +803,7 @@ async function main() {
   const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
-  })];
+  }), onlineTimings(timings)];
   window.addEventListener('resize', () => renderers.forEach(draw => draw()));
   text('status', `${number(meta.polls)} polls · ${stamp(meta.start_ms)} to ${stamp(meta.end_ms)} UTC`);
   document.body.dataset.ready = 'true';

@@ -18,6 +18,7 @@ mod replay;
 mod series;
 mod soak;
 mod sparse;
+mod timings;
 mod verify;
 mod view;
 use feeds::{FEEDS, Failure, Feed, Reading};
@@ -49,6 +50,15 @@ enum Command {
     Paired(bench::paired::Settings),
     /// Recompute a paired comparison from saved trials, without running either binary.
     Pairs { file: PathBuf },
+    /// Recompute online example timings, including paired controls and trial order.
+    Timings {
+        /// Review one saved SKLEARN_PROFILE_PAIRS=1 log instead of the archived suite.
+        #[arg(long)]
+        read: Option<PathBuf>,
+        /// Write the checked pairs and summaries to a new JSON file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Choose a rate using just a prefix, then check forecasts issued later.
     Holdout {
         /// A completed capture or immutable preview directory.
@@ -240,6 +250,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         } => sparse::run(output.as_deref(), read.as_deref(), compare.as_deref()),
         Command::Paired(settings) => bench::paired::run(settings),
         Command::Pairs { file } => bench::paired::review(&file),
+        Command::Timings { read, output } => timings::run(read.as_deref(), output.as_deref()),
         Command::Holdout {
             directory,
             prefix_minutes,

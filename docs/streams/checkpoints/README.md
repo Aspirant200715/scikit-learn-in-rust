@@ -134,3 +134,20 @@ cargo xtask streams series docs/streams/capture --from-minute 361 --output targe
 cargo ml changes target/after-pause/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 201 --resume docs/streams/checkpoints/traffic-changes.json --trace target/traffic-changes.csv
 cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301 --resume docs/streams/checkpoints/bikes-changes.json --trace target/bike-changes.csv
 ```
+
+The minute-361 traffic poll repeated the same **timestamp**, so it could
+not answer row 241. The next poll delivered row 242: **168** vehicles/hour,
+measured 38.662 seconds after issue but received 118.821 seconds after
+issue. This was a change. The squared error was `(1 − 0.772222)² ≈ 0.051883`.
+
+The bikes poll at minute 361 had a **new timestamp** but repeated the
+value **1,052**. This counts as an answer: row 362, measured 42.398 seconds
+after issue. The squared error was `0.201522² ≈ 0.040611`.
+
+The first replay through minute 362 matched the uninterrupted trace
+after the split, all scores and both final checkpoints byte for byte.
+The [CLI check](../../../cli/tests/stream_series/changes.rs) verifies
+the published hashes, repeats the split and checks the full suffix.
+Different platforms can round a sigmoid slightly differently. Compare
+the published and rebuilt states numerically across platforms; require
+identical bytes for the two paths on the same platform.

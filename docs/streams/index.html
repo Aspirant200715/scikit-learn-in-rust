@@ -497,6 +497,13 @@ cargo ml forecast docs/streams/series/bikes.csv --target available_bikes --level
         <pre><code>cargo xtask streams series docs/streams/capture --from-minute 241 --output target/next
 cargo ml forecast target/next/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 161 --resume docs/streams/checkpoints/traffic.json --trace target/later-answers.csv</code></pre>
         <p>Later, we paused with three weather forecasts in flight. The rolling radii were 0.482001, 0.417231 and 0.346144 °C. Which radius should score the first answer? Its own, even if the newer ones look better. <a href="checkpoints/weather-bands.json" download>Weather with bands ↓</a></p>
+        <p>At minute 360, each change classifier had one open question. Resume with the next reading. The first line of the new trace tells you what the model believed <em>before</em> that reading arrived.</p>
+        <div class="files">
+          <b>Change probabilities</b>
+          <a href="checkpoints/traffic-changes.json" download>Traffic ↓</a><a href="checkpoints/bikes-changes.json" download>Bikes ↓</a>
+        </div>
+        <pre><code>cargo xtask streams series docs/streams/capture --from-minute 361 --output target/after-pause
+cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301 --resume docs/streams/checkpoints/bikes-changes.json --trace target/bike-changes.csv</code></pre>
         <p class="note">Use <code>--save</code> on your own stream to pause between files. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/streams/checkpoints">Check the saved states and their sources ↗</a></p>
       </details>
       <p>Want a quick experiment? Save a baseline on the first 54 minutes, then double the learning rate. Does faster recovery also improve traffic and bike forecasts?</p>
@@ -537,6 +544,36 @@ cargo xtask streams pairs docs/streams/paired.json</code></pre>
 cargo xtask streams compare docs/streams/borrowed-before.json docs/streams/borrowed-after.json --require-equivalent</code></pre>
         <p class="note"><a href="borrowed-before.json" download>Standalone A ↓</a> · <a href="borrowed-after.json" download>Standalone B ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/fixtures/README.md#fifth-iteration-borrow-the-input-row-too">Rust example and protocol ↗</a></p>
       </details>
+      <details id="timing-panel">
+        <summary>How much does the order of two runs matter?</summary>
+        <p>Compare two ways to do the same job. In each round we timed A and B, then ran B twice as a control, or did the control first. We also alternated which side went first within each pair.</p>
+        <div class="controls">
+          <label>Experiment<select id="timing-group"></select></label>
+          <label>Pair<select id="timing-kind">
+            <option value="comparison">A vs B</option>
+            <option value="control">Control · B vs B</option>
+          </select></label>
+        </div>
+        <p id="timing-methods"></p>
+        <div class="key"><b>Paired throughput</b><i>Equal speed · 1×</i></div>
+        <svg id="timing-plot" role="img" aria-label="Throughput of the right side relative to the left, by paired round"></svg>
+        <div class="player">
+          <input id="timing-index" type="range" aria-label="Timing round" min="1" max="8" value="1">
+          <output id="timing-position" for="timing-index"></output>
+        </div>
+        <p id="timing-pair"></p>
+        <p id="timing-result"></p>
+        <p class="note">A ratio above 1× means the right side processed more rows per second. We divide times within each pair before taking the median. Dividing two separate medians can put runs from different rounds together.</p>
+        <table>
+          <caption id="timing-caption"></caption>
+          <thead><tr><th>Round</th><th>First</th><th>Left</th><th>Right</th><th>Ratio</th></tr></thead>
+          <tbody id="timing-rows"></tbody>
+        </table>
+        <p id="timing-order"></p>
+        <p class="note">Four pairs per order are a diagnostic. Cache warmth, other work and scheduling vary. Switch to the control: how often does the same method look faster than itself?</p>
+        <p class="files"><a id="timing-source" download>Raw timing log ↓</a><a href="timings.json" download>All checked pairs ↓</a><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/online.md">What each experiment measures ↗</a></p>
+        <pre><code>cargo xtask streams timings</code></pre>
+      </details>
       <p>From a checkout, verify the saved experiment, replay every issued prediction or run the seeded reversal. These commands use no live feeds.</p>
       <pre><code>cargo xtask streams verify
 cargo xtask streams replay docs/streams/capture
@@ -544,6 +581,9 @@ cargo xtask streams view docs/streams/capture --output target/replay.html
 cargo xtask streams holdout
 cargo xtask streams traffic
 cargo xtask streams horizon
+cargo xtask streams intervals
+cargo xtask streams changes
+cargo xtask streams recent
 cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
 cargo xtask streams drift
 cargo xtask streams drift --repeat-seeds

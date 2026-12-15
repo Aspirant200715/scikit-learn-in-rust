@@ -72,3 +72,15 @@ running 1 test
 test single_class_prefixes_confident_errors_and_imbalanced_shards ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+
+target/release/sklearn-bench reference online_summary_reference
+running 1 test
+test traffic_transitions_after_scalar_and_weighted_restarts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.87s
+
+target/release/sklearn-bench reference online_levels_reference
+running 1 test
+test tied_and_skewed_prefixes_after_restarts_and_merges ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s

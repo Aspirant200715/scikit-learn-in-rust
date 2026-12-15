@@ -20,13 +20,16 @@ SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo test --locked --release -p skl
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_rank
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_ap
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_log_loss
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_levels
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_summary
 ```
 
 Measured on 15 December 2026, Apple M5 Pro, macOS 26.4.1 arm64, Rust
 1.100.1 release, one Rayon thread. [First three examples](https://github.com/dmoliveira/scikit-learn-in-rust/commit/06b74e2) ·
 [sections 4–6](https://github.com/dmoliveira/scikit-learn-in-rust/commit/d6569ab) ·
 [buffer, transport and rank implementations](https://github.com/dmoliveira/scikit-learn-in-rust/tree/3d4519e) ·
-[average precision and log loss](https://github.com/dmoliveira/scikit-learn-in-rust/tree/95e250e).
+[average precision and log loss](https://github.com/dmoliveira/scikit-learn-in-rust/tree/95e250e) ·
+[discrete ranking](https://github.com/dmoliveira/scikit-learn-in-rust/tree/fcfd2f9).
 For each paired comparison, first run correctness checks. Start each measured
 trial with the same inputs and state. Alternate A/B and B/A eight times
 in total, interleaving eight controls running B twice. Balance which pair
@@ -48,6 +51,32 @@ resolution, CPU scheduling and cache state matter even here. These are
 local observations, with no CI speed threshold. Recheck the control
 before interpreting small differences. The loops have different inputs
 and cannot be added up to predict end-to-end latency.
+
+### Check the arithmetic without timing anything
+
+```sh
+cargo xtask streams timings --read docs/streams/timing-transport.txt
+cargo xtask streams timings --output target/checked-pairs.json
+```
+
+The first command reads one log. The second checks every archived
+example with raw pairs and writes the [interactive data](timings.json)
+to a new file. The reader requires eight balanced rounds per group,
+including all controls. It computes the medians, quartiles and faster
+counts from the unrounded times and checks the printed summaries.
+
+Try **Transport loop · traffic** in the [lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#timing-panel).
+Round 1 took 163.49 ns per row with an owned output and 133.90 with a
+reused buffer: `163.49 / 133.90 ≈ 1.221×`. In round 2 the buffer ran
+first, but the same division still puts the owned output on top. The
+median of all eight ratios is **1.095×**. Dividing the two separate
+median durations gives **1.108×** and loses the pairing.
+
+Split those rounds by order: 1.080× with owned first versus 1.123×
+with the buffer first. Both control medians round to 0.996×. There
+are just four pairs in each order. Use these as a check on variation,
+not an estimate of a causal order effect. A changed log also changes
+its SHA-256 in the JSON; `streams verify` checks the full output bytes.
 
 ## 1. Predict a class without a score matrix
 
@@ -423,6 +452,104 @@ This excludes assembling batches or waiting for labels. Scoring a saved
 batch preserves its probabilities, while delaying **training** can change
 the next forecasts. Try [both metrics on transport data](README.md#how-much-history-should-we-keep).
 
+## 12. When does counting preserve the exact ranking?
+
+The [recent-history forecast](README.md#how-much-history-should-we-keep)
+predicts `(k + 1) / 34` after 32 answers. There are 33 possible values of
+`k`. For two such forecasts, the one with more changes always ranks
+higher. Equal counts give equal probabilities. Using the count as the
+score preserves both the order and every tie. This shortcut fails during
+warm-up: two changes out of four and two out of 32 have the same count
+but different probabilities.
+
+```rust
+use sklearn_rust::metrics::native::DiscreteBinaryRanking;
+
+let mut scores = DiscreteBinaryRanking::new(33)?;
+// A repeat, then two changes. The first two questions were tied.
+for (changed, earlier_changes) in [(0, 8), (1, 8), (1, 23)] {
+    scores.partial_fit_one(changed, earlier_changes)?;
+}
+assert_eq!(scores.roc_auc_score()?, 0.75);
+let ap = scores.average_precision_score()?;
+assert!((ap - 5.0 / 6.0).abs() < 1e-12);
+```
+
+One positive outranks the negative; one ties. That gives ROC AUC
+`(1 + ½) / 2`. For average precision, the first change appears at
+precision 1 and the second at precision 2/3. Tied rows enter together.
+If the questions arrive on different machines, merge counts at every
+level **before** calculating either metric.
+
+`DiscreteBinaryRanking` stores two counters per level: 528 bytes of
+counters for 33 levels on this 64-bit machine, plus a row count and
+vector metadata. Each update changes one counter and the total. Each
+metric visits the levels once. The [example](../../examples/online_levels.rs)
+compares two native sort-based calls with building a fresh count table
+and scoring both metrics. Both representations are ready before timing.
+It uses seed 95 and 65,536 synthetic answers. In each case about 5% of
+scores follow the label exactly; the rest are uniformly sampled levels.
+
+| Levels | Two sorts A | Count + scan B | Paired throughput [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| 33 | 11.16 | 0.80 | 14.054× [13.901, 15.254] | 1.003× [0.994, 1.042] |
+| 256 | 14.43 | 0.81 | 17.651× [16.939, 18.540] | 1.014× [0.961, 1.133] |
+
+Counting was faster in all eight pairs in each case. Both implementations
+returned the same AP and AUC on each input: 0.059925 and 0.543251 at 33
+levels, 0.077761 and 0.542595 at 256. The two inputs use different
+random scores. These timings say nothing about which predictor is better.
+[All ranking pairs](timing-levels.txt).
+
+## 13. Can a perfect prediction overflow a score?
+
+Imagine two flat stretches at `−10²⁰⁰` and `+10²⁰⁰`, separated by a
+long gap. Predict the previous value within each stretch. Discard the
+question spanning the gap. Every scored forecast is correct: the MAE
+and RMSE are zero. But even with just one scored observation on each
+side, the sum of squared distances from the mean is `2 × 10⁴⁰⁰`.
+That won't fit in a 64-bit float. The scatter matters for R².
+
+`RegressionStats` now checks the summary before committing a change.
+If even the last output fails, all earlier outputs and the row count
+stay where they were. The CSV command reports the bad row and leaves
+the previous checkpoint usable. Try
+`cargo test --locked -p sklearn-cli --test workflow a_gap_can_hide_overflow`.
+
+The [timing example](../../examples/online_summary.rs) takes the 35
+consecutive pairs from [Fintraffic](../../cli/examples/traffic.csv)
+and repeats them 16,384 times, without scoring across the wrap. Each
+process warms up for 512 passes, then times **573,440** individual
+updates to a fresh state. The clock excludes CSV parsing, process
+startup and the final comparison of seven metrics. All seven must agree
+exactly across the binaries. For example, the mean absolute difference
+was 22.285714 vehicles/hour.
+
+The command at the top runs the same build on both sides. To repeat
+the comparison, build the example at [9cffe96](https://github.com/dmoliveira/scikit-learn-in-rust/commit/9cffe96)
+in a separate checkout and supply its path after `-- --baseline`.
+The checked build used [4f4e2e5](https://github.com/dmoliveira/scikit-learn-in-rust/commit/4f4e2e5).
+Keep the example CSV available in each checkout.
+
+| Recording | Original A | Checked B | Paired throughput [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| [First](timing-summary.txt) | 23.04 | 37.96 | 0.595× [0.425, 0.833] | 0.757× [0.514, 1.054] |
+| [Repeat](timing-repeat.txt) | 7.03 | 7.09 | 0.984× [0.967, 1.001] | 0.999× [0.975, 1.025] |
+
+The checked build was faster in 1/8 and 2/8 pairs respectively. On the
+first run, even the **same** checked build varied widely against itself.
+We [announced one repeat](https://github.com/dmoliveira/scikit-learn-in-rust/issues/96#issuecomment-7721852507)
+with the same two binaries after the competing builds ended. Its control
+was closer to one, and the observed checking cost was small relative to
+the variation. Both recordings are here: neither supports a precise
+estimate for a different machine.
+
+Finite stored totals do not put every possible score in range. A
+zero-mass shard can be merged but cannot be scored on its own. R²
+needs at least two rows, and a tiny denominator can still make a ratio
+overflow. Choose units before fitting. Rescaling a stream partway through
+would mix quantities in different units.
+
 ## Independent checks
 
 ```sh
@@ -441,6 +568,9 @@ cargo xtask reference online_rank_reference
 cargo test --locked --features serde --test online_ap --test online_log_loss
 cargo xtask reference online_ap_reference
 cargo xtask reference online_log_loss_reference
+cargo test --locked --features serde --test online_levels --test regression_metrics --test checkpoints
+cargo xtask reference online_levels_reference
+cargo xtask reference online_summary_reference
 ```
 
 The [recorded checks](../reliability/runs/online-2026-12-15.txt) use
@@ -477,3 +607,18 @@ ties, extreme margins and one-class inputs. Direct enumeration also
 checked 4,096 four-row cases. Log loss agreed within `1e-12` relative
 error at 14 prefixes of two 4,104-row streams, including single classes,
 exact zero and one, scalar updates, batches and merged, reloaded shards.
+
+The regression check reloaded the summary after 3, 5, 11, 23 and 35
+traffic transitions. It compared seven metrics for one scalar output
+and two weighted outputs against scikit-learn on the complete prefix.
+All 105 values agreed to `1e-12 × max(1, |reference|)`. The second
+weighted target subtracts 120, so some readings are exactly zero.
+
+The ranking check compared 20 reloaded prefixes against scikit-learn:
+7, 8, 73, 513 and 4,096 answers with 1, 3, 33 and 256 levels. The
+merged counts matched the reloaded counts exactly. AP and defined AUC
+agreed within `1e-12`; with one class Rust returns an AUC error where
+scikit-learn warns and returns NaN. An exhaustive Rust check covered all
+1,296 sequences of four binary labels paired with three possible levels.
+See `level_count_merge`, `level_pair_partition` and `recent_level_order`
+in the [Lean proofs](../../proofs/Streaming.lean).
