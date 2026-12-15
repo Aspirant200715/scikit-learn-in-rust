@@ -306,6 +306,7 @@
         <p class="note">Your slider explores one question with the answer visible. The two recorded blends used only earlier information. The equal split always saves a quarter of the squared disagreement over the average of the two losses. It can still lose to either model.</p>
         <p id="blend-result"></p>
         <p class="note">A one-coefficient Ridge fit starts at half and keeps updating. We fixed this rule before the last hour after seeing earlier data. <a href="blend.json" download>Weights and paired answers ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/120">Experiment plan ↗</a></p>
+        <p>Try <code>--blend-from-row 13 --score-from-row 25</code> on <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#learn-a-weight-from-earlier-answers">36 traffic readings</a>. When the first score counts, how many answers have already trained the weight?</p>
         <pre><code>cargo xtask streams blend</code></pre>
       </details>
       <details id="warning-panel" hidden>

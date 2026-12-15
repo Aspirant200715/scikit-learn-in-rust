@@ -187,6 +187,40 @@ Repeat the same flags on resume and supply only new rows with their header.
 Try [restarting the Gaussian forecasts at minute 510](checkpoints/#resume-a-gaussian-change-forecast)
 and compare the probability in each saved state with the first resumed answer.
 
+### Learn a weight from earlier answers
+
+On the same practice file, ask how likely a change is. One model counts
+recent changes. The other uses Gaussian class likelihoods. Try weighting
+them using only their **previous** predictions and answers:
+
+```sh
+cargo ml changes cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180 --recent --gaussian --blend-from-row 13 --score-from-row 25 --trace target/blend.csv
+```
+
+Read `issue_row` 25. Twelve earlier answers have trained the weight
+since issue 13. The recent model gives `22/26` and GaussianNB gives
+nearly 1. The learned weight puts 91.36% on recent history, so `adaptive`
+is 0.859452. The even split, `equal`, is 0.923077. Traffic changes from
+84 to 72 on the next row. Which prediction was closer to 1?
+
+This time the even split won. Over **all 11 scored answers**, the learned
+blend had lower Brier loss: **0.022830 versus 0.204635**. Yet the recent
+model alone did better at 0.017392. Every one of those 11 answers was a
+change. For a less predictable exercise try the [final hour](#should-we-split-the-difference).
+
+The two row numbers are one-based and refer to the **question**, not
+its answer. Both components learn from the start. After warm-up, eligible
+issues from `--blend-from-row` train the weight. Issues from
+`--score-from-row` also contribute to `blend.scores`. The first cutoff
+cannot exceed the second. A gap skips a question but keeps the weight;
+a late or unanswered question cannot teach it either.
+
+Replace `--trace target/blend.csv` with `--save target/blend.json` to
+keep the open probability and the running sums. The [practice run](https://github.com/dmoliveira/scikit-learn-in-rust/issues/121#issuecomment-7725197139)
+saved **11,587 bytes** after 36 readings. `latest.prior_updates` is 23:
+12 training-only answers plus 11 scored answers. The question at row 36
+is still open. Resume with the same options and only subsequent rows.
+
 ### Does a larger file need a larger checkpoint?
 
 Read the [original measurements](csv-scale.json) and the
@@ -1095,6 +1129,12 @@ reuses those clocks and histories across the eight studies. The new
 directory contains `capture/` (events, metadata and report), `timeline.json`,
 the eight comparisons and `series/` (three observation CSVs and source notes).
 The load tests and simulated changes have their own inputs and commands.
+To add the two follow-up studies, use the same copy of the observations:
+
+```sh
+cargo xtask streams blend target/field-notes/capture --output target/field-notes/blend.json
+cargo xtask streams sensitivity target/field-notes/capture --output target/field-notes/sensitivity.json
+```
 
 To check the published results or try the individual experiments:
 
