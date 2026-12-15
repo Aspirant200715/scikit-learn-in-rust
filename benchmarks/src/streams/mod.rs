@@ -229,6 +229,9 @@ enum Command {
         /// Collection window in minutes (1–1440). One poll per source for a one-minute window.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=1440))]
         minutes: u32,
+        /// Continue an interrupted schedule from a checked preview. Minutes is the original total.
+        #[arg(long)]
+        resume: Option<PathBuf>,
         /// A new directory for the event log, SHA-256 manifest and results.
         #[arg(long)]
         output: PathBuf,
@@ -407,7 +410,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             Some(path) => soak::waits::review(&path),
             None => soak::waits::run(&output.unwrap(), long, burst),
         },
-        Command::Capture { minutes, output } => capture(minutes, &output),
+        Command::Capture {
+            minutes,
+            output,
+            resume,
+        } => capture(minutes, &output, resume.as_deref()),
         Command::Scorecard { directory } => {
             let input = replay::Snapshot::open(&directory)?;
             print!("{}", replay::scorecard::render(&input)?);
@@ -477,6 +484,17 @@ struct Manifest {
     end_ms: i64,
     polls: usize,
     sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resumed: Option<Restart>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Restart {
+    through_minute: u32,
+    prefix_polls: usize,
+    prefix_sha256: String,
+    resumed_ms: i64,
+    start_estimated_from_first_fetch: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -522,24 +540,77 @@ fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn capture(minutes: u32, out: &Path) -> Result<()> {
+fn capture(minutes: u32, out: &Path, resume: Option<&Path>) -> Result<()> {
     let system = crate::report::system()?;
+    let mut tracks = FEEDS.map(|_| Track::default());
+    let mut polls = 0;
+    let mut prefix = Vec::new();
+    let mut resumed = None;
+    let mut initial = 0;
+    let mut anchor = None;
+    if let Some(dir) = resume {
+        let snapshot = replay::Snapshot::open(dir)?;
+        ensure!(
+            snapshot.manifest.is_none() && snapshot.minutes < minutes,
+            "need an earlier preview"
+        );
+        let first = &snapshot.polls[0];
+        ensure!(
+            first.minute == 0 && first.feed == Feed::Weather && first.fetch_us <= 60_000_000,
+            "cannot recover schedule origin"
+        );
+        let origin = first.received_ms - (first.fetch_us / 1000) as i64;
+        let now = now_ms()?;
+        ensure!(
+            origin <= now && now < origin + i64::from(minutes) * 60_000,
+            "outside original capture window"
+        );
+        for (track, feed) in tracks.iter_mut().zip(FEEDS) {
+            for p in snapshot.polls.iter().filter(|p| p.feed == feed) {
+                ensure!(
+                    p.forecast.map_or(p.received_ms, |f| f.issued_ms) <= now,
+                    "future poll"
+                );
+                track.observe(feed, p.reading, p.received_ms, || {
+                    Ok(p.forecast.context("missing forecast")?.issued_ms)
+                })?;
+            }
+        }
+        initial = snapshot.minutes;
+        polls = snapshot.polls.len();
+        prefix = snapshot.events;
+        ensure!(prefix.ends_with(b"\n"), "incomplete last record");
+        anchor = Some(origin);
+        resumed = Some(Restart {
+            through_minute: initial - 1,
+            prefix_polls: polls,
+            prefix_sha256: snapshot.hash,
+            resumed_ms: now,
+            start_estimated_from_first_fetch: true,
+        });
+        eprintln!(
+            "Restored {polls} checked polls through minute {} · schedule origin estimated at {origin} ms",
+            initial - 1
+        );
+    }
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::create_dir(out).context("choose a new output directory")?;
     let mut log = BufWriter::new(File::create_new(out.join("events.jsonl"))?);
-    let mut tracks = FEEDS.map(|_| Track::default());
-    let mut polls = 0;
-    let start_ms = now_ms()?;
+    log.write_all(&prefix)?;
+    log.flush()?;
+    let now = now_ms()?;
+    let start_ms = anchor.unwrap_or(now);
+    let offset = Duration::from_millis((now - start_ms).max(0) as u64);
     let start = Instant::now();
     // Some monotonic clocks stop during system sleep. A resumed laptop must
     // still respect the requested wall-clock collection window.
     let elapsed = || -> Result<Duration> {
         let wall = Duration::from_millis((now_ms()? - start_ms).max(0) as u64);
-        Ok(start.elapsed().max(wall))
+        Ok((offset + start.elapsed()).max(wall))
     };
-    for minute in 0..minutes {
+    for minute in initial..minutes {
         let due = Duration::from_secs(60 * u64::from(minute));
         // Don't send catch-up bursts if the client is suspended or a request stalls.
         thread::sleep(due.saturating_sub(elapsed()?));
@@ -584,6 +655,7 @@ fn capture(minutes: u32, out: &Path) -> Result<()> {
         end_ms: now_ms()?,
         polls,
         sha256: replay::digest(&replay::events(out)?),
+        resumed,
     };
     write_new(&out.join("manifest.json"), &manifest)?;
     let report = replay::evaluate(out)?;

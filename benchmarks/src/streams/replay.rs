@@ -465,6 +465,7 @@ mod tests {
             minutes: 20,
             polls: polls.len(),
             sha256: digest(&log),
+            resumed: None,
         };
         fs::write(path.join("events.jsonl"), log)?;
         fs::write(path.join("manifest.json"), serde_json::to_vec(&meta)?)?;
