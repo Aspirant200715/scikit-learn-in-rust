@@ -496,4 +496,12 @@ theorem paired_middle_bound {Row : Type} (rows : List Row) (f g : Row → Int) (
   have right := rank_mono rows f g (k+1) le x' y' hx' hy'
   omega
 
+-- One-based CSV rows, with no gaps. At issue i there have been i-h
+-- updates. The snapshot must exist then; its eventual availability when
+-- the label arrives is insufficient. The first scored answer is w+2h.
+theorem horizon_warmup (n i h w : Nat) (delay : 0 < h) (warm : 0 < w) :
+    (w ≤ i - h ∧ i + h ≤ n ↔ w + h ≤ i ∧ i ≤ n - h) ∧
+    min n h + min (n - h) (w + h - 1) + (n + 1 - (w + 2*h)) = n := by
+  omega
+
 end Streaming

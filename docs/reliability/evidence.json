@@ -4967,6 +4967,11 @@
         },
         {
           "path": "proofs/Streaming.lean",
+          "name": "horizon_warmup",
+          "scope": "With a fixed delay and no gaps, the comparable issue interval, answered warm-up forecasts and pending tail partition the input rows."
+        },
+        {
+          "path": "proofs/Streaming.lean",
           "name": "lookback_pruning",
           "scope": "Removing traffic readings older than 390 seconds preserves the ordered list of candidates for each later five-minute lookback."
         },

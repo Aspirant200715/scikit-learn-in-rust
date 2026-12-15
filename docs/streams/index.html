@@ -322,6 +322,9 @@ cargo xtask streams bursts --read docs/streams/bursts.json</code></pre>
     <section id="repeat" aria-labelledby="repeat-title">
       <div class="tag">04 / Reproduce it</div>
       <h2 id="repeat-title">Try it in <em>Rust.</em></h2>
+      <p>Want to try your own series? Start with <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/cli/examples/traffic.csv">36 readings from Fintraffic ↗</a>. Ask for the next reading, then add <code>--steps 3</code>. How many forecasts had a frozen prediction when they were made?</p>
+      <pre><code>cargo ml forecast cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180</code></pre>
+      <p class="note">Steps count rows, not minutes. Add <code>--trace target/answers.csv</code> to see every answer. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#try-your-own-csv">Walk through the CSV ↗</a></p>
       <p>Want a quick experiment? Save a baseline on the first 54 minutes, then double the learning rate. Does faster recovery also improve traffic and bike forecasts?</p>
       <pre><code>cargo xtask streams bench --output target/before.json
 cargo xtask streams bench --eta 0.1 --compare target/before.json</code></pre>

@@ -10,6 +10,58 @@ in a synthetic stream, and timed a synthetic workload in separate processes.
 The browser shows a fixed archive. No public feed is called by the page, tests,
 default benchmarks or offline replay.
 
+## Try your own CSV
+
+Start with [36 traffic observations](../../cli/examples/traffic.csv) from
+the small development sample. Source: Fintraffic / [digitraffic.fi](https://www.digitraffic.fi/en/terms-of-service/),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We selected
+accepted readings at Espoo station 20002, sensor 5116, keeping only source
+time in Unix seconds and rolling five-minute flow in vehicles/hour.
+
+```sh
+cargo ml forecast cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180 --trace target/answers.csv
+```
+
+Open `target/answers.csv`. Each line links a forecast to the reading
+that answered it, using row numbers starting at 1 after the header.
+The first forecast repeats 192. When 264 arrives, the learner sees a
+change of +72. Only **after** this update can it predict from 264.
+The frozen column stays empty for forecasts made before the snapshot
+existed. The JSON summary includes the latest unanswered forecast.
+
+- Replace the file and `--target` with your own ordered numeric series.
+  Pick positive scales in your units **before** looking at later rows.
+  The two inputs are level and last change divided by their scales and
+  clipped to `[−1, 1]`. The label is the change from the issue reading
+  to the answer in the original units. The default `--eta` is 0.05.
+- Omit `--time` and `--max-gap` to use file order alone. A time column
+  must contain strictly increasing integers. A gap **larger** than the
+  limit discards pending forecasts and resets the change input to zero.
+  Keep the fitted weights. The CSV command assumes each observation is
+  available at its row; it has no network or publication clock.
+- Add `--steps 3` to predict the third subsequent reading instead.
+  Steps count rows, not minutes. With no gaps, delay `h` and `--warmup w`,
+  the first frozen forecast is issued at row `w + h` and answered at
+  `w + 2h`. For 36 rows, `w = 12` and `h = 3`, 14 answered forecasts
+  predate the snapshot, 19 are scored and three are pending. See
+  [`horizon_warmup`](../../proofs/Streaming.lean).
+- `scored + warmup + discarded + pending` equals `rows`. Only `scored`
+  contributes to MAE and RMSE; `scores` is `null` when none qualify.
+  The command reads one row at a time, retains at most `--steps` questions
+  and creates the optional trace only on success. Use a new name or omit
+  `--trace` when repeating the exercise.
+
+Here is what changed on this short sample, in vehicles/hour:
+
+| Readings ahead | Scored | Online MAE | Frozen MAE | Last MAE | Online RMSE | Frozen RMSE | Last RMSE |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 23 | 18.469 | 18.624 | 18.783 | 23.027 | 22.577 | 22.658 |
+| 3 | 19 | 24.908 | 24.868 | 23.368 | 29.665 | 29.418 | 27.940 |
+
+At one step, online SGD had the lowest MAE but the highest RMSE. At
+three steps, repeating the last reading won both. The two rows involve
+different targets. Treat these 36 observations as practice data.
+
 ## Iterate in seconds
 
 ```sh

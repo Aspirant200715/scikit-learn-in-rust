@@ -182,6 +182,13 @@ For classification, use `cargo ml fit gaussian-nb train.csv target/classes.json
 test.csv --proba` writes a CSV with one column per class. `score` reports
 accuracy. Run `cargo ml --help` for the full list.
 
+To forecast the next reading in a series, try the [traffic exercise](docs/streams/README.md#try-your-own-csv).
+The model scores each answer before learning from it.
+
+```sh
+cargo ml forecast cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180
+```
+
 For unlabeled numeric data, cluster by visits and orders. The first batch
 must have at least as many rows as clusters. Each batch updates the model
 once, so its size and the input order affect the result.

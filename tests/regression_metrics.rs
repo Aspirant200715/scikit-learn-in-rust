@@ -45,6 +45,25 @@ fn weighted_shards_match_repeated_rows_with_large_offsets() -> Result<()> {
 }
 
 #[test]
+fn one_at_a_time_scores_can_continue_weighted_summaries() -> Result<()> {
+    let mut stats = RegressionStats::from_weighted(&array![[3.]], &array![[1.]], &array![2.])?;
+    stats.partial_fit_one(4., 5.)?;
+    assert!(stats.partial_fit_one(f64::NAN, 1.).is_err());
+    assert!(stats.partial_fit_one(8., f64::INFINITY).is_err());
+    stats.partial_fit_one(6., 6.)?;
+    assert_eq!(stats.count(), 3);
+    assert_eq!(stats.weight_sum(), 4.);
+    let batch = RegressionStats::from_vectors(&array![3., 3., 4., 6.], &array![1., 1., 5., 6.])?;
+    for metric in [Mae, Pinball(0.9), Mse, Rmse, Mape, R2, ExplainedVariance] {
+        assert!((stats.score(metric)? - batch.score(metric)?).abs() < 1e-14);
+    }
+    let mut multi = RegressionStats::from_batch(&array![[1., 2.]], &array![[1., 1.]])?;
+    assert!(multi.partial_fit_one(3., 0.).is_err());
+    assert_eq!(multi.count(), 1);
+    Ok(())
+}
+
+#[test]
 fn price_each_direction_after_merging() -> Result<()> {
     let mut stats = RegressionStats::from_vectors(&array![1e18], &array![0.])?;
     stats.merge(&RegressionStats::from_vectors(&array![0.], &array![2.])?)?;

@@ -22,6 +22,149 @@ fn report(dir: &Path, args: &[&str]) -> Value {
 }
 
 #[test]
+fn csv_forecasts_reproduce_the_original_traffic_questions() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::copy("examples/traffic.csv", dir.join("input.csv")).unwrap();
+    let result = report(
+        dir,
+        &[
+            "forecast",
+            "input.csv",
+            "--target",
+            "vehicles_per_hour",
+            "--time",
+            "event_s",
+            "--max-gap",
+            "180",
+            "--level-scale",
+            "6000",
+            "--change-scale",
+            "120",
+            "--trace",
+            "trace.csv",
+        ],
+    );
+    let traffic = include_str!("../../benchmarks/fixtures/streams.jsonl")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|p| p["feed"] == "traffic" && !p["forecast"].is_null())
+        .collect::<Vec<_>>();
+    assert_eq!(result["rows"], traffic.len());
+    assert_eq!(result["scored"], 23);
+    assert_eq!(result["warmup"], 12);
+    assert_eq!(result["pending"], 1);
+    let mut trace = csv::Reader::from_path(dir.join("trace.csv")).unwrap();
+    let mut absolute = [0.; 3];
+    let mut squared = [0.; 3];
+    let mut answers = trace.deserialize::<(usize, usize, f64, f64, Option<f64>, f64)>();
+    for (i, pair) in traffic.windows(2).enumerate() {
+        let (issue, answer, y, online, frozen, last) = answers.next().unwrap().unwrap();
+        assert_eq!((issue, answer), (i + 1, i + 2));
+        let forecast = &pair[0]["forecast"];
+        assert_eq!(pair[0]["reading"]["Ok"]["value"], last);
+        assert_eq!(pair[1]["reading"]["Ok"]["value"], y);
+        assert!((forecast["online"].as_f64().unwrap() - online).abs() < 1e-9);
+        assert_eq!(forecast["frozen"].is_null(), frozen.is_none());
+        if let Some(frozen) = frozen {
+            assert!((forecast["frozen"].as_f64().unwrap() - frozen).abs() < 1e-9);
+            for (k, p) in [online, frozen, last].into_iter().enumerate() {
+                absolute[k] += (p - y).abs();
+                squared[k] += (p - y).powi(2);
+            }
+        }
+    }
+    assert!(answers.next().is_none());
+    for (k, name) in ["online", "frozen", "persistence"].into_iter().enumerate() {
+        let score = &result["scores"][name];
+        assert!((score["mae"].as_f64().unwrap() - absolute[k] / 23.).abs() < 1e-10);
+        assert!((score["rmse"].as_f64().unwrap() - (squared[k] / 23.).sqrt()).abs() < 1e-10);
+    }
+}
+
+#[test]
+fn delayed_forecasts_keep_the_issued_model_and_reset_history_at_a_gap() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let args = [
+        "forecast",
+        "series.csv",
+        "--time",
+        "t",
+        "--target",
+        "v",
+        "--max-gap",
+        "1",
+        "--steps",
+        "2",
+        "--warmup",
+        "1",
+        "--eta",
+        "0.5",
+        "--level-scale",
+        "1",
+        "--change-scale",
+        "1",
+    ];
+    let prefix = "v,t\n0,0\n1,1\n2,2\n1,3\n";
+    fs::write(dir.join("series.csv"), prefix).unwrap();
+    let early = report(dir, &args);
+    // Two labels have arrived, but both issues preceded the frozen model.
+    assert_eq!(early["updates"], 2);
+    assert_eq!(early["scores"], Value::Null);
+    assert_eq!(early["latest"]["online"], 1.5);
+    assert_eq!(early["latest"]["frozen"], 2.);
+    fs::write(
+        dir.join("series.csv"),
+        format!("{prefix}4,4\n2,10\n8,11\n4,12\n"),
+    )
+    .unwrap();
+    let full = report(dir, &args);
+    assert_eq!(full["scored"], 2);
+    assert_eq!(full["warmup"], 2);
+    assert_eq!(full["discarded"], 2);
+    assert_eq!(full["pending"], 2);
+    // Row 3 forecast 3 for row 5. After the gap the retained weights
+    // (0.75, 0.75), intercept 1.75 and zero change give 4.5 for row 8.
+    assert_eq!(full["scores"]["online"]["mae"], 0.75);
+    assert_eq!(full["scores"]["online"]["rmse"], 0.625_f64.sqrt());
+    assert_eq!(full["scores"]["frozen"]["mae"], 1.);
+    assert_eq!(full["scores"]["persistence"]["mae"], 2.);
+}
+
+#[test]
+fn invalid_series_never_publish_a_partial_trace_or_overwrite_a_file() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let args = [
+        "forecast",
+        "s.csv",
+        "--time",
+        "t",
+        "--target",
+        "v",
+        "--level-scale",
+        "10",
+        "--change-scale",
+        "2",
+        "--trace",
+        "trace.csv",
+    ];
+    for suffix in ["2,7", "1,7", "3,inf", "3,", "3,NaN", "bad,3"] {
+        fs::write(dir.join("s.csv"), format!("t,v\n1,1\n2,2\n{suffix}\n")).unwrap();
+        assert!(run(dir, &args, false).contains("record 3"));
+        assert!(!dir.join("trace.csv").exists());
+    }
+    fs::write(dir.join("s.csv"), "t,v\n1,1\n2,2\n").unwrap();
+    fs::write(dir.join("trace.csv"), "previous trace").unwrap();
+    run(dir, &args, false);
+    assert_eq!(
+        fs::read_to_string(dir.join("trace.csv")).unwrap(),
+        "previous trace"
+    );
+}
+
+#[test]
 fn ridge_tutorial_scores_held_out_rows_and_resumes_across_processes() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();

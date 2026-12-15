@@ -151,6 +151,15 @@ impl RegressionStats {
         self.merge(&Self::from_batch(y, predicted)?)
     }
 
+    /// Accumulate a single observed value and its prediction with unit weight.
+    /// After the first sample this reuses the single-output summary.
+    pub fn partial_fit_one(&mut self, y: f64, predicted: f64) -> Result<()> {
+        if !y.is_finite() || !predicted.is_finite() {
+            return Err("expected finite observations and predictions");
+        }
+        self.merge_outputs(1, 1., &[Output::observation(y, predicted, 1.)])
+    }
+
     /// A batch with zero weight contributes to the row count but not the
     /// scores. The combined state must have positive mass before scoring.
     pub fn partial_fit_with_sample_weight(
@@ -163,25 +172,30 @@ impl RegressionStats {
     }
 
     pub fn merge(&mut self, other: &Self) -> Result<()> {
-        if other.rows == 0 {
+        self.merge_outputs(other.rows, other.mass, &other.outputs)
+    }
+
+    fn merge_outputs(&mut self, count: usize, weight: f64, outputs: &[Output]) -> Result<()> {
+        if count == 0 {
             return Ok(());
         }
-        if self.rows != 0 && other.outputs.len() != self.outputs.len() {
+        if self.rows != 0 && outputs.len() != self.outputs.len() {
             return Err("inconsistent target count");
         }
         let rows = self
             .rows
-            .checked_add(other.rows)
+            .checked_add(count)
             .ok_or("sample count overflow")?;
-        let mass = self.mass + other.mass;
+        let mass = self.mass + weight;
         if !mass.is_finite() {
             return Err("sample weight overflow");
         }
         if self.mass == 0. {
-            self.outputs.clone_from(&other.outputs);
-        } else if other.mass > 0. {
-            let fraction = other.mass / mass;
-            for (a, &b) in self.outputs.iter_mut().zip(&other.outputs) {
+            self.outputs.clear();
+            self.outputs.extend_from_slice(outputs);
+        } else if weight > 0. {
+            let fraction = weight / mass;
+            for (a, &b) in self.outputs.iter_mut().zip(outputs) {
                 a.merge(b, fraction, self.mass * fraction);
             }
         }
