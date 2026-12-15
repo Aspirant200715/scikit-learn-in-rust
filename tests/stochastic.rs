@@ -39,6 +39,60 @@ fn streaming_predictions_match_averaged_batches_on_strided_rows() -> Result<()> 
 }
 
 #[test]
+fn borrowed_updates_match_the_solver_across_views_rejections_and_batches() -> Result<()> {
+    let rows = array![
+        [0., 9., 2., 4., 1.],
+        [2., 8., 0., 5., -1.],
+        [-3., 7., 1., 6., 0.]
+    ];
+    let x = rows.slice(ndarray::s![.., ..;-2]);
+    let target = array![2., 3., -1.];
+    let plain = SgdOptions {
+        learning_rate: SgdRate::Constant(0.05),
+        penalty: SgdPenalty::None,
+        shuffle: false,
+        ..Default::default()
+    };
+    for (loss, options) in [
+        (SgdLoss::SquaredError, plain),
+        (SgdLoss::Huber(0.2), plain),
+        (SgdLoss::SquaredError, SGDRegressor::default().options),
+    ] {
+        let cfg = SGDRegressor { loss, options };
+        assert!(cfg.partial_fit_one(&[][..], 1.).is_err());
+        assert!(cfg.partial_fit_one(x.row(0), f64::NAN).is_err());
+        let mut stream = cfg.partial_fit_one(x.row(0), target[0])?;
+        let mut general = cfg.partial_fit(&array![[1., 2., 0.]], &array![2.], None)?;
+        for (row, &label) in x.rows().into_iter().zip(&target).skip(1) {
+            for (bad, y) in [
+                (&[0., 1.][..], 0.),
+                (&[1., f64::NAN, 2.], 0.),
+                (&[0., 1., 2.], f64::INFINITY),
+                (&[2., 1., 1e300], 2.),
+            ] {
+                assert!(stream.partial_fit_one(bad, y).is_err());
+                assert_eq!(stream.coef, general.coef);
+                assert_eq!(stream.intercept, general.intercept);
+                assert_eq!(stream.samples_seen(), general.samples_seen());
+            }
+            stream.partial_fit_one(row, label)?;
+            let owned = row.to_owned().insert_axis(Axis(0));
+            general.partial_fit(&owned, &array![label], Some(&array![1.]))?;
+        }
+        let batch = x.to_owned();
+        stream.partial_fit(&batch, &target, None)?;
+        general.partial_fit(&batch, &target, None)?;
+        stream.partial_fit_one(&[0., -0.2, 1.], 0.3)?;
+        general.partial_fit(&array![[0., -0.2, 1.]], &array![0.3], Some(&array![1.]))?;
+        assert_eq!(stream.coef, general.coef);
+        assert_eq!(stream.intercept, general.intercept);
+        assert_eq!(stream.samples_seen(), 7);
+        assert_eq!(stream.stop_reason(), SolverStop::PartialFit);
+    }
+    Ok(())
+}
+
+#[test]
 fn dense_singletons_preserve_column_order_and_resume_after_errors() -> Result<()> {
     // Positive stride two, reversed features and ordinary contiguous rows.
     let storage = array![[1., 90., -2., 80., 3., 70.]];

@@ -245,13 +245,13 @@ struct Experiment {
 
 impl Experiment {
     fn process(&mut self, stats: &mut Counters, due: Option<Instant>) -> Result<()> {
-        let (x, y) = self.stream.sample();
+        let (x, y) = self.stream.draw();
         let start = Instant::now();
         let prediction = self.learner.predict(&x)?;
         stats.predict.record(start.elapsed());
-        stats.sse += (prediction - y[0]).powi(2);
+        stats.sse += (prediction - y).powi(2);
         let start = Instant::now();
-        self.learner.learn(&x, &y, WARMUP)?;
+        self.learner.learn(&x, y, WARMUP)?;
         let done = Instant::now();
         stats.update.record(done - start);
         if let Some(due) = due {

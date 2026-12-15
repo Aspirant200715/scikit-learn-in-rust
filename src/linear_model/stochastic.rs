@@ -5,7 +5,7 @@ use crate::{
     Array1, Axis, Labels, Matrix, Result, Vector, argmax, csr::Features,
     logit::binary_probabilities, mt19937::Mt19937,
 };
-use ndarray::linalg::general_mat_vec_mul;
+use ndarray::{ArrayView1, linalg::general_mat_vec_mul};
 use rayon::prelude::*;
 
 mod optimizer;
@@ -130,6 +130,50 @@ impl std::ops::Deref for SgdRegressorFit {
 }
 
 impl SGDRegressor {
+    /// Start an online regression with one dense observation and its label.
+    /// Accepts a slice or an ndarray row. Continue with the fitted model's
+    /// [`partial_fit_one`](SgdRegressorFit::partial_fit_one) or a batch.
+    ///
+    /// ```
+    /// use sklearn_rust::linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate};
+    /// let options = SgdOptions {
+    ///     learning_rate: SgdRate::Constant(0.05),
+    ///     penalty: SgdPenalty::None,
+    ///     ..Default::default()
+    /// };
+    /// let estimator = SGDRegressor { options, ..Default::default() };
+    /// let mut model = estimator.partial_fit_one(&[1., 0.], 2.)?;
+    /// let next = [0., 1.];
+    /// let prediction = model.predict_one(&next)?;
+    /// assert_eq!(prediction, 0.1);
+    /// model.partial_fit_one(&next, 3.)?;
+    /// assert_eq!(model.samples_seen(), 2);
+    /// # Ok::<(), &'static str>(())
+    /// ```
+    pub fn partial_fit_one<'a>(
+        &self,
+        row: impl Into<ArrayView1<'a, f64>>,
+        target: f64,
+    ) -> Result<SgdRegressorFit> {
+        self.train_one(row.into(), target, None)
+    }
+
+    fn train_one(
+        &self,
+        row: ArrayView1<'_, f64>,
+        target: f64,
+        previous: Option<&State>,
+    ) -> Result<SgdRegressorFit> {
+        let x = row.to_owned().insert_axis(Axis(0));
+        self.train(
+            (&x).into(),
+            &Vector::from_elem(1, target),
+            None,
+            previous,
+            true,
+        )
+    }
+
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<SgdRegressorFit> {
         self.train(x.into(), y, None, None, false)
     }
@@ -182,6 +226,25 @@ impl SGDRegressor {
     }
 }
 impl SgdRegressorFit {
+    /// Learn one unweighted dense observation. A rejected observation leaves
+    /// the fitted model and sample count intact.
+    ///
+    /// With squared loss, constant rate, no penalty and no averaging, ordinary
+    /// updates reuse fitted storage. Other configurations and extreme values
+    /// use the general one-row solver. For sparse rows or sample weights use
+    /// [`partial_fit`](Self::partial_fit).
+    pub fn partial_fit_one<'a>(
+        &mut self,
+        row: impl Into<ArrayView1<'a, f64>>,
+        target: f64,
+    ) -> Result<()> {
+        let row = row.into();
+        if !self.try_dense(row, target) {
+            *self = self.config.train_one(row, target, Some(&self.state))?;
+        }
+        Ok(())
+    }
+
     pub fn partial_fit<'a>(
         &mut self,
         x: impl Into<Features<'a>>,

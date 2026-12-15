@@ -1,10 +1,7 @@
 //! A single ordered SGD pass, shared by the stream experiments and reference tests.
-use anyhow::{Error, Result, ensure};
+use anyhow::{Error, Result};
 use rand::{Rng, SeedableRng, rngs::StdRng};
-use sklearn_rust::{
-    Matrix, Vector, array,
-    linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate, SgdRegressorFit},
-};
+use sklearn_rust::linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate, SgdRegressorFit};
 
 pub mod sparse;
 
@@ -47,11 +44,6 @@ impl Signal {
         let noise = self.rng.random_range(-0.02..0.02);
         ([u, v], 0.25 + sign * 2. * u - 0.5 * v + noise)
     }
-
-    pub fn sample(&mut self) -> (Matrix, Vector) {
-        let ([u, v], y) = self.draw();
-        (array![[u, v]], array![y])
-    }
 }
 
 /// The snapshot is an independent copy taken after exactly `warmup` labels.
@@ -83,22 +75,27 @@ impl Learner {
             .map_or(0, SgdRegressorFit::samples_seen)
     }
 
-    pub fn predict(&self, x: &Matrix) -> Result<f64> {
-        self.online.as_ref().map_or(Ok(0.), |fit| predict(fit, x))
+    pub fn predict(&self, x: &[f64]) -> Result<f64> {
+        self.online
+            .as_ref()
+            .map_or(Ok(0.), |fit| fit.predict_one(x).map_err(Error::msg))
     }
 
-    pub fn frozen(&self, x: &Matrix) -> Result<Option<f64>> {
-        self.frozen.as_ref().map(|fit| predict(fit, x)).transpose()
+    pub fn frozen(&self, x: &[f64]) -> Result<Option<f64>> {
+        self.frozen
+            .as_ref()
+            .map(|fit| fit.predict_one(x))
+            .transpose()
+            .map_err(Error::msg)
     }
 
-    pub fn learn(&mut self, x: &Matrix, y: &Vector, warmup: usize) -> Result<()> {
-        ensure!(x.nrows() == 1, "expected a single online example");
+    pub fn learn(&mut self, x: &[f64], y: f64, warmup: usize) -> Result<()> {
         if let Some(model) = &mut self.online {
-            model.partial_fit(x, y, None).map_err(Error::msg)?;
+            model.partial_fit_one(x, y).map_err(Error::msg)?;
         } else {
             self.online = Some(
                 regressor(self.rate)
-                    .partial_fit(x, y, None)
+                    .partial_fit_one(x, y)
                     .map_err(Error::msg)?,
             );
         }
@@ -121,9 +118,4 @@ pub fn regressor(rate: f64) -> SGDRegressor {
         },
         ..Default::default()
     }
-}
-
-fn predict(model: &SgdRegressorFit, x: &Matrix) -> Result<f64> {
-    ensure!(x.nrows() == 1, "expected one row for a prediction");
-    model.predict_one(x.row(0)).map_err(Error::msg)
 }

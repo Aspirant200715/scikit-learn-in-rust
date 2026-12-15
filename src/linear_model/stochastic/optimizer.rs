@@ -2,6 +2,7 @@
 //! averaging it both take constant work apart from the current row.
 use super::{LinearModel, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop};
 use crate::{Result, Vector, csr::Features, logit::likelihood, mt19937::Mt19937};
+use ndarray::ArrayView1;
 
 const SPARSE_BIAS_RATE: f64 = 0.01;
 const GRADIENT_LIMIT: f64 = 1e12;
@@ -115,33 +116,40 @@ impl State {
 }
 
 impl super::SgdRegressorFit {
+    fn single_rate(&self, width: usize, target: f64) -> Option<f64> {
+        let cfg = self.config.options;
+        let SgdRate::Constant(eta) = cfg.learning_rate else {
+            return None;
+        };
+        (self.config.loss == SgdLoss::SquaredError
+            && cfg.penalty == SgdPenalty::None
+            && cfg.average.is_none()
+            && width == self.state.last.coef.len()
+            && target.is_finite()
+            && self.state.seen < usize::MAX)
+            .then_some(eta)
+    }
+
     // Return false *before writing anything* to use the general solver,
     // including its validation and overflow errors.
     pub(super) fn try_single_row(&mut self, x: Features<'_>, y: &Vector) -> bool {
-        let cfg = self.config.options;
-        let SgdRate::Constant(eta) = cfg.learning_rate else {
+        if y.len() != 1 || x.shape().0 != 1 {
+            return false;
+        }
+        match x {
+            Features::Dense(x) => self.try_dense(x.row(0), y[0]),
+            Features::Sparse(x) => self
+                .single_rate(x.shape().1, y[0])
+                .is_some_and(|eta| self.single_step(|| x.row(0), y[0], eta, SPARSE_BIAS_RATE)),
+        }
+    }
+
+    pub(super) fn try_dense(&mut self, row: ArrayView1<'_, f64>, target: f64) -> bool {
+        let Some(eta) = self.single_rate(row.len(), target) else {
             return false;
         };
-        if self.config.loss != SgdLoss::SquaredError
-            || cfg.penalty != SgdPenalty::None
-            || cfg.average.is_some()
-            || x.shape() != (1, self.state.last.coef.len())
-            || y.len() != 1
-            || !y[0].is_finite()
-            || self.state.seen == usize::MAX
-        {
-            return false;
-        }
-
-        match x {
-            Features::Dense(row) => {
-                if row.iter().any(|v| !v.is_finite()) {
-                    return false;
-                }
-                self.single_step(|| row.iter().copied().enumerate(), y[0], eta, 1.)
-            }
-            Features::Sparse(row) => self.single_step(|| row.row(0), y[0], eta, SPARSE_BIAS_RATE),
-        }
+        row.iter().all(|v| v.is_finite())
+            && self.single_step(|| row.iter().copied().enumerate(), target, eta, 1.)
     }
 
     fn single_step<I: Iterator<Item = (usize, f64)>>(

@@ -5,7 +5,6 @@ use crate::streams::{Reading, write_new};
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use sklearn_bench::online::Learner;
-use sklearn_rust::{Matrix, array};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::Path,
@@ -107,7 +106,7 @@ pub(in crate::streams) struct Report {
 fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Result<Comparison> {
     let mut learner = Learner::with_rate(RATE);
     let mut previous: Option<Reading> = None;
-    let mut pending: VecDeque<(usize, Matrix)> = VecDeque::new();
+    let mut pending: VecDeque<(usize, [f64; 2])> = VecDeque::new();
     let mut issues: Vec<Issue> = vec![];
     let mut answers = BTreeSet::new();
     let mut residuals = vec![];
@@ -149,10 +148,9 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
                 answers.insert(r.event_s);
                 residuals.push([issue.online, frozen, issue.persistence].map(|p| p - r.value));
             }
-            learner.learn(&x, &array![r.value - issue.persistence], WARMUP)?;
+            learner.learn(&x, r.value - issue.persistence, WARMUP)?;
         }
-        let [level, delta] = feed.features(r.value, change);
-        let x = array![[level, delta]];
+        let x = feed.features(r.value, change);
         let issue = Issue {
             issue_minute: poll.minute,
             source_s: r.event_s,

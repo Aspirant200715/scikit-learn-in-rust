@@ -60,16 +60,16 @@ fn scenario(rate: f64, seed: u64) -> Result<Report> {
     for offset in (0..2 * SHIFT).step_by(BLOCK) {
         let mut sse = [0.; 3];
         for _ in 0..BLOCK {
-            let (x, y) = stream.sample();
+            let (x, y) = stream.draw();
             if offset >= WARMUP {
                 let online = learner.predict(&x)?;
                 let frozen = learner.frozen(&x)?.context("missing snapshot")?;
                 for (sum, p) in sse.iter_mut().zip([online, frozen, previous]) {
-                    *sum += (p - y[0]).powi(2);
+                    *sum += (p - y).powi(2);
                 }
             }
-            learner.learn(&x, &y, WARMUP)?;
-            previous = y[0];
+            learner.learn(&x, y, WARMUP)?;
+            previous = y;
         }
         if offset >= WARMUP {
             let [online_rmse, frozen_rmse, persistence_rmse] =

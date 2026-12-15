@@ -4,7 +4,6 @@ use super::{Errors, Feed, Point, Poll, RATE, Track, development_input, errors, e
 use crate::streams::{Reading, write_new};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
-use sklearn_rust::array;
 use std::{collections::VecDeque, path::Path};
 
 pub(in crate::streams) const FROM: u32 = 180;
@@ -100,7 +99,7 @@ fn replay(polls: &[Poll], minutes: u32, from: u32) -> Result<Vec<Matched>> {
     let mut original = evaluate_feed(feed, minutes, polls, RATE)?
         .timeline
         .into_iter();
-    let mut model = Track::default();
+    let mut model = Track::<3>::default();
     let mut history = History::default();
     let mut previous = None;
     let mut matched = vec![];
@@ -120,7 +119,7 @@ fn replay(polls: &[Poll], minutes: u32, from: u32) -> Result<Vec<Matched>> {
                 past = history.push(r, reset);
                 let [level, delta] = feed.features(r.value, change);
                 let extra = past.map_or(0., |p| ((r.value - p.value) / 120.).clamp(-1., 1.));
-                array![[level, delta, extra]]
+                [level, delta, extra]
             },
         )?;
         if step.forecast.is_none() {

@@ -374,14 +374,18 @@ fn sgd_mixed_singletons_and_shuffled_batches() -> PyResult<()> {
                 reg.call_method1("partial_fit", (&xp, yb.clone().into_pyarray(py)))?;
                 svm.call_method1("partial_fit", (&xp,))?;
                 if let Some(m) = &mut native {
-                    m.partial_fit(&xb, &yb, None).unwrap();
+                    if rows.len() == 1 {
+                        m.partial_fit_one(xb.row(0), yb[0]).unwrap();
+                    } else {
+                        m.partial_fit(&xb, &yb, None).unwrap();
+                    }
                 } else {
                     native = Some(
                         SGDRegressor {
                             options,
                             ..Default::default()
                         }
-                        .partial_fit(&xb, &yb, None)
+                        .partial_fit_one(xb.row(0), yb[0])
                         .unwrap(),
                     );
                 }

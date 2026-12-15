@@ -101,16 +101,17 @@ fn online_and_frozen_forecasts_through_drift() -> PyResult<()> {
             let mut native = Learner::with_rate(rate);
             let mut signal = Signal::with_seed(seed);
             for i in 0..2048 {
-                let (x, y) = signal.sample();
+                let (row, target) = signal.draw();
+                let x = array![[row[0], row[1]]];
                 let (online, frozen) = upstream.predictions(&x)?;
-                close(native.predict(&x).unwrap(), online);
-                let fixed = native.frozen(&x).unwrap();
+                close(native.predict(&row).unwrap(), online);
+                let fixed = native.frozen(&row).unwrap();
                 assert_eq!(fixed.is_some(), i >= 512);
                 if i >= 512 {
                     close(fixed.unwrap(), frozen.unwrap());
                 }
-                native.learn(&x, &y, 512).unwrap();
-                upstream.learn(&x, &y, 512)?;
+                native.learn(&row, target, 512).unwrap();
+                upstream.learn(&x, &array![target], 512)?;
                 assert_eq!(native.updates(), upstream.count);
             }
         }

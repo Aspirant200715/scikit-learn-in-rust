@@ -2,7 +2,6 @@ use super::feeds::{Failure, Feed, Reading};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use sklearn_bench::online::Learner;
-use sklearn_rust::{Matrix, array};
 use std::{collections::VecDeque, time::Instant};
 
 pub(super) const WARMUP: usize = 12;
@@ -45,8 +44,8 @@ pub(super) struct Forecast {
     pub update_ns: Option<u64>,
 }
 
-struct Pending {
-    x: Matrix,
+struct Pending<const N: usize> {
+    x: [f64; N],
     base: Reading,
     forecast: Forecast,
 }
@@ -79,9 +78,9 @@ pub(super) struct Score {
 }
 
 #[derive(Default)]
-pub(super) struct Track {
+pub(super) struct Track<const N: usize = 2> {
     previous: Option<Reading>,
-    pending: VecDeque<Pending>,
+    pending: VecDeque<Pending<N>>,
     learner: Learner,
 }
 
@@ -93,6 +92,20 @@ impl Track {
         }
     }
 
+    pub fn observe(
+        &mut self,
+        feed: Feed,
+        reading: Result<Reading, Failure>,
+        received_ms: i64,
+        issue_time: impl FnOnce() -> Result<i64>,
+    ) -> Result<Step> {
+        self.observe_with_features(feed, reading, received_ms, issue_time, |r, change, _| {
+            feed.features(r.value, change)
+        })
+    }
+}
+
+impl<const N: usize> Track<N> {
     fn status(&self, feed: Feed, reading: Result<Reading, Failure>, now: i64) -> Status {
         let r = match reading {
             Ok(r) if feed.valid(r) => r,
@@ -117,19 +130,6 @@ impl Track {
         Status::Accepted
     }
 
-    pub fn observe(
-        &mut self,
-        feed: Feed,
-        reading: Result<Reading, Failure>,
-        received_ms: i64,
-        issue_time: impl FnOnce() -> Result<i64>,
-    ) -> Result<Step> {
-        self.observe_with_features(feed, reading, received_ms, issue_time, |r, change, _| {
-            let [level, delta] = feed.features(r.value, change);
-            array![[level, delta]]
-        })
-    }
-
     // A feature experiment can see the current accepted reading, the last
     // change and the gap flag. Eligibility and delayed updates stay shared.
     pub fn observe_with_features(
@@ -138,7 +138,7 @@ impl Track {
         reading: Result<Reading, Failure>,
         received_ms: i64,
         issue_time: impl FnOnce() -> Result<i64>,
-        features: impl FnOnce(Reading, f64, bool) -> Matrix,
+        features: impl FnOnce(Reading, f64, bool) -> [f64; N],
     ) -> Result<Step> {
         let mut step = Step {
             status: self.status(feed, reading, received_ms),
@@ -178,9 +178,9 @@ impl Track {
                         errors: predictions.map(|v| v - r.value),
                     });
                 }
-                let y = array![r.value - old.base.value];
+                let y = r.value - old.base.value;
                 let start = Instant::now();
-                self.learner.learn(&old.x, &y, WARMUP)?;
+                self.learner.learn(&old.x, y, WARMUP)?;
                 update_ns = Some(start.elapsed().as_nanos() as u64);
             } else {
                 step.late = true;
