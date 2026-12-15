@@ -1574,24 +1574,35 @@ the first and last `floor(window count / 4)` windows.
 | Run | Windows | Completed | Dropped | Late | On time | Completed/s | Peak RSS MiB |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Unpaced · 30 s | 6 | 19,019,478 | — | — | — | 633,982.45 | 7.594 |
+| Original · 9 h | 108 | 32,358,940 | 41,060 | 6,562 | 99.8530% | 998.73 | 7.406 |
 | Ordered update · 6 h | 72 | 21,563,740 | 36,260 | 3,218 | 99.8172% | 998.32 | 7.609 |
 
 | Run · clock | p50 | p95 | p99 | Maximum | Worst window p99 |
 |---|---:|---:|---:|---:|---:|
 | Unpaced · predict (ns) | 41 | 42 | 42 | 14,496,167 | 42 |
 | Unpaced · update (ns) | 1,311 | 1,503 | 1,759 | 59,681,875 | 2,623 |
+| Original · predict (ns) | 42 | 503 | 1,887 | 69,176,458 | 3,007 |
+| Original · update (ns) | 1,855 | 4,991 | 11,007 | 145,154,709 | 41,983 |
+| Original · scheduled response (ms) | 3.604 | 4.981 | 7.995 | 203.184 | 18.874 |
 | Ordered · predict (ns) | 42 | 463 | 2,431 | 96,393,250 | 3,583 |
 | Ordered · update (ns) | 85 | 1,343 | 4,607 | 131,627,917 | 7,295 |
 | Ordered · scheduled response (ms) | 3.670 | 4.981 | 8.651 | 154.630 | 19.399 |
 
-Every individual and pooled RMSE in these two recordings matched the
-scalar calculation exactly. Over six hours, median window-end RSS went
-from **6.203 to 6.156 MiB** (18 windows at each end), with 21,456 memory
-samples overall. The process missed 39,478 of 21,600,000 deadlines.
-34 windows had misses. In [window 55](optimized/windows.jsonl#L55)
-alone, 13,260 rows were dropped and 1,254 completed late. Its response
-p99 was still under 20 ms: the dropped rows never entered the histogram.
-That is why the on-time fraction uses **every offer** as its denominator.
+The scalar replay matched all **186 window RMSEs** and all three pooled
+RMSEs exactly on the recording host. The paced processes ran for
+32,400.001 and 21,600.003 elapsed seconds. Median window-end RSS was
+slightly lower in the last quarter of each run:
+
+| Run | Windows per quarter | First → last median MiB | RSS samples | Windows with misses | Missed / offered |
+|---|---:|---:|---:|---:|---:|
+| Original | 27 | 5.172 → 5.094 | 32,184 | 55 / 108 | 47,622 / 32,400,000 |
+| Ordered | 18 | 6.203 → 6.156 | 21,456 | 34 / 72 | 39,478 / 21,600,000 |
+
+Look at [original window 70](paced/windows.jsonl#L70). Response p99
+was 18.874 ms, inside the 20 ms deadline. Yet 11,460 rows were dropped
+and 1,607 completed late. More than 4% of the 300,000 offers missed the
+deadline. The histogram cannot tell you that: it includes only completed
+rows. This is why the on-time fraction uses **every offer**.
 
 ### Faster updates and the scheduler
 
@@ -1632,6 +1643,37 @@ survives. See the [independent log check](../../benchmarks/tests/stream_archive/
 and `common_window_span` and `paired_deadline_delta` in
 [Lean](../../proofs/Streaming.lean). These are descriptive comparisons:
 adjacent windows can be affected by the same pause.
+
+#### What happened during the shared hours?
+
+**Updates finished faster in all 71 pairs, while the median change in
+scheduled response p99 was zero.** The two UTC end clocks differed from
+their schedules by 357 and 236 ms. The ordered windows began 108.385 s
+later than their partners, sharing 191.615 of every 300 s. Each side
+offered 21,300,000 rows in the matched windows.
+
+| Build · windows | Dropped | Late | Missed | On time | Completed/s | Median window p99 · predict / update / response (ns) |
+|---|---:|---:|---:|---:|---:|---:|
+| Original · 17–87 | 34,720 | 5,817 | 40,537 | 99.809685% | 998.370 | 1,855 / 9,983 / 4,980,735 |
+| Ordered · 2–72 | 34,400 | 3,011 | 37,411 | 99.824362% | 998.385 | 2,175 / 4,223 / 4,980,735 |
+
+| Ordered minus original | Median paired change | Range from bin rounding | Lower / tied / higher |
+|---|---:|---:|---:|
+| Missed offers | 0 | Exact count | 21 / 34 / 16 |
+| Prediction p99 (ns) | +416 | +353 to +447 | 3 / 1 / 67 |
+| Update p99 (ns) | −5,632 | −5,695 to −5,377 | 71 / 0 / 0 |
+| Scheduled response p99 (ns) | 0 | −131,071 to +131,071 | 21 / 37 / 13 |
+
+The **total** fell by 3,126 misses: 320 fewer drops and 2,806 fewer
+late completions. A zero median can hide large changes in both directions.
+Try **Biggest gap in misses** in the inspector. Pair 55 compares
+[7,811 misses](paced/windows.jsonl#L71) with [5,993](optimized/windows.jsonl#L56),
+a decrease of 1,818. Step back to pair 54. The same comparison goes
+from [13,067](paced/windows.jsonl#L70) to [14,514](optimized/windows.jsonl#L55),
+an increase of 1,447. Both pairs had faster updates. The full runs cover
+different hours, which is why comparing their overall percentages gives
+a different impression. The next experiment measures variation even
+between copies of a single build.
 
 ### Do identical programs meet the same deadlines?
 

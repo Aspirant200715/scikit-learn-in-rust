@@ -949,6 +949,9 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const logs = await Promise.all(['paced','optimized'].map(async name =>
                 (await (await fetch(name+'/windows.jsonl')).text()).trim().split('\n').map(s => JSON.parse(s))));
             const gap = Math.max(...matches.map(r => Math.abs(r.delta.misses)));
+            const totalChange = matches.reduce((n, r) => n + r.delta.misses, 0);
+            if (!el('matched-misses').textContent.includes(`Total change: ${formatDelta(totalChange)} rows`))
+                throw Error('wrong total across matched windows');
             if (+el('match-index').max !== matches.length || el('match-jump').disabled !== (gap===0))
                 throw Error('wrong match count or largest gap');
             for (const [metric, stats] of Object.entries(deltas)) {
@@ -1138,6 +1141,20 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             for(const name of ['paced','optimized','unpaced']) {
                 select('run', name);
                 const report = await json(name+'/report.json');
+                const windows = logs[['paced','optimized'].indexOf(name)];
+                const quarters = el('memory-quarters').textContent;
+                if (windows) {
+                    const misses = windows.reduce((n,w) => n+w.late+w.dropped, 0);
+                    if (!el('deadlines').textContent.startsWith(misses.toLocaleString('en-US')+' of '))
+                        throw Error('missed offer count '+name);
+                    const q = Math.floor(windows.length/4);
+                    for(const group of [windows.slice(0,q),windows.slice(-q)]) {
+                        const rss = group.map(w=>w.end_bytes).sort((a,b)=>a-b);
+                        const middle = (rss[(q-1)>>1]+rss[q>>1])/2097152;
+                        if (q && !quarters.includes(middle.toFixed(3)+' MiB'))
+                            throw Error('wrong median quarter memory '+name);
+                    }
+                } else if (quarters) throw Error('stale paced memory on unpaced run');
                 if(el('windows').rows.length !== Math.ceil(report.total.until_s/report.window_seconds) ||
                     el('latencies').rows.length !== (name === 'unpaced' ? 2 : 3) ||
                     !el('load-error').textContent.includes(report.total.online_rmse.toFixed(5)) ||

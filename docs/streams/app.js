@@ -857,6 +857,12 @@ function compareResets({scenarios, warmup, shift_after: shift, threshold, window
   return render;
 }
 
+function median(values) {
+  const sorted = values.toSorted((a, b) => a - b);
+  const mid = sorted.length / 2;
+  return (sorted[Math.floor(mid)] + sorted[Math.ceil(mid) - 1]) / 2;
+}
+
 function loadTest(runs) {
   const metrics = {
     memory: w => w.end_bytes / 2 ** 20,
@@ -885,8 +891,14 @@ function loadTest(runs) {
     text('throughput', `${number(t.completed)} rows in ${number(t.elapsed_ns / 1e9, 3)} s · ${number(t.rows_per_second, 2)} rows/s including generation, scoring, timing and any scheduled waits.`);
     text('load-error', `Online RMSE: ${number(t.online_rmse, 5)} on completed rows. Here the rule flips every ${number(report.flip_every)} processed examples. Dropped work has no prediction and contributes no error.`);
     text('memory', `RSS: ${mib(base)} MiB after warm-up → ${mib(t.end_bytes)} MiB at the end. Peak sampled: ${mib(t.peak_bytes)} MiB across ${number(t.rss_samples)} samples. Sampling can miss short spikes.`);
+    const quarter = Math.floor(windows.length / 4);
+    const typical = group => number(median(group.map(w => w.end_bytes)) / 2 ** 20, 3);
+    text('memory-quarters', paced && quarter
+      ? `Median RSS at window ends: ${typical(windows.slice(0, quarter))} MiB over the first ${quarter} windows and ${typical(windows.slice(-quarter))} MiB over the last ${quarter}.`
+      : '');
+    const offered = t.completed + t.dropped;
     text('deadlines', paced ?
-      `20 rows were due every ${report.period_ms} ms. ${number(t.late)} completed at or after the next deadline. ${number(t.dropped)} more were dropped because their group was already a full period late. Dropped rows have no latency.` :
+      `${number(t.dropped + t.late)} of ${number(offered)} offered rows missed the ${report.period_ms} ms deadline. ${number(t.late)} finished late. ${number(t.dropped)} more were dropped because their group was already a full period late. Dropped rows have no latency.` :
       'There is no deadline in this run. The processing loop works as fast as it can. Its rate is specific to this two-feature workload and machine.');
     text('system', `${report.system} · ${stamp(report.start_ms)} to ${stamp(report.end_ms)} UTC. Background work can affect these times.`);
     el('latencies').replaceChildren();
@@ -924,6 +936,8 @@ function compareLoad({matched, baseline:report}, original, optimized) {
     Math.abs(r.delta.misses) > Math.abs(rows[i].delta.misses) ? j : i, 0);
   jump.disabled = rows[largest].delta.misses === 0;
   const signed = x => (x > 0 ? '+' : '') + number(x, Number.isInteger(x) ? 0 : 1);
+  const missCount = run => run.dropped + run.late;
+  text('matched-misses', `Across ${number(baseline.completed + baseline.dropped)} offers per build, the original missed ${number(missCount(baseline))} deadlines and the optimized build missed ${number(missCount(candidate))}. Total change: ${signed(missCount(candidate) - missCount(baseline))} rows.`);
   function render() {
     if (!panel.open) return;
     const i = +slider.value - 1, {baseline:a, candidate:b, delta} = rows[i];
@@ -1079,11 +1093,6 @@ function onlineTimings(files) {
 
 function compareTrials(studies) {
   const policy = el('wait-pair'), length = el('wait-length');
-  const median = values => {
-    const sorted = values.toSorted((a, b) => a - b);
-    const mid = sorted.length / 2;
-    return (sorted[Math.floor(mid)] + sorted[Math.ceil(mid) - 1]) / 2;
-  };
   // The reported value stays in the original bin even if capped at
   // the measured maximum. Integers here are nanoseconds, as in Rust.
   function floor({completed, response_ns:{p99}}) {

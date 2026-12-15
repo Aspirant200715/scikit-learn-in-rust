@@ -543,8 +543,9 @@ cargo xtask streams intervals</code></pre>
         </div>
         <svg id="history" role="img" aria-label="Selected metric by measurement window"></svg>
         <p id="throughput"></p>
-        <p class="note" id="load-error"></p>
-        <p class="note" id="memory"></p>
+      <p class="note" id="load-error"></p>
+      <p class="note" id="memory"></p>
+      <p class="note" id="memory-quarters"></p>
       </div>
       <div class="split">
         <div>
@@ -588,6 +589,7 @@ cargo xtask streams intervals</code></pre>
         <thead><tr><th>Build</th><th>Predict µs</th><th>Update µs</th><th>Response ms</th><th>On time</th></tr></thead>
         <tbody id="paired"></tbody>
       </table>
+      <p id="matched-misses"></p>
       <p class="note">The optimized version skips random shuffling work on ordered updates. Both processes shared a machine with other work. A quicker update can still finish late if the process wakes up late.</p>
       <details id="match-panel">
         <summary>Did faster calls and fewer misses happen together?</summary>
@@ -617,6 +619,7 @@ cargo xtask streams intervals</code></pre>
           <tbody id="match-values"></tbody>
         </table>
         <p id="match-answer" aria-live="polite"></p>
+        <p>Try <strong>Biggest gap in misses</strong>, then move back one pair. Which version missed fewer deadlines? Now select update p99. Did that comparison switch direction too?</p>
         <p class="note">A miss means a late completion or a dropped row. Dropped rows never enter a latency histogram. A window with no completions still counts toward misses. The ranges cover histogram rounding only. Neighboring windows can share a slowdown and the two schedules overlap only partly.</p>
         <p class="files"><a href="load-comparison.json" download>All pairs and whole runs ↓</a><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#faster-updates-and-the-scheduler">How were windows matched? ↗</a></p>
         <pre><code>cargo xtask streams compare-load docs/streams/paced docs/streams/optimized</code></pre>
