@@ -201,6 +201,24 @@
         <p id="tradeoff"></p>
         <p class="note">The final errors are close. A larger step can also make the learner more sensitive to noise. These draws change the sample, not the type of drift. <a href="drift-seeds.json">Inspect all 32 pairs</a>.</p>
       </details>
+      <details id="batch-panel" hidden>
+        <summary>What if the answers come in batches?</summary>
+        <p>Imagine measuring one item at a time but waiting for the lab to return a whole tray of results. The first forecast in a tray has all previous labels. The last one is missing every earlier result in that tray.</p>
+        <div class="controls">
+          <label>Answers per delivery <select id="batch-size"></select></label>
+          <label>Draw <select id="batch-seed"><option value="">Median across seeds</option></select></label>
+        </div>
+        <p class="key"><b>Delayed</b><i>Immediate</i>RMSE · log scale</p>
+        <svg id="batch-plot" role="img" aria-label="Error for delayed labels and immediate labels across the same 64-row windows"></svg>
+        <table>
+          <caption>RMSE · rows forecast before recovery</caption>
+          <thead><tr><th>Labels</th><th>Before</th><th>Shock</th><th>End</th><th>Rows</th></tr></thead>
+          <tbody id="batch-scores"></tbody>
+        </table>
+        <p id="batch-missing"></p>
+        <p id="batch-result"></p>
+        <p class="note">The models have exactly the same weights after each delivery. Predictions already made cannot benefit from those updates. Try moving the first delivery from 64 to 32: now the rule flips halfway through a tray. Recovery counts predictions since the flip, even if the scores became available later. <a href="drift-batches.json" download>All five schedules ↓</a></p>
+      </details>
     </section>
 
     <!-- end offline lesson -->
@@ -385,7 +403,8 @@ cargo xtask streams traffic
 cargo xtask streams horizon
 cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
 cargo xtask streams drift
-cargo xtask streams drift --repeat-seeds</code></pre>
+cargo xtask streams drift --repeat-seeds
+cargo xtask streams drift --batches</code></pre>
       <p>The <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/stream_reference.rs">reference test</a> uses scikit-learn 1.10.0 through PyO3. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/proofs/Streaming.lean">Lean</a> checks the training prefix and exact error and update identities. The proofs don’t cover Rust code or floating-point rounding.</p>
       <pre><code>cargo xtask reference stream_reference
 lake build</code></pre>

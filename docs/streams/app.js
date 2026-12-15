@@ -321,6 +321,37 @@ function compareSeeds({draws, medians, lower_shock, lower_end, faster_recovery, 
   render();
 }
 
+function compareDelivery({schedules, warmup, shift_after: flip, window: size}) {
+  const panel = el('batch-panel'), batch = el('batch-size'), seed = el('batch-seed');
+  const immediate = schedules[0], shock = (flip - warmup) / size;
+  schedules.forEach(({batch: n, first}, i) => {
+    if (i) batch.add(new Option(n === first ? `${n}` : `${n} · first ${first}`, i));
+  });
+  for (const draw of immediate.draws) seed.add(new Option(`Seed ${draw.seed}`, draw.seed));
+  batch.value = String(schedules.findIndex(s => s.batch === size && s.first === size));
+  function render() {
+    if (!panel.open) return;
+    const delayed = schedules[batch.value];
+    el('batch-scores').replaceChildren();
+    const series = [delayed, immediate].map((s, i) => {
+      const draw = s.draws.find(d => d.seed === Number(seed.value));
+      const values = draw ? draw.rmse : s.median_rmse;
+      const recovery = draw ? draw.recovered_after : s.median_recovery;
+      const cells = [values[shock-1], values[shock], values.at(-1)].map(x => number(x, 4));
+      row('batch-scores', [i ? 'Now' : 'Later', ...cells, recovery ?? '—'], !i);
+      return values;
+    });
+    chart('batch-plot', series[0].map((_,i) => warmup + (i+1)*size), series,
+      {label:x => `Row ${x}`, cursor:shock, flip, log:true});
+    text('batch-missing', `${delayed.deliveries} deliveries after warm-up. Each forecast lacked ${number(delayed.mean_missing_labels, 2)} previous labels on average.`);
+    const [q1, mid, q3] = delayed.shock_change;
+    text('batch-result', `Across ${delayed.draws.length} paired seeds, the median change in shock RMSE was ${number(mid,4)} [${number(q1,4)}, ${number(q3,4)}]. Delayed error was higher in ${delayed.higher} and lower in ${delayed.lower}. Unrecovered: ${delayed.unrecovered}.`);
+  }
+  panel.hidden = false;
+  panel.ontoggle = batch.onchange = seed.onchange = render;
+  return render;
+}
+
 function loadTest(runs) {
   const metrics = {
     memory: w => w.end_bytes / 2 ** 20,
@@ -484,16 +515,16 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, burst] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, burst, batches] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'bursts.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'bursts.json', 'drift-batches.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
   compareTrials({short, long, burst});
-  const renderers = [replay(reports, timeline, holdout, traffic, horizon), drift(shift), loadTest({
+  const renderers = [replay(reports, timeline, holdout, traffic, horizon), drift(shift), compareDelivery(batches), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   })];

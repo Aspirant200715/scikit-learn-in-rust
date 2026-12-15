@@ -3,6 +3,7 @@ use anyhow::{Error, Result};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate, SgdRegressorFit};
 
+pub mod delivery;
 pub mod sparse;
 
 pub const RATE: f64 = 0.05;

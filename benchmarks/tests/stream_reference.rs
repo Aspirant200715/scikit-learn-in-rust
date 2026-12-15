@@ -8,6 +8,8 @@ use sklearn_bench::online::{Learner, Signal};
 use sklearn_rust::{Matrix, Vector, array};
 use std::{fs, path::Path};
 
+#[path = "stream_reference/delivery.rs"]
+mod delivery;
 #[path = "stream_reference/horizon.rs"]
 mod horizon;
 #[path = "stream_reference/sparse.rs"]
@@ -89,6 +91,13 @@ fn close(a: f64, b: f64) {
 fn sparse_updates_at_every_batch_boundary() -> PyResult<()> {
     Python::initialize();
     Python::attach(sparse::check)
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn environment"]
+fn ordered_sgd_forecasts_while_waiting_for_labels() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(delivery::check)
 }
 
 #[test]

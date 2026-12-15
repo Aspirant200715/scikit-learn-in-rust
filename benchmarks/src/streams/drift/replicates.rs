@@ -5,7 +5,7 @@ use anyhow::{Result, ensure};
 use serde::Serialize;
 use std::path::Path;
 
-const SEEDS: u64 = 32;
+pub(super) const SEEDS: u64 = 32;
 const RATES: [f64; 2] = [RATE, 0.10];
 
 #[derive(Serialize)]
@@ -55,7 +55,7 @@ pub(in crate::streams) struct Study {
     draws: Vec<[Draw; 2]>,
 }
 
-fn median(mut v: Vec<f64>) -> Option<f64> {
+pub(super) fn median(mut v: Vec<f64>) -> Option<f64> {
     v.sort_unstable_by(f64::total_cmp);
     let n = v.len();
     (n > 0).then(|| (v[(n - 1) / 2] + v[n / 2]) / 2.)

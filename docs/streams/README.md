@@ -239,6 +239,7 @@ cargo xtask streams replay docs/streams/capture
 cargo xtask streams view docs/streams/capture --output target/replay.html
 cargo xtask streams drift
 cargo xtask streams drift --repeat-seeds
+cargo xtask streams drift --batches
 cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 ```
 
@@ -248,7 +249,8 @@ all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
 [drift windows](drift.json) and
-[repeated draws](drift-seeds.json) to the saved results (absolute tolerance
+[repeated draws](drift-seeds.json) and [delivery schedules](drift-batches.json)
+to the saved results (absolute tolerance
 `1e-9` for model outputs). It also reproduces the development scores and
 checks the standalone, paired and control trials for the dense optimizations.
 It checks the sparse recordings and regression runs against the model fingerprints
@@ -374,6 +376,50 @@ more to noise once the rule is stable. These seeds vary the random draws,
 not the type or size of the shift. Recovery medians use recovered runs only;
 paired recovery comparisons require both rates to recover. The independent
 scikit-learn check covers both rates at seeds 42 and 73.
+
+### Same weights, different forecasts
+
+Suppose the results of eight tests arrive together. When forecasting the
+eighth, we still lack the first seven answers. Compared with immediate
+feedback, the average number of missing earlier labels is
+`(0 + 1 + … + 7) / 8 = 3.5`. For a full group of size `n` it's `(n−1)/2`;
+see [`batch_missing_labels`](../../proofs/Streaming.lean).
+
+```sh
+cargo xtask streams drift --batches
+```
+
+We [fixed five delivery schedules](https://github.com/dmoliveira/scikit-learn-in-rust/issues/70)
+for the same 32 seeds and rate 0.05. Warm up with 512 immediate updates.
+Then predict each item in a group before releasing its labels. At delivery,
+match the stored predictions to the answers, then call `partial_fit` once
+for the group. The solver updates **in order**, using the latest weights
+for each gradient. It does not take one step on the average gradient.
+Across 57,056 group boundaries the coefficients, intercept and sample clock
+matched immediate learning exactly. Scikit-learn independently checked all
+15,360 post-warm-up predictions for seeds 42 and 73.
+
+| Group | Mean missing | Before RMSE | Shock RMSE | Paired shock Δ [quartiles] | End RMSE | Recovery rows |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 0 | 0.01160 | 1.51832 | 0 | 0.01209 | 384 |
+| 8 | 3.50 | 0.01167 | 1.61330 | +0.08963 [0.07151, 0.09852] | 0.01203 | 384 |
+| 64 | 31.50 | 0.01152 | 2.33047 | +0.79837 [0.70005, 0.88012] | 0.01220 | 384 |
+| 64, first 32 | 30.83 | 0.01151 | 1.90018 | +0.37680 [0.33365, 0.42212] | 0.01205 | 448 |
+| 256 | 127.50 | 0.01148 | 2.33047 | +0.79837 [0.70005, 0.88012] | 0.01181 | 384 |
+
+These are medians. For Δ, subtract immediate RMSE **within each seed**
+before taking the median. Every delayed schedule raised shock error in
+32 of 32 draws. All schedules recovered in every draw. Inspect
+[every 64-row window](drift-batches.json) to see why the first shock
+looks identical at 64 and 256: both start at the same weights and see
+no new labels in rows 1,025–1,088. With a 32-row first and last group
+and 64 in between, the next delivery comes halfway through the shock.
+
+Recovery counts rows **forecast** since the flip. It can take longer
+to know the result: with groups of 256, the score at 384 rows cannot
+be computed until row 512 after the flip. This experiment measures the
+cost of waiting for labels in forecast error, separately from the
+[time to process them](../../benchmarks/fixtures/README.md).
 
 ## Load and memory
 

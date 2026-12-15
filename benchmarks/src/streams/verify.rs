@@ -72,6 +72,10 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             serde_json::to_value(drift::replicates::study()?)?,
         ),
         (
+            root.join("drift-batches.json"),
+            serde_json::to_value(drift::batches::study()?)?,
+        ),
+        (
             root.join("holdout.json"),
             serde_json::to_value(replay::holdout::archive(&capture)?)?,
         ),

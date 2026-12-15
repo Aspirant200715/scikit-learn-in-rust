@@ -171,6 +171,9 @@ enum Command {
         /// Compare rates 0.05 and 0.10 on the same 32 seeds (42 through 73).
         #[arg(long)]
         repeat_seeds: bool,
+        /// Hold labels until each group is complete. Compare five delivery schedules.
+        #[arg(long, conflicts_with = "repeat_seeds")]
+        batches: bool,
         /// Save the diagnostic to a new JSON file instead of printing it.
         #[arg(long)]
         output: Option<PathBuf>,
@@ -243,12 +246,15 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         } => verify::preview(&capture, &paced, rate, &output),
         Command::Drift {
             output,
-            repeat_seeds: true,
-        } => drift::replicates::run(output.as_deref()),
+            batches: true,
+            ..
+        } => drift::batches::run(output.as_deref()),
         Command::Drift {
             output,
-            repeat_seeds: false,
-        } => {
+            repeat_seeds: true,
+            ..
+        } => drift::replicates::run(output.as_deref()),
+        Command::Drift { output, .. } => {
             let report = drift::run()?;
             if let Some(path) = output {
                 write_new(&path, &report)?;

@@ -795,6 +795,11 @@
           "scope": "With a fixed delay and no gaps, the comparable issue interval, answered warm-up forecasts and pending tail partition the input rows."
         },
         {
+          "name": "batch_missing_labels",
+          "path": "proofs/Streaming.lean",
+          "scope": "When n labels arrive together, the predictions in that group lack a total of n(n−1)/2 previous labels relative to immediate feedback."
+        },
+        {
           "name": "lookback_pruning",
           "path": "proofs/Streaming.lean",
           "scope": "Removing traffic readings older than 390 seconds preserves the ordered list of candidates for each later five-minute lookback."

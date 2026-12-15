@@ -504,4 +504,15 @@ theorem horizon_warmup (n i h w : Nat) (delay : 0 < h) (warm : 0 < w) :
     min n h + min (n - h) (w + h - 1) + (n + 1 - (w + 2*h)) = n := by
   omega
 
+-- A group of n predictions is made before any of its labels arrive.
+-- Zero, one, ..., n-1 previous answers are missing. Clearing the
+-- denominator, twice the total plus n is exactly n², even for n = 0.
+theorem batch_missing_labels (n : Nat) :
+    2 * (List.range n).sum + n = n*n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.sum_append, List.sum_singleton]
+    grind
+
 end Streaming
