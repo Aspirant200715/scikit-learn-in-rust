@@ -352,6 +352,14 @@ cargo xtask streams pairs docs/streams/paired.json</code></pre>
         <p>On the two-feature workloads, throughput rose 28.4% for the sensor loop and 30.6% for the generated rows across <a href="dense-paired.json">eight pairs</a>. The <a href="dense-control.json">same-build comparison</a> was close to 1×. The forecast errors stayed the same. These short tests measure processing time, not how soon a sensor reports its next reading.</p>
         <pre><code>cargo xtask streams pairs docs/streams/dense-paired.json</code></pre>
       </details>
+      <details>
+        <summary>Can a sensor send one row without building a matrix?</summary>
+        <p>Keep the features in a small array. Use <code>model.predict_one(&amp;row)</code> now and <code>model.partial_fit_one(&amp;row, label)</code> when the answer arrives. The fitted model can reuse its weights for this unpenalized, constant-rate update.</p>
+        <p>In <a href="borrowed-paired.json">eight pairs</a> the full processing loop handled 17.9% more readings per second and 13.3% more generated rows. The <a href="borrowed-control.json">same-build control</a> was near 1×. The standalone runs gained only about 1%, and sensor update p99 rose from 83 to 125 ns. Preparing the input counts toward total time but happens before the update timer starts.</p>
+        <pre><code>cargo test --locked --doc partial_fit_one
+cargo xtask streams compare docs/streams/borrowed-before.json docs/streams/borrowed-after.json --require-equivalent</code></pre>
+        <p class="note"><a href="borrowed-before.json" download>Standalone A ↓</a> · <a href="borrowed-after.json" download>Standalone B ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/fixtures/README.md#fifth-iteration-borrow-the-input-row-too">Rust example and protocol ↗</a></p>
+      </details>
       <p>From a checkout, verify the saved experiment, replay every issued prediction or run the seeded reversal. These commands use no live feeds.</p>
       <pre><code>cargo xtask streams verify
 cargo xtask streams replay docs/streams/capture

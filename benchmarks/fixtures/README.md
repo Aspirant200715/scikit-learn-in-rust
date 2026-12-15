@@ -263,6 +263,61 @@ were 1.867, 1.894 and 2.295. Even the unchanged batch loop measured
 these separate runs do not settle small regressions. All coefficients,
 intercepts and sample counts matched the original fingerprints.
 
+### Fifth iteration: borrow the input row too
+
+The model can now learn directly from a slice or an ndarray row and one
+number. The [previous release](https://github.com/dmoliveira/scikit-learn-in-rust/commit/826ea00)
+constructed a matrix and a target vector for each training pair. The
+[new release](https://github.com/dmoliveira/scikit-learn-in-rust/commit/61abe64)
+keeps two or three features inside each pending forecast. The seeded
+generator returns an array and a scalar. Ordinary steady-state updates
+in these loops reuse the fitted coefficients; the first fit, frozen
+snapshot, queue storage and general solver can still allocate.
+
+For a minimal example, run `cargo test --locked --doc partial_fit_one`.
+Predict before revealing the label:
+
+```rust
+use sklearn_rust::linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate};
+
+let options = SgdOptions {
+    learning_rate: SgdRate::Constant(0.05),
+    penalty: SgdPenalty::None,
+    ..Default::default()
+};
+let mut model = SGDRegressor { options, ..Default::default() }
+    .partial_fit_one(&[1., 0.], 2.)?;
+let next = [0., 1.];
+let prediction = model.predict_one(&next)?;
+model.partial_fit_one(&next, 3.)?;
+```
+
+The timing boundaries are the same: total throughput includes constructing
+the input and label. Individual prediction and update clocks start after
+their inputs are ready. Repeat the fourth iteration’s `--pairs 8 --repeats 7`
+protocol on the same M5 Pro. The machine also ran collection, scheduled
+load and wait and burst experiments.
+
+| Median B/A [quartiles] | Sensor loop | Seeded load | Wins (sensor / seeded) |
+|---|---:|---:|---:|
+| [Candidate → same](../../docs/streams/borrowed-control.json) | 1.006 [0.998, 1.012] | 0.999 [0.992, 1.002] | 6 / 3 |
+| [Owned → borrowed](../../docs/streams/borrowed-paired.json) | 1.179 [1.169, 1.192] | 1.133 [1.128, 1.146] | 8 / 8 |
+
+Paired median update p99 changed by **+2 ns** on sensors and **0 ns** on
+generated rows. Both prediction changes were zero. The [standalone baseline](../../docs/streams/borrowed-before.json)
+and [candidate](../../docs/streams/borrowed-after.json) showed only about
+1% more throughput: 9,444,685 → 9,554,462 accepted readings/s and
+9,125,142 → 9,248,552 generated rows/s. Sensor update p99 rose from 83
+to 125 ns in that comparison. All scores and drift windows matched. Use
+the paired results to judge this host, rather than assuming every run
+will see the same throughput gain or a lower per-call tail.
+
+```sh
+cargo xtask streams compare docs/streams/borrowed-before.json docs/streams/borrowed-after.json --require-equivalent
+cargo xtask streams pairs docs/streams/borrowed-control.json
+cargo xtask streams pairs docs/streams/borrowed-paired.json
+```
+
 ### What each trial measures in `streams bench`
 
 - **Sensor loop:** read and check the log once, then measure whole passes

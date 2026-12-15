@@ -725,9 +725,9 @@
         },
         {
           "command": "cargo xtask reference solver_reference",
-          "date": "2026-12-14",
-          "options": "Squared error; 1/6/1-row batches, shuffled and ordered, seed 173. Check predictions and learning clock after each batch.",
-          "report": "docs/reliability/runs/sgd-2026-12-14.txt",
+          "date": "2026-12-15",
+          "options": "Squared error; two borrowed single-row updates around a six-row batch, shuffled and ordered, seed 173. Compare predictions and sample clocks at each boundary.",
+          "report": "docs/reliability/runs/sgd-2026-12-15.txt",
           "samples": 8,
           "status": "passed",
           "test": "sgd_mixed_singletons_and_shuffled_batches",
