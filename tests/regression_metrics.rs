@@ -63,6 +63,63 @@ fn one_at_a_time_scores_can_continue_weighted_summaries() -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "serde")]
+#[test]
+fn scalar_updates_match_one_row_batches_at_every_checkpoint() -> Result<()> {
+    let snapshot = |s: &RegressionStats| serde_json::to_vec(s).unwrap();
+    let one = |scalar: &mut RegressionStats, batch: &mut RegressionStats, y, p| -> Result<()> {
+        scalar.partial_fit_one(y, p)?;
+        batch.partial_fit(&array![[y]], &array![[p]])?;
+        assert_eq!(snapshot(scalar), snapshot(batch));
+        Ok(())
+    };
+    let mut scalar = RegressionStats::default();
+    let mut batch = RegressionStats::default();
+    let y = array![[f64::MAX], [1e14 + 0.25], [1e14 - 0.125]];
+    let p = array![[-f64::MAX], [1e14], [1e14 + 0.125]];
+    for w in [array![0., 0., 0.], array![0., 0.25, 1.5]] {
+        scalar.partial_fit_with_sample_weight(&y, &p, &w)?;
+        batch.merge(&RegressionStats::from_weighted(&y, &p, &w)?)?;
+        assert_eq!(snapshot(&scalar), snapshot(&batch));
+        one(&mut scalar, &mut batch, 1e14, 1e14 - 0.25)?;
+        one(&mut scalar, &mut batch, 1e14 - 0.125, 1e14 + 0.375)?;
+    }
+
+    let y = array![[-0.], [3.]];
+    let p = array![[1.], [2.]];
+    scalar.merge(&RegressionStats::from_batch(&y, &p)?)?;
+    batch.partial_fit(&y, &p)?;
+    assert_eq!(snapshot(&scalar), snapshot(&batch));
+    scalar = serde_json::from_slice(&snapshot(&scalar)).unwrap();
+
+    one(&mut scalar, &mut batch, 1e154, 0.)?;
+    for (y, p) in [
+        (f64::NAN, 0.),
+        (0., f64::INFINITY),
+        (f64::MAX, -f64::MAX),
+        (1e154, 0.),      // sum of squares
+        (-1e154, -1e154), // target scatter
+    ] {
+        assert!(scalar.partial_fit_one(y, p).is_err());
+        assert_eq!(snapshot(&scalar), snapshot(&batch));
+    }
+    one(&mut scalar, &mut batch, 1e154, 1e154)?;
+    one(&mut scalar, &mut batch, -0., f64::MIN_POSITIVE)
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn scalar_count_overflow_preserves_a_resumed_summary() -> Result<()> {
+    let mut stats = RegressionStats::from_vectors(&array![2.], &array![3.])?;
+    let mut saved = serde_json::to_value(&stats).unwrap();
+    saved["rows"] = usize::MAX.into();
+    stats = serde_json::from_value(saved).unwrap();
+    let before = serde_json::to_vec(&stats).unwrap();
+    assert_eq!(stats.partial_fit_one(4., 1.), Err("sample count overflow"));
+    assert_eq!(serde_json::to_vec(&stats).unwrap(), before);
+    Ok(())
+}
+
 #[test]
 fn finite_inputs_can_overflow_stored_regression_totals() {
     let err = RegressionStats::from_vectors(&array![1e200], &array![0.]).unwrap_err();

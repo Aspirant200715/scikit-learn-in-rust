@@ -15,8 +15,9 @@ pub enum RegressionMetric {
     ExplainedVariance,
 }
 
+// Use `&` so independent summary checks can run together on the common valid path.
 fn finite_nonnegative(v: f64) -> bool {
-    v.is_finite() && v >= 0.
+    v.is_finite() & (v >= 0.)
 }
 
 // Keep the mean relative to the first nonzero-weight value. A large
@@ -31,7 +32,7 @@ struct Moments {
 
 impl Moments {
     fn is_valid(&self) -> bool {
-        self.base.is_finite() && self.offset.is_finite() && finite_nonnegative(self.scatter)
+        self.base.is_finite() & self.offset.is_finite() & finite_nonnegative(self.scatter)
     }
 
     fn merge(&mut self, other: Self, fraction: f64, correction: f64) {
@@ -55,13 +56,15 @@ struct Output {
 }
 
 impl Output {
+    #[inline]
     fn validate(&self) -> Result<()> {
-        if !self.truth.is_valid()
-            || !self.error.is_valid()
-            || ![self.under, self.over, self.squared, self.relative]
-                .into_iter()
-                .all(finite_nonnegative)
-        {
+        let valid = self.truth.is_valid()
+            & self.error.is_valid()
+            & finite_nonnegative(self.under)
+            & finite_nonnegative(self.over)
+            & finite_nonnegative(self.squared)
+            & finite_nonnegative(self.relative);
+        if !valid {
             return Err("regression summary overflow; rescale targets or weights");
         }
         Ok(())
@@ -91,6 +94,15 @@ impl Output {
         self.over += other.over;
         self.squared += other.squared;
         self.relative += other.relative;
+    }
+
+    #[inline]
+    fn try_merge(&mut self, other: Self, fraction: f64, correction: f64) -> Result<()> {
+        let mut next = *self;
+        next.merge(other, fraction, correction);
+        next.validate()?;
+        *self = next;
+        Ok(())
     }
 }
 
@@ -217,7 +229,16 @@ impl RegressionStats {
         if !y.is_finite() || !predicted.is_finite() {
             return Err("expected finite observations and predictions");
         }
-        self.merge_outputs(1, 1., &[Output::observation(y, predicted, 1.)])
+        let row = Output::observation(y, predicted, 1.);
+        if self.mass == 0. || self.outputs.len() != 1 {
+            return self.merge_outputs(1, 1., &[row]);
+        }
+        let (rows, mass) = self.checked_totals(1, 1.)?;
+        let fraction = 1. / mass;
+        self.outputs[0].try_merge(row, fraction, self.mass * fraction)?;
+        self.rows = rows;
+        self.mass = mass;
+        Ok(())
     }
 
     /// A batch with zero weight contributes to the row count but not the
@@ -235,13 +256,7 @@ impl RegressionStats {
         self.merge_outputs(other.rows, other.mass, &other.outputs)
     }
 
-    fn merge_outputs(&mut self, count: usize, weight: f64, outputs: &[Output]) -> Result<()> {
-        if count == 0 {
-            return Ok(());
-        }
-        if self.rows != 0 && outputs.len() != self.outputs.len() {
-            return Err("inconsistent target count");
-        }
+    fn checked_totals(&self, count: usize, weight: f64) -> Result<(usize, f64)> {
         let rows = self
             .rows
             .checked_add(count)
@@ -250,6 +265,17 @@ impl RegressionStats {
         if !mass.is_finite() {
             return Err("sample weight overflow");
         }
+        Ok((rows, mass))
+    }
+
+    fn merge_outputs(&mut self, count: usize, weight: f64, outputs: &[Output]) -> Result<()> {
+        if count == 0 {
+            return Ok(());
+        }
+        if self.rows != 0 && outputs.len() != self.outputs.len() {
+            return Err("inconsistent target count");
+        }
+        let (rows, mass) = self.checked_totals(count, weight)?;
         if self.mass == 0. {
             // The incoming output may be a fresh observation from partial_fit_one.
             outputs.iter().try_for_each(Output::validate)?;
@@ -258,21 +284,16 @@ impl RegressionStats {
         } else if weight > 0. {
             let fraction = weight / mass;
             let correction = self.mass * fraction;
-            let merged = |mut a: Output, b| {
-                a.merge(b, fraction, correction);
-                a
-            };
             if let ([a], [b]) = (self.outputs.as_mut_slice(), outputs) {
-                let next = merged(*a, *b);
-                next.validate()?;
-                *a = next;
+                a.try_merge(*b, fraction, correction)?;
             } else {
                 // Preflight every column before writing any, without a scratch vector.
-                for (&a, &b) in self.outputs.iter().zip(outputs) {
-                    merged(a, b).validate()?;
+                for (mut next, &b) in self.outputs.iter().copied().zip(outputs) {
+                    next.merge(b, fraction, correction);
+                    next.validate()?;
                 }
                 for (a, &b) in self.outputs.iter_mut().zip(outputs) {
-                    *a = merged(*a, b);
+                    a.merge(b, fraction, correction);
                 }
             }
         }
