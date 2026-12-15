@@ -122,8 +122,8 @@ predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [drift windows](drift.json) and
 [repeated draws](drift-seeds.json) to the saved results (absolute tolerance
 `1e-9` for model outputs). It also reproduces the development scores and
-checks the standalone, paired and control trials for both dense optimizations.
-It checks all four sparse recordings against the final model fingerprints
+checks the standalone, paired and control trials for the dense optimizations.
+It checks the sparse recordings and regression runs against the model fingerprints
 and replays single events to confirm the same final states.
 Counts and integral clocks must match exactly.
 `replay` prints the summary. Add `--timeline target/targets.json` to export
@@ -166,6 +166,7 @@ offered rows into on-time, late and dropped. `load_window_folding` shows
 that passing state from window to window gives the same final state as
 processing all completed rows in order. `sparse_untouched` shows that an
 unpenalized step on stored entries leaves absent coordinates unchanged.
+`row_step_at` checks the updated value at any column visited exactly once.
 These are mathematical identities.
 The Rust tests exercise the implementation and clock ordering.
 

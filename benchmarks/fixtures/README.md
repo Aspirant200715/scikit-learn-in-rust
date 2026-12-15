@@ -107,8 +107,8 @@ For a single dense observation, `fit.predict_one(row)` returns the scalar
 directly. The [previous loop](https://github.com/dmoliveira/scikit-learn-in-rust/commit/06f2fd9)
 allocated a one-element vector for each online and frozen prediction.
 The [new loop](https://github.com/dmoliveira/scikit-learn-in-rust/commit/24067f9)
-borrows the same row. Both check the inputs. Feature generation and model
-updates still allocate.
+borrows the same row. Both check the inputs. In that iteration feature
+generation and model updates still allocated.
 
 Use the same build commands as above at `06f2fd9` and `24067f9`, this time
 with `--pairs 8 --repeats 7` for both comparisons. Use the new executable
@@ -217,7 +217,51 @@ the norm overflow check. The first eligible event after a general solver
 call checks that bound across the model. Subsequent updates cost work
 proportional to the stored entries. Model storage still scales with width.
 The fast path requires one unweighted CSR row, squared loss and a constant
-rate. Other configurations and extreme values use the general solver.
+rate. The next iteration extends this to dense rows.
+
+### Fourth iteration: reuse the fitted dense coefficients
+
+Can we keep the same error handling without cloning the model on every
+label? First compute the step from the original weights. Before changing
+anything, check each proposed coefficient and the intercept. Each column
+appears at most once, so the solver can safely repeat the calculation and
+write in place. Dense inputs use the full intercept step. Compressed rows
+use 1% of it, as before. Other configurations and extreme values use the
+general solver.
+
+Compare [before](https://github.com/dmoliveira/scikit-learn-in-rust/commit/a9a79d2)
+and [after](https://github.com/dmoliveira/scikit-learn-in-rust/commit/d8e1e78)
+on the same M5 Pro. As with the second iteration, run `streams paired`
+with `--pairs 8 --repeats 7` and use the candidate twice as a control.
+
+| Median B/A [quartiles] | Sensor loop | Seeded load | Wins (sensor / seeded) |
+|---|---:|---:|---:|
+| [Candidate → same](../../docs/streams/dense-control.json) | 0.999 [0.977, 1.006] | 1.001 [0.980, 1.012] | 4 / 5 |
+| [Clone → reuse](../../docs/streams/dense-paired.json) | 1.284 [1.271, 1.299] | 1.306 [1.301, 1.316] | 8 / 8 |
+
+The median paired change in update p99 was −2 ns for the sensor loop and
+−43 ns for the seeded load. Prediction p99 differences were zero. The
+[standalone baseline](../../docs/streams/dense-before.json) and
+[candidate](../../docs/streams/dense-after.json) showed smaller gains:
+6,965,883 → 7,648,071 readings/s and 6,597,639 → 7,336,598 generated
+rows/s. Scores and all 24 drift windows matched. The results describe
+active loops on this host, not end-to-end sensor latency.
+
+```sh
+cargo xtask streams compare docs/streams/dense-before.json docs/streams/dense-after.json --require-equivalent
+cargo xtask streams pairs docs/streams/dense-control.json
+cargo xtask streams pairs docs/streams/dense-paired.json
+```
+
+**Check the shared sparse code too.** The [baseline](../../docs/streams/dense-sparse-before.json)
+and [candidate](../../docs/streams/dense-sparse-after.json) gave single-event
+throughput ratios of 1.112, **0.910** and 1.075 at 64, 4,096 and 65,536
+columns. In the reverse-order repeat ([candidate](../../docs/streams/dense-sparse-repeat-after.json),
+[baseline](../../docs/streams/dense-sparse-repeat-before.json)) those ratios
+were 1.867, 1.894 and 2.295. Even the unchanged batch loop measured
+1.918–1.966× faster in that repeat. The shared host varied substantially;
+these separate runs do not settle small regressions. All coefficients,
+intercepts and sample counts matched the original fingerprints.
 
 ### What each trial measures in `streams bench`
 

@@ -179,7 +179,7 @@ pub(in crate::streams) fn archive(root: &Path) -> Result<()> {
     let (hash, minutes, polls) = super::input(None)?;
     let scores = serde_json::to_value(super::scores(minutes, &polls, super::RATE)?)?;
     let drift = serde_json::to_value(super::drift::run()?)?;
-    for prefix in ["", "scalar-"] {
+    for prefix in ["", "scalar-", "dense-"] {
         let file = |name: &str| root.join(format!("{prefix}{name}.json"));
         let old = Report::load(&file("before"))?;
         let new = Report::load(&file("after"))?;

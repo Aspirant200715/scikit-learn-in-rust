@@ -4978,6 +4978,11 @@
           "path": "proofs/Streaming.lean",
           "name": "sparse_untouched",
           "scope": "A step applied only at stored columns of a sparse row leaves all other coordinates unchanged."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "row_step_at",
+          "scope": "With a fixed step and unique column indices, updating coordinates in order gives the same values as reading each original coefficient."
         }
       ],
       "checks": [

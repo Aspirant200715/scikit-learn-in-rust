@@ -201,8 +201,16 @@ pub(super) fn archive(root: &Path) -> Result<()> {
         );
     }
     let mut last = first.start_ms;
-    for name in ["after", "repeat-after", "repeat-before"] {
-        let study = load(&root.join(format!("sparse-{name}.json")))?;
+    for name in [
+        "sparse-after",
+        "sparse-repeat-after",
+        "sparse-repeat-before",
+        "dense-sparse-before",
+        "dense-sparse-after",
+        "dense-sparse-repeat-after",
+        "dense-sparse-repeat-before",
+    ] {
+        let study = load(&root.join(format!("{name}.json")))?;
         ensure!(
             study.system == first.system && study.start_ms > last,
             "different sparse environment or wrong recording order"

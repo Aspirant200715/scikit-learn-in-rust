@@ -58,7 +58,7 @@ cargo xtask streams sparse
 
 `--require-equivalent` checks for identical scores and drift windows. Omit
 it when intentionally changing the model. See the [development sample and
-three measured optimizations](benchmarks/fixtures/README.md). `sparse`
+measured optimizations](benchmarks/fixtures/README.md). `sparse`
 compares immediate and batched CSR updates with 16 stored features per
 event at three different model widths. To experiment
 on more data, use `--capture docs/streams/capture` for both runs.
