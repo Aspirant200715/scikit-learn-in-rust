@@ -361,6 +361,9 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
             if(!check()) throw Error(label);
         };
         await until(()=>document.body.dataset.ready==='true','core replay');
+        const status = el('status').textContent;
+        if(!status.includes('restarted after minute 583') || !status.includes('19 scheduled polls skipped'))
+            throw Error('missing field recording interruption: '+status);
         const fetched = () => performance.getEntriesByType('resource').filter(r=>r.initiatorType==='fetch');
         const initial = fetched();
         const core = ['capture/manifest.json','capture/report.json','timeline.json'];
@@ -1178,6 +1181,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "el('feed').value='traffic'; el('feed').dispatchEvent(new Event('change')); return true",
     )?;
     let downloads = [
+        "SCORES.md",
         "sensitivity.json",
         "traffic.json",
         "horizon.json",
@@ -1575,6 +1579,7 @@ pub fn live() -> Result<()> {
         "streams/app.js",
         "streams/README.md",
         "streams/online.md",
+        "streams/SCORES.md",
         "streams/timing-buffer.txt",
         "streams/timing-transport.txt",
         "streams/timing-rank.txt",
@@ -1593,6 +1598,7 @@ pub fn live() -> Result<()> {
         "streams/timing-errors.txt",
         "streams/timing-indexed.txt",
         "streams/timing-thresholds.txt",
+        "streams/timing-reproduce.txt",
         "streams/checkpoints/README.md",
         "streams/checkpoints/CLOCKS.md",
         "streams/before.json",

@@ -7579,5 +7579,152 @@
         }
       }
     ]
+  },
+  {
+    "file": "timing-reproduce.txt",
+    "sha256": "17a1546ea12b8877bb29d961ce75232505dd4445868cc5f320397c0648199300",
+    "groups": [
+      {
+        "label": "Reproduce · 1381 polls · ns/poll (one row = one poll)",
+        "a": "separate commands",
+        "b": "reproduce",
+        "rounds": [
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 93248.46125995656,
+              "right_ns": 13091.78131788559,
+              "ratio": 7.122671773669437
+            },
+            "control": {
+              "left_ns": 11665.490224475017,
+              "right_ns": 14081.795076031862,
+              "ratio": 0.8284093158215635
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 99241.49167270094,
+              "right_ns": 17421.373642288196,
+              "ratio": 5.696536548174634
+            },
+            "control": {
+              "left_ns": 14550.808834178131,
+              "right_ns": 14411.71832005793,
+              "ratio": 1.009651209594252
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 103378.59087617668,
+              "right_ns": 16121.077480086893,
+              "ratio": 6.4126353219176675
+            },
+            "control": {
+              "left_ns": 13801.32150615496,
+              "right_ns": 13600.13830557567,
+              "ratio": 1.0147927319604397
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 90982.38015930486,
+              "right_ns": 13262.309920347574,
+              "ratio": 6.86022123640136
+            },
+            "control": {
+              "left_ns": 13061.368573497466,
+              "right_ns": 13704.199855177407,
+              "ratio": 0.9530923885762597
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 112744.59956553222,
+              "right_ns": 15342.716147719044,
+              "ratio": 7.348412007367654
+            },
+            "control": {
+              "left_ns": 21182.355539464155,
+              "right_ns": 16899.106444605357,
+              "ratio": 1.253460093224404
+            }
+          },
+          {
+            "control_first": true,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 101630.49094858798,
+              "right_ns": 17008.538015930484,
+              "ratio": 5.975263179786478
+            },
+            "control": {
+              "left_ns": 16072.622737146994,
+              "right_ns": 16398.98624185373,
+              "ratio": 0.9800985561001456
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": false,
+            "comparison": {
+              "left_ns": 96216.35916002897,
+              "right_ns": 13543.356263577118,
+              "ratio": 7.104321653177569
+            },
+            "control": {
+              "left_ns": 13620.715423606083,
+              "right_ns": 14456.522809558292,
+              "ratio": 0.942184756530831
+            }
+          },
+          {
+            "control_first": false,
+            "right_first": true,
+            "comparison": {
+              "left_ns": 98595.73352643012,
+              "right_ns": 15219.466328747285,
+              "ratio": 6.478264835094618
+            },
+            "control": {
+              "left_ns": 13317.523533671252,
+              "right_ns": 18090.363504706733,
+              "ratio": 0.7361667182755235
+            }
+          }
+        ],
+        "comparison": {
+          "left_ns": 98918.61259956553,
+          "right_ns": 15281.091238233164,
+          "ratio_of_medians": 6.473268895356895,
+          "median": 6.669243035747989,
+          "q1": 6.193949250852073,
+          "q3": 7.113496713423503,
+          "faster": 8,
+          "left_first": 7.113496713423503,
+          "right_first": 6.226764007440548
+        },
+        "control": {
+          "left_ns": 13711.018464880523,
+          "right_ns": 14434.12056480811,
+          "ratio_of_medians": 0.9499032797543214,
+          "median": 0.9665954723382026,
+          "q1": 0.8852970361761973,
+          "q3": 1.0122219707773459,
+          "faster": 3,
+          "left_first": 0.9784887442456354,
+          "right_first": 0.9665954723382026
+        }
+      }
+    ]
   }
 ]
