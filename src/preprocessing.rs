@@ -225,22 +225,28 @@ impl StandardScaler {
     }
 
     pub fn merge(&mut self, other: &Self) -> Result<()> {
-        self.merge_moments(other.count, other.mean.view(), |j| other.m2[j])
+        self.prepare_merge(other.count, other.mean.view(), |j| other.m2[j])
+            .map(|commit| commit())
     }
 
     /// Learn one borrowed row, including a strided view, without allocating.
     /// A rejected row leaves both the count and all feature moments intact.
     pub fn partial_fit_one<'a>(&mut self, row: impl Into<ArrayView1<'a, f64>>) -> Result<()> {
-        // The row is its own mean and has zero within-group scatter.
-        self.merge_moments(1, row.into(), |_| 0.)
+        self.prepare_one(row.into()).map(|commit| commit())
     }
 
-    fn merge_moments(
+    /// Defer the write until a related update has also passed validation.
+    pub(crate) fn prepare_one(&mut self, row: ArrayView1<'_, f64>) -> Result<impl FnOnce()> {
+        // The row is its own mean and has zero within-group scatter.
+        self.prepare_merge(1, row, |_| 0.)
+    }
+
+    fn prepare_merge(
         &mut self,
         count: usize,
         mean: ArrayView1<'_, f64>,
         m2: impl Fn(usize) -> f64,
-    ) -> Result<()> {
+    ) -> Result<impl FnOnce()> {
         if self.mean.len() != mean.len() {
             return Err("cannot merge different feature counts");
         }
@@ -250,7 +256,7 @@ impl StandardScaler {
             .ok_or("sample count overflow")?;
         let fraction = count as f64 / n as f64;
         let weight = self.count as f64 * fraction;
-        let combine = |j: usize, old_mean: f64, old_m2: f64| {
+        let combine = move |j: usize, old_mean: f64, old_m2: f64| {
             let delta = mean[j] - old_mean;
             (
                 old_mean + fraction * delta,
@@ -268,11 +274,12 @@ impl StandardScaler {
                 return Err("feature moments overflow");
             }
         }
-        for j in 0..mean.len() {
-            (self.mean[j], self.m2[j]) = combine(j, self.mean[j], self.m2[j]);
-        }
-        self.count = n;
-        Ok(())
+        Ok(move || {
+            for j in 0..mean.len() {
+                (self.mean[j], self.m2[j]) = combine(j, self.mean[j], self.m2[j]);
+            }
+            self.count = n;
+        })
     }
 
     pub fn partial_fit(&mut self, x: &Matrix) -> Result<()> {
@@ -285,6 +292,10 @@ impl StandardScaler {
 
     pub fn variance(&self) -> Vector {
         &self.m2 / self.count as f64
+    }
+
+    pub(crate) fn variances(&self) -> impl Iterator<Item = f64> {
+        self.m2.iter().map(|&m2| m2 / self.count as f64)
     }
 
     pub fn count(&self) -> usize {
