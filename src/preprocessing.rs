@@ -1,5 +1,6 @@
 //! Feature transformations, categorical encodings and incremental scaling.
 use crate::{Axis, Matrix, Result, Vector, check};
+use ndarray::{ArrayView1, ArrayViewMut1};
 use rayon::prelude::*;
 
 mod scaling;
@@ -91,6 +92,26 @@ pub(crate) fn quantile(sorted: &[f64], q: f64) -> f64 {
     sorted[rank.floor() as usize] * (1. - t) + sorted[rank.ceil() as usize] * t
 }
 
+/// Running per-feature means and population variances.
+///
+/// In an ordered stream, transform the current row using only past observations,
+/// then learn the raw row. Updating first can make a surprise look ordinary:
+///
+/// ```
+/// use sklearn_rust::preprocessing::StandardScaler;
+/// let mut scaler = StandardScaler::fit_one(&[9.])?;
+/// scaler.partial_fit_one(&[11.])?;
+/// let mut out = [0.];
+/// scaler.transform_one_into(&[110.], &mut out)?;
+/// assert_eq!(out, [100.]); // mean 10, standard deviation 1
+/// scaler.partial_fit_one(&[110.])?;
+/// assert!(scaler.transform_one(&[110.])?[0] < 1.42);
+/// # Ok::<(), sklearn_rust::Error>(())
+/// ```
+///
+/// Changing the mean and scale moves the origin and units of the features.
+/// Downstream weights and intercepts still use the old coordinates. Freeze the
+/// scaler after warm-up or adjust the model when changing coordinates.
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct StandardScaler {
@@ -156,6 +177,19 @@ impl KernelCenterer {
 }
 
 impl StandardScaler {
+    /// Start with a borrowed slice or ndarray row. Each initial scale is one.
+    pub fn fit_one<'a>(row: impl Into<ArrayView1<'a, f64>>) -> Result<Self> {
+        let row = row.into();
+        if row.is_empty() || row.iter().any(|v| !v.is_finite()) {
+            return Err("expected a non-empty finite row");
+        }
+        Ok(Self {
+            count: 1,
+            mean: row.to_owned(),
+            m2: Vector::zeros(row.len()),
+        })
+    }
+
     pub fn fit(x: &Matrix) -> Result<Self> {
         check(x, x.ncols())?;
         let rows = (65536 / x.ncols()).max(1);
@@ -180,6 +214,9 @@ impl StandardScaler {
             .collect();
         let mut parts = parts.into_iter();
         let mut stats = parts.next().unwrap();
+        if stats.mean.iter().chain(&stats.m2).any(|v| !v.is_finite()) {
+            return Err("feature moments overflow");
+        }
         for part in parts {
             stats.merge(&part)?;
         }
@@ -187,19 +224,52 @@ impl StandardScaler {
     }
 
     pub fn merge(&mut self, other: &Self) -> Result<()> {
-        if self.mean.len() != other.mean.len() {
+        self.merge_moments(other.count, other.mean.view(), |j| other.m2[j])
+    }
+
+    /// Learn one borrowed row, including a strided view, without allocating.
+    /// A rejected row leaves both the count and all feature moments intact.
+    pub fn partial_fit_one<'a>(&mut self, row: impl Into<ArrayView1<'a, f64>>) -> Result<()> {
+        // The row is its own mean and has zero within-group scatter.
+        self.merge_moments(1, row.into(), |_| 0.)
+    }
+
+    fn merge_moments(
+        &mut self,
+        count: usize,
+        mean: ArrayView1<'_, f64>,
+        m2: impl Fn(usize) -> f64,
+    ) -> Result<()> {
+        if self.mean.len() != mean.len() {
             return Err("cannot merge different feature counts");
         }
         let n = self
             .count
-            .checked_add(other.count)
+            .checked_add(count)
             .ok_or("sample count overflow")?;
-        let fraction = other.count as f64 / n as f64;
-        let delta = &other.mean - &self.mean;
-        self.m2 += &other.m2;
-        self.m2
-            .scaled_add(self.count as f64 * fraction, &(&delta * &delta));
-        self.mean.scaled_add(fraction, &delta);
+        let fraction = count as f64 / n as f64;
+        let weight = self.count as f64 * fraction;
+        let combine = |j: usize, old_mean: f64, old_m2: f64| {
+            let delta = mean[j] - old_mean;
+            (
+                old_mean + fraction * delta,
+                old_m2 + m2(j) + weight * delta.powi(2),
+            )
+        };
+        // Preflight every feature, then recompute rather than allocate scratch
+        // vectors or leave a partial update on a late overflow.
+        for j in 0..mean.len() {
+            if !mean[j].is_finite() {
+                return Err("X must be finite");
+            }
+            let (m, s) = combine(j, self.mean[j], self.m2[j]);
+            if !m.is_finite() || !s.is_finite() {
+                return Err("feature moments overflow");
+            }
+        }
+        for j in 0..mean.len() {
+            (self.mean[j], self.m2[j]) = combine(j, self.mean[j], self.m2[j]);
+        }
         self.count = n;
         Ok(())
     }
@@ -220,14 +290,51 @@ impl StandardScaler {
         self.count
     }
 
+    fn feature_scale(&self, m2: f64) -> f64 {
+        if m2 == 0. {
+            1.
+        } else {
+            (m2 / self.count as f64).sqrt()
+        }
+    }
+
     pub fn scale(&self) -> Vector {
-        self.m2.mapv(|v| {
-            if v == 0.0 {
-                1.0
-            } else {
-                (v / self.count as f64).sqrt()
+        self.m2.mapv(|v| self.feature_scale(v))
+    }
+
+    /// Standardize a borrowed row without learning it. For repeated calls,
+    /// reuse an output buffer with [`transform_one_into`](Self::transform_one_into).
+    pub fn transform_one<'a>(&self, row: impl Into<ArrayView1<'a, f64>>) -> Result<Vector> {
+        let mut out = Vector::zeros(self.mean.len());
+        self.transform_one_into(row, out.view_mut())?;
+        Ok(out)
+    }
+
+    /// Standardize into a caller-provided slice or ndarray row without allocating.
+    /// Both views may be strided. Errors leave the output untouched.
+    pub fn transform_one_into<'a, 'b>(
+        &self,
+        row: impl Into<ArrayView1<'a, f64>>,
+        out: impl Into<ArrayViewMut1<'b, f64>>,
+    ) -> Result<()> {
+        let row = row.into();
+        let mut out = out.into();
+        if row.len() != self.mean.len() || out.len() != row.len() {
+            return Err("row and output must match the feature count");
+        }
+        let standardize = |j: usize| (row[j] - self.mean[j]) / self.feature_scale(self.m2[j]);
+        for j in 0..row.len() {
+            if !row[j].is_finite() {
+                return Err("X must be finite");
             }
-        })
+            if !standardize(j).is_finite() {
+                return Err("standardization overflow");
+            }
+        }
+        for (j, value) in out.iter_mut().enumerate() {
+            *value = standardize(j);
+        }
+        Ok(())
     }
 
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
