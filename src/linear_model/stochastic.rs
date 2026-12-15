@@ -319,6 +319,31 @@ pub struct SgdClassifierFit {
 }
 
 impl SGDClassifier {
+    /// Start an online classifier from one dense slice or ndarray row.
+    /// Declare every possible class, including labels that will arrive later.
+    /// Class weights follow sorted class order, as in [`partial_fit`](Self::partial_fit).
+    ///
+    /// ```
+    /// use sklearn_rust::linear_model::SGDClassifier;
+    /// let mut fit = SGDClassifier::default().partial_fit_one(&[1., 0.], 8, &[8, 2, 19])?;
+    /// assert_eq!(fit.classes(), &[2, 8, 19]);
+    /// let next = [0., 1.];
+    /// let prediction = fit.predict_one(&next)?;
+    /// assert!(fit.classes().contains(&prediction));
+    /// fit.partial_fit_one(&next, 19)?;
+    /// assert_eq!(fit.samples_seen(), 2);
+    /// # Ok::<(), &'static str>(())
+    /// ```
+    pub fn partial_fit_one<'a>(
+        &self,
+        row: impl Into<ArrayView1<'a, f64>>,
+        label: usize,
+        classes: &[usize],
+    ) -> Result<SgdClassifierFit> {
+        let x = row.into().to_owned().insert_axis(Axis(0));
+        self.partial_fit(&x, &Labels::from_elem(1, label), classes, None)
+    }
+
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Labels) -> Result<SgdClassifierFit> {
         self.train(x.into(), y, None, None, None)
     }
@@ -432,6 +457,26 @@ impl SGDClassifier {
 }
 
 impl SgdClassifierFit {
+    /// Learn one dense observation with unit sample weight. A rejected row
+    /// leaves all class models and their sample counts intact.
+    ///
+    /// Ordinary constant-rate log-loss updates reuse the fitted storage when
+    /// class weights are uniform, with no penalty or averaging. Other settings
+    /// use the general solver. For sample weights or sparse rows, use
+    /// [`partial_fit`](Self::partial_fit).
+    pub fn partial_fit_one<'a>(
+        &mut self,
+        row: impl Into<ArrayView1<'a, f64>>,
+        label: usize,
+    ) -> Result<()> {
+        let row = row.into();
+        if self.try_dense(row, label) {
+            return Ok(());
+        }
+        let x = row.to_owned().insert_axis(Axis(0));
+        self.partial_fit(&x, &Labels::from_elem(1, label), None)
+    }
+
     pub fn partial_fit<'a>(
         &mut self,
         x: impl Into<Features<'a>>,

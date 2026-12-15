@@ -1,8 +1,8 @@
 //! One online optimizer per response. Scaling the weight vector and
 //! averaging it both take constant work apart from the current row.
-use super::{LinearModel, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop};
+use super::{LinearModel, SgdClassWeight, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop};
 use crate::{Result, Vector, csr::Features, logit::likelihood, mt19937::Mt19937};
-use ndarray::ArrayView1;
+use ndarray::{ArrayView1, Axis};
 
 const SPARSE_BIAS_RATE: f64 = 0.01;
 const GRADIENT_LIMIT: f64 = 1e12;
@@ -37,6 +37,17 @@ impl SgdLoss {
 }
 
 impl SgdOptions {
+    fn unpenalized_rate(&self) -> Option<f64> {
+        match self.learning_rate {
+            SgdRate::Constant(eta)
+                if self.penalty == SgdPenalty::None && self.average.is_none() =>
+            {
+                Some(eta)
+            }
+            _ => None,
+        }
+    }
+
     // Initializing NumPy's 624-word generator can dominate partial_fit.
     // With no permutation, there is no dataset seed or index buffer to build.
     pub(super) fn shuffle_rng(&self, rows: usize) -> Option<Mt19937> {
@@ -173,17 +184,11 @@ impl<'de> serde::Deserialize<'de> for super::SgdRegressorFit {
 
 impl super::SgdRegressorFit {
     fn single_rate(&self, width: usize, target: f64) -> Option<f64> {
-        let cfg = self.config.options;
-        let SgdRate::Constant(eta) = cfg.learning_rate else {
-            return None;
-        };
+        let eta = self.config.options.unpenalized_rate()?;
         (self.config.loss == SgdLoss::SquaredError
-            && cfg.penalty == SgdPenalty::None
-            && cfg.average.is_none()
             && width == self.state.last.coef.len()
-            && target.is_finite()
-            && self.state.seen < usize::MAX)
-            .then_some(eta)
+            && target.is_finite())
+        .then_some(eta)
     }
 
     // Return false *before writing anything* to use the general solver,
@@ -215,42 +220,138 @@ impl super::SgdRegressorFit {
         eta: f64,
         bias_rate: f64,
     ) -> bool {
-        let model = &mut self.state.last;
-        // The general solver checks the squared norm even with zero penalty.
-        // At this conservative bound even 2^64 terms of size (2e100)^2
-        // cannot overflow. Scan once, then maintain the bound on touched
-        // coordinates. Extreme values still go through the general solver.
-        const LIMIT: f64 = 1e100;
-        if !self.coefficients_bounded && !model.coef.iter().all(|a| a.abs() <= LIMIT) {
+        if !self.coefficients_bounded && !self.state.bounded() {
             return false;
         }
-        let dot = row().fold(0., |d, (j, v)| d + model.coef[j] * v);
-        let (loss, gradient) = self.config.loss.step(target, dot + model.intercept);
-        let step = eta * gradient.clamp(-GRADIENT_LIMIT, GRADIENT_LIMIT);
-        let mut bias = model.intercept;
-        if self.config.options.fit_intercept {
-            bias += bias_rate * step;
-        }
-        // Dense and CSR rows both visit each column at most once. With a
-        // fixed step, every change depends only on its own old coefficient.
-        if !loss.is_finite()
-            || !step.is_finite()
-            || !bias.is_finite()
-            || !row().all(|(j, v)| (model.coef[j] + step * v).abs() <= LIMIT)
+        let rate = if self.config.options.fit_intercept {
+            bias_rate
+        } else {
+            0.
+        };
+        let Some(change) = self
+            .state
+            .checked_step(&row, self.config.loss, target, eta, rate)
+        else {
+            return false;
+        };
+        self.state.commit_step(row(), change);
+        self.coefficients_bounded = true;
+        true
+    }
+}
+
+impl super::SgdClassifierFit {
+    pub(super) fn try_dense(&mut self, row: ArrayView1<'_, f64>, label: usize) -> bool {
+        let cfg = self.config.options;
+        let Some(eta) = cfg.unpenalized_rate() else {
+            return false;
+        };
+        if self.config.loss != SgdLoss::LogLoss
+            || !matches!(self.config.class_weight, SgdClassWeight::Uniform)
+            || row.len() != self.states[0].last.coef.len()
+            || self.classes.binary_search(&label).is_err()
+            || !crate::finite_matrix(row.insert_axis(Axis(0)))
         {
             return false;
         }
+
+        // Stage just the scalar changes, never a copy of the coefficients.
+        // Keep small class sets (including binary) on the stack.
+        let n = self.states.len();
+        let mut local = [Change::default(); 8];
+        let mut large;
+        let changes = if n <= local.len() {
+            &mut local[..n]
+        } else {
+            large = vec![Change::default(); n];
+            large.as_mut_slice()
+        };
+        let values = || row.iter().copied().enumerate();
+        let bias_rate = f64::from(cfg.fit_intercept);
+        for (j, state) in self.states.iter().enumerate() {
+            // A preceding batch may have produced large but finite weights.
+            if !state.bounded() {
+                return false;
+            }
+            let positive = if n == 1 { 1 } else { j };
+            let target = if label == self.classes[positive] {
+                1.
+            } else {
+                -1.
+            };
+            let Some(change) =
+                state.checked_step(&values, self.config.loss, target, eta, bias_rate)
+            else {
+                return false;
+            };
+            changes[j] = change;
+        }
+        for (state, &change) in self.states.iter_mut().zip(changes.iter()) {
+            state.commit_step(values(), change);
+        }
+        true
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Change {
+    step: f64,
+    bias: f64,
+}
+
+impl State {
+    // The solver tracks squared norm even without a penalty. Bounding both
+    // old and proposed slopes keeps even 2^64 terms of size (2e100)^2 finite.
+    // Delegate larger values to the solver for its exact overflow checks.
+    const LIMIT: f64 = 1e100;
+
+    fn bounded(&self) -> bool {
+        self.last.coef.iter().all(|a| a.abs() <= Self::LIMIT)
+    }
+
+    fn checked_step<I: Iterator<Item = (usize, f64)>>(
+        &self,
+        row: &impl Fn() -> I,
+        loss: SgdLoss,
+        target: f64,
+        eta: f64,
+        bias_rate: f64,
+    ) -> Option<Change> {
+        let model = &self.last;
+        // Match the solver's feature order, including for strided inputs.
+        let dot = row().fold(0., |d, (j, v)| d + model.coef[j] * v);
+        let prediction = dot + model.intercept;
+        let (loss, gradient) = loss.step(target, prediction);
+        let step = eta * gradient.clamp(-GRADIENT_LIMIT, GRADIENT_LIMIT);
+        let bias = model.intercept + bias_rate * step;
+        // Dense and CSR rows both visit each column at most once. With a
+        // fixed step, every change depends only on its own old coefficient.
+        if self.seen == usize::MAX
+            || !prediction.is_finite()
+            || !loss.is_finite()
+            || !step.is_finite()
+            || !bias.is_finite()
+            || !row().all(|(j, v)| (model.coef[j] + step * v).abs() <= Self::LIMIT)
+        {
+            return None;
+        }
+        Some(Change { step, bias })
+    }
+
+    fn commit_step(
+        &mut self,
+        row: impl Iterator<Item = (usize, f64)>,
+        Change { step, bias }: Change,
+    ) {
         if step != 0. {
-            for (j, v) in row() {
-                model.coef[j] += step * v;
+            for (j, v) in row {
+                self.last.coef[j] += step * v;
             }
         }
-        model.intercept = bias;
-        self.state.seen += 1;
-        self.state.iterations = 1;
-        self.state.stop_reason = SolverStop::PartialFit;
-        self.coefficients_bounded = true;
-        true
+        self.last.intercept = bias;
+        self.seen += 1;
+        self.iterations = 1;
+        self.stop_reason = SolverStop::PartialFit;
     }
 }
 
