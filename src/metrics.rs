@@ -5,6 +5,7 @@ mod classification_stats;
 pub(crate) mod deviance;
 pub mod pairwise;
 mod regression_stats;
+mod rolling_error_rank;
 #[cfg(feature = "full")]
 pub use ferrolearn_metrics::*;
 #[cfg(not(feature = "full"))]
@@ -21,6 +22,7 @@ pub mod native {
         RegressionMetric, RegressionStats, explained_variance_score,
         mean_absolute_percentage_error, mean_pinball_loss, r2_score,
     };
+    pub use super::rolling_error_rank::RollingErrorRank;
     use crate::{Labels, Result, Vector};
     use std::collections::BTreeMap;
 
