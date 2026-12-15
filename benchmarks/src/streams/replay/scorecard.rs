@@ -181,6 +181,15 @@ mod tests {
         let longer = save(&format!("{fixture}{outage}\n"))?;
         assert_eq!(longer.matches(" | 0 | — | — | — |\n").count(), 17);
         assert!(longer.contains("| 540 | Bikes | Brier | Blend: learned vs equal | 0 |"));
+        let input = Snapshot::open(dir)?;
+        assert!(holdout::evaluate(&input, holdout::PREFIX).is_err());
+
+        // If the recorder missed the entire selection period, the card
+        // still identifies the fallback. The standalone study needs data.
+        fs::remove_file(&preview)?;
+        let empty = save(&format!("{outage}\n"))?;
+        assert_eq!(empty.matches("Online η=0.05 vs last | 0 |").count(), 3);
+        assert!(holdout::evaluate(&Snapshot::open(dir)?, holdout::PREFIX).is_err());
         fs::write(&events, fixture)?;
         assert!(Snapshot::open(dir).is_err());
         Ok(())

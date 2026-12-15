@@ -81,6 +81,11 @@ pub(super) fn archive(root: &Path) -> Result<()> {
         ),
         "stale half-hour score sensitivity"
     );
+    ensure!(
+        read_bounded(&root.join("SCORES.md"), 32 * 1024)?
+            == replay::scorecard::render(&input)?.as_bytes(),
+        "stale forecast scorecard"
+    );
     for (path, result) in [
         (
             root.join("drift.json"),
@@ -123,7 +128,7 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     super::timings::verify(root)?;
     super::csv_scale::archive(root)?;
     println!(
-        "Verified three forecast streams and CSV exports, rate selection, half-hour omissions, traffic lookback, five-minute warning, bands and endpoint losses, change classification, recent histories, Gaussian likelihoods and Ridge blends, drift by seed, delivery and reset policy, three load reports, matched windows, simultaneous control, wait policies, bursts, dense and sparse optimization studies and online timing pairs"
+        "Verified three forecast streams, scorecard and CSV exports, rate selection, half-hour omissions, traffic lookback, five-minute warning, bands and endpoint losses, change classification, recent histories, Gaussian likelihoods and Ridge blends, drift by seed, delivery and reset policy, three load reports, matched windows, simultaneous control, wait policies, bursts, dense and sparse optimization studies and online timing pairs"
     );
     Ok(())
 }
