@@ -1,6 +1,7 @@
 //! Pairwise kernels, classification and regression scores. `native` is available in both configurations.
 //! `full` also retains the original FerroLearn metric signatures at module level.
 mod average_precision;
+mod batch_errors;
 mod binary_calibration;
 mod binary_log_loss;
 mod binary_ranking;
@@ -16,6 +17,7 @@ pub use native::*;
 
 pub mod native {
     pub use super::average_precision::average_precision_score;
+    use super::batch_errors::Loss;
     pub use super::binary_calibration::{
         BinaryCalibration, BrierDecomposition, ReliabilityBin, brier_score_loss,
     };
@@ -98,35 +100,22 @@ pub mod native {
         super::binary_ranking::roc_auc_from_counts(actual.len(), groups)
     }
 
-    fn regression(actual: &Vector, predicted: &Vector) -> Result<()> {
-        validate(actual, predicted)?;
-        if actual.iter().chain(predicted).any(|v| !v.is_finite()) {
-            return Err("expected finite targets");
-        }
-        Ok(())
-    }
-
+    /// Mean absolute residual. Returns an error if the mean overflows `f64`.
     pub fn mean_absolute_error(actual: &Vector, predicted: &Vector) -> Result<f64> {
-        regression(actual, predicted)?;
-        Ok(actual
-            .iter()
-            .zip(predicted)
-            .map(|(a, b)| (a - b).abs())
-            .sum::<f64>()
-            / actual.len() as f64)
+        validate(actual, predicted)?;
+        Loss::Mae.score(actual, predicted)
     }
 
+    /// Mean squared residual. The mean can round to zero or return an overflow
+    /// error even when [`root_mean_squared_error`] is finite and nonzero.
     pub fn mean_squared_error(actual: &Vector, predicted: &Vector) -> Result<f64> {
-        regression(actual, predicted)?;
-        Ok(actual
-            .iter()
-            .zip(predicted)
-            .map(|(a, b)| (a - b).powi(2))
-            .sum::<f64>()
-            / actual.len() as f64)
+        validate(actual, predicted)?;
+        Loss::Mse.score(actual, predicted)
     }
 
+    /// Root mean squared residual. Only the root needs to fit in `f64`.
     pub fn root_mean_squared_error(actual: &Vector, predicted: &Vector) -> Result<f64> {
-        mean_squared_error(actual, predicted).map(f64::sqrt)
+        validate(actual, predicted)?;
+        Loss::Rmse.score(actual, predicted)
     }
 }
