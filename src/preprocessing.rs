@@ -298,6 +298,16 @@ impl StandardScaler {
         self.m2.iter().map(|&m2| m2 / self.count as f64)
     }
 
+    pub(crate) fn scatter(&self) -> &Vector {
+        &self.m2
+    }
+
+    /// Restore the exact moments of a column known to contain only `value`.
+    pub(crate) fn set_constant(&mut self, j: usize, value: f64) {
+        self.mean[j] = value;
+        self.m2[j] = 0.;
+    }
+
     pub fn count(&self) -> usize {
         self.count
     }

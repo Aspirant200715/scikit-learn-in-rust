@@ -1,5 +1,5 @@
-use ndarray::s;
-use sklearn_rust::{Axis, Result, array, naive_bayes::GaussianNB};
+use ndarray::{arr2, s};
+use sklearn_rust::{Axis, Matrix, Result, array, naive_bayes::GaussianNB};
 
 fn same(a: &GaussianNB, b: &GaussianNB) -> Result<()> {
     assert_eq!(a.count(), b.count());
@@ -63,6 +63,71 @@ fn reversed_strided_stream_matches_one_row_batches_and_refitted_prefixes() -> Re
 }
 
 #[test]
+fn constant_readings_preserve_priors_until_the_sensor_varies() -> Result<()> {
+    for value in [0., 0.1] {
+        let mut fit = GaussianNB::fit(&Matrix::from_elem((4, 1), value), &array![73, 5, 73, 73])?;
+        assert_eq!(fit.classes(), [5, 73]);
+        #[cfg(feature = "serde")]
+        {
+            fit = serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
+        }
+        let probes = array![[value], [value + 0.1], [value - 1.]];
+        let batch = fit.predict_proba(&probes)?;
+        let mut out = [0.; 2];
+        for (i, row) in probes.rows().into_iter().enumerate() {
+            fit.predict_proba_one_into(row, &mut out)?;
+            assert_eq!(batch.row(i).as_slice().unwrap(), out);
+            assert!((out[0] - 0.25).abs() < 1e-14);
+            assert!((out[1] - 0.75).abs() < 1e-14);
+        }
+        fit.partial_fit_one(&[value + 1.], 5)?;
+        fit.predict_proba_one_into(&[value + 1.], &mut out)?;
+        assert_eq!(out, [1., 0.]);
+        assert_eq!(fit.predict(&array![[value + 1.]])?, array![5]);
+    }
+    Ok(())
+}
+
+#[test]
+fn strided_constant_sensor_offsets_match_the_signal_alone() -> Result<()> {
+    let y = array![0, 0, 1, 1, 1, 1];
+    let x = array![[-1., 0.], [1., 0.], [0., 0.], [1., 0.], [1., 0.], [2., 0.]];
+    let signal = GaussianNB::fit(&x.slice(s![.., ..1]).to_owned(), &y)?;
+    let mut fit = GaussianNB::fit_one(x.row(0), y[0])?;
+    for i in 1..x.nrows() {
+        fit.partial_fit_one(x.row(i), y[i])?;
+    }
+    let pad = f64::NAN;
+    let storage = array![[0., pad, 0.25], [1e4, pad, 0.25], [-1e12, pad, -1.]];
+    let probes = storage.slice(s![.., ..;-2]);
+    let expected = signal.predict_proba(&probes.slice(s![.., ..1]).to_owned())?;
+    assert!((expected[[0, 1]] - 0.624447919).abs() < 1e-9);
+    assert!(expected[[2, 1]] < 0.5);
+    let batch = fit.predict_proba(&probes.to_owned())?;
+    for (i, row) in probes.rows().into_iter().enumerate() {
+        let mut out = [0.; 2];
+        fit.predict_proba_one_into(row, &mut out)?;
+        assert_eq!(batch.row(i).as_slice().unwrap(), out);
+        assert!((out[1] - expected[[i, 1]]).abs() < 1e-14);
+    }
+    Ok(())
+}
+
+#[test]
+fn zero_scatter_from_underflow_does_not_hide_distinct_class_means() -> Result<()> {
+    // The squared separation rounds to zero, but the two means still
+    // give measurably different likelihoods at the probe.
+    let a = 5e-163;
+    let fit = GaussianNB::fit(&array![[-a, 0.], [a, 0.]], &array![5, 73])?;
+    let probe = [1e-147, 0.1];
+    let mut out = [0.; 2];
+    fit.predict_proba_one_into(&probe, &mut out)?;
+    assert!(out[1] > 0.505 && out[1] < 0.52, "{out:?}");
+    assert_eq!(fit.predict_proba(&arr2(&[probe]))?.as_slice().unwrap(), out);
+    Ok(())
+}
+
+#[test]
 fn smoothing_uses_largest_global_variance_even_for_constant_class_features() -> Result<()> {
     let mut fit = GaussianNB::fit_one(&[0., -1e5], 73)?;
     fit.partial_fit_one(&[0., 1e5], 73)?;
@@ -75,6 +140,10 @@ fn smoothing_uses_largest_global_variance_even_for_constant_class_features() -> 
     let p = 1. / (1. + 0.05_f64.exp());
     assert!((out[0] - p).abs() < 1e-14);
     assert!((out[1] - (1. - p)).abs() < 1e-14);
+    assert_eq!(
+        fit.predict_proba(&array![[0., 0.]])?.as_slice().unwrap(),
+        out
+    );
     fit.predict_proba_one_into(&[0.5, 0.], &mut out)?;
     assert_eq!(out, [0.5, 0.5]);
     assert_eq!(fit.predict(&array![[0.5, 0.]])?, array![5]);
@@ -133,9 +202,21 @@ fn bad_shapes_values_and_overflow_preserve_state_and_output() -> Result<()> {
         assert!(fit.predict_proba_one_into(&[0., 0.], &mut wrong).is_err());
         assert_eq!(wrong, vec![42.; len]);
     }
-    // Only the last class overflows: it has zero within-class variance.
-    assert!(fit.predict_proba_one_into(&[0., 1e150], &mut out).is_err());
-    assert_eq!(out, [91., 92.]);
+    // Only the last class overflows. In the second case each penalty
+    // fits separately, but adding the constant sensor's penalty overflows.
+    for row in [[0., 1e150], [3e149, 3e149]] {
+        assert!(fit.predict_proba_one_into(&row, &mut out).is_err());
+        assert_eq!(out, [91., 92.]);
+        assert!(fit.predict_proba(&arr2(&[row])).is_err());
+    }
+    let signal = GaussianNB::fit(&array![[-1.], [1.], [0.]], &array![5, 5, 73])?;
+    assert!(signal.predict_proba(&array![[0.], [1e150]]).is_err());
+    let constant = GaussianNB::fit(&array![[0., 0.], [0., 0.]], &array![5, 73])?;
+    for row in [[f64::NAN, 0.], [f64::INFINITY, 0.], [2., 0.], [1.5, 1.5]] {
+        assert!(constant.predict_proba_one_into(&row, &mut out).is_err());
+        assert_eq!(out, [91., 92.]);
+        assert!(constant.predict_proba(&arr2(&[row])).is_err());
+    }
     assert!(
         fit.partial_fit(&array![[1., f64::MAX]], &array![19])
             .is_err()

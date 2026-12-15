@@ -1,5 +1,7 @@
 //! Incremental Gaussian and discrete likelihoods in log space.
-use crate::{Axis, Labels, Matrix, Result, argmax, check, classes, preprocessing::StandardScaler};
+use crate::{
+    Axis, Labels, Matrix, Result, Vector, argmax, check, classes, preprocessing::StandardScaler,
+};
 use ndarray::{ArrayView1, ArrayViewMut1};
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -69,10 +71,20 @@ impl GaussianNB {
         for (label, rows) in indices {
             groups.insert(label, StandardScaler::fit(&x.select(Axis(0), &rows))?);
         }
-        Ok(Self {
-            all: StandardScaler::fit(x)?,
-            groups,
-        })
+        let mut all = StandardScaler::fit(x)?;
+        // Even a repeated value such as 0.1 can round to different means
+        // when summed over different class sizes. Check exact equality only.
+        if x.nrows() > 2 {
+            for (j, &first) in x.row(0).iter().enumerate() {
+                if x.column(j).iter().all(|&v| v == first) {
+                    all.set_constant(j, first);
+                    for g in groups.values_mut() {
+                        g.set_constant(j, first);
+                    }
+                }
+            }
+        }
+        Ok(Self { all, groups })
     }
 
     /// Learn one borrowed row, including a strided view. Updating a known
@@ -122,8 +134,63 @@ impl GaussianNB {
         self.groups.get(&label).map_or(0, StandardScaler::count)
     }
 
-    fn epsilon(&self) -> f64 {
-        (1e-9 * self.all.variances().fold(0., f64::max)).max(f64::MIN_POSITIVE)
+    fn scoring(&self) -> (f64, Option<impl Fn(usize) -> bool>) {
+        // All columns share a count, so only divide the largest scatter.
+        let scatter = self.all.scatter();
+        let mut has_zero = false;
+        let largest = scatter.iter().fold(0_f64, |largest, &s| {
+            has_zero |= s == 0.;
+            largest.max(s)
+        });
+        let epsilon = (1e-9 * (largest / self.count() as f64)).max(f64::MIN_POSITIVE);
+        let constant = has_zero.then(|| {
+            // Squaring tiny differences can underflow. Check all candidate
+            // columns once; only recheck individually if some disagree.
+            let shared = |j| {
+                self.groups
+                    .values()
+                    .all(|g| g.scatter()[j] == 0. && g.mean()[j] == self.all.mean()[j])
+            };
+            let all_shared = scatter
+                .iter()
+                .enumerate()
+                .all(|(j, &s)| s != 0. || shared(j));
+            move |j| scatter[j] == 0. && (all_shared || shared(j))
+        });
+        (epsilon, constant)
+    }
+
+    // Borrowed predictions accumulate log variances here; batches precompute
+    // them once per class. Keep the ordinary distance loop branch-free.
+    #[inline]
+    fn distance(
+        x: ArrayView1<'_, f64>,
+        mean: &Vector,
+        variance: impl Iterator<Item = f64>,
+        constant: Option<&impl Fn(usize) -> bool>,
+        mut include_variance: impl FnMut(f64),
+    ) -> f64 {
+        let terms = x.iter().zip(mean).zip(variance);
+        let mut d = 0.;
+        let Some(constant) = constant else {
+            for ((&a, &b), v) in terms {
+                include_variance(v);
+                d += (a - b).powi(2) / v;
+            }
+            return d;
+        };
+        // The common likelihood cancels before summation, but overflow
+        // of the original class distance must still reject the row.
+        let mut full = 0.;
+        for (j, ((&a, &b), v)) in terms.enumerate() {
+            let penalty = (a - b).powi(2) / v;
+            full += penalty;
+            if !constant(j) {
+                include_variance(v);
+                d += penalty;
+            }
+        }
+        if full.is_finite() { d } else { full }
     }
 
     fn normalize(mut scores: ArrayViewMut1<'_, f64>) {
@@ -152,15 +219,16 @@ impl GaussianNB {
         if x.iter().any(|v| !v.is_finite()) {
             return Err("X must be finite");
         }
-        let epsilon = self.epsilon();
+        let (epsilon, constant) = self.scoring();
         let scores = self.groups.values().map(|g| {
             let mut log_var = 0.;
-            let mut d = 0.;
-            for ((&a, &b), v) in x.iter().zip(g.mean()).zip(g.variances()) {
-                let v = v + epsilon;
-                log_var += v.ln();
-                d += (a - b).powi(2) / v;
-            }
+            let d = Self::distance(
+                x,
+                g.mean(),
+                g.variances().map(|v| v + epsilon),
+                constant.as_ref(),
+                |v| log_var += v.ln(),
+            );
             (g.count() as f64).ln() - 0.5 * log_var - 0.5 * d
         });
         // Stage small class sets on the stack so a late overflow leaves
@@ -189,13 +257,23 @@ impl GaussianNB {
 
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.all.mean().len())?;
-        let epsilon = self.epsilon();
+        let (epsilon, constant) = self.scoring();
+        let constant = constant.as_ref();
         let params: Vec<_> = self
             .groups
             .values()
             .map(|g| {
                 let var = g.variance() + epsilon;
-                let base = (g.count() as f64).ln() - 0.5 * var.mapv(f64::ln).sum();
+                let log_var = if let Some(constant) = constant {
+                    var.iter()
+                        .enumerate()
+                        .filter(|(j, _)| !constant(*j))
+                        .map(|(_, v)| v.ln())
+                        .sum()
+                } else {
+                    var.mapv(f64::ln).sum()
+                };
+                let base = (g.count() as f64).ln() - 0.5 * log_var;
                 (g.mean(), var, base)
             })
             .collect();
@@ -204,22 +282,18 @@ impl GaussianNB {
             .into_par_iter()
             .with_min_len(256)
             .enumerate()
-            .for_each(|(i, mut scores)| {
+            .try_for_each(|(i, mut scores)| {
+                let row = x.row(i);
                 for (j, (mu, var, base)) in params.iter().enumerate() {
-                    let d: f64 = x
-                        .row(i)
-                        .iter()
-                        .zip(mu.iter())
-                        .zip(var)
-                        .map(|((&a, &b), &v)| (a - b).powi(2) / v)
-                        .sum();
+                    let d = Self::distance(row, mu, var.iter().copied(), constant, |_| {});
                     scores[j] = base - 0.5 * d;
+                    if !scores[j].is_finite() {
+                        return Err("likelihood overflow; scale X");
+                    }
                 }
                 Self::normalize(scores);
-            });
-        if !out.iter().all(|v| v.is_finite()) {
-            return Err("likelihood overflow; scale X");
-        }
+                Ok(())
+            })?;
         Ok(out)
     }
 
