@@ -22,6 +22,145 @@ fn report(dir: &Path, args: &[&str]) -> Value {
 }
 
 #[test]
+fn change_forecasts_use_only_earlier_eligible_answers_and_resume_at_every_split() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let rows = [
+        "0,1,0",
+        "10,20,0",
+        "20,21,1",
+        "25,26,1",
+        "50,51,2",
+        "60,61,3",
+        "70,80,3",
+        "80,81,4",
+        "100,101,4",
+        "105,106,4",
+    ];
+    let input = |part: &[&str]| {
+        fs::write(dir.join("s.csv"), format!("t,at,v\n{}\n", part.join("\n"))).unwrap()
+    };
+    let opts = [
+        "changes",
+        "s.csv",
+        "--target",
+        "v",
+        "--time",
+        "t",
+        "--issued",
+        "at",
+        "--max-gap",
+        "10",
+        "--level-scale",
+        "5",
+        "--change-scale",
+        "1",
+        "--warmup",
+        "2",
+        "--score-from-row",
+        "5",
+    ];
+    input(&rows);
+    let full = report(dir, &[&opts[..], &["--save", "full"]].concat());
+    assert_eq!(
+        full["later"],
+        json!({
+            "issued":6, "scored":3, "pending":1, "gap":1, "nonpositive_lead":1, "warmup":0
+        })
+    );
+    // Questions 1 and 3 train before the cutoff. Questions 5, 6 and 9
+    // score. Equal issue and measurement clocks invalidate 2 and 7.
+    assert_eq!(full["updates"], 5);
+    assert_eq!(full["latest"]["frequency"], 2. / 7.);
+    assert_eq!(full["scores"]["changes"], 1);
+    assert_eq!(full["scores"]["no_change"]["brier"], 1. / 3.);
+    assert_eq!(full["scores"]["frequency"]["f1"], 0.);
+    let brier = (0.75_f64.powi(2) + 0.4_f64.powi(2) + 1. / 9.) / 3.;
+    assert!((full["scores"]["frequency"]["brier"].as_f64().unwrap() - brier).abs() < 1e-15);
+    let all = fs::read(dir.join("full")).unwrap();
+    for split in 1..rows.len() {
+        let first = format!("prefix-{split}");
+        let last = format!("end-{split}");
+        input(&rows[..split]);
+        let prefix = report(dir, &[&opts[..], &["--save", &first]].concat());
+        if split <= 5 {
+            assert!(prefix["scores"].is_null());
+        }
+        input(&rows[split..]);
+        let args = [&opts[..], &["--resume", &first, "--save", &last]].concat();
+        assert_eq!(report(dir, &args), full);
+        assert_eq!(fs::read(dir.join(&last)).unwrap(), all);
+        if split == 5 {
+            report(
+                dir,
+                &[&opts[..], &["--resume", &first, "--trace", "later.csv"]].concat(),
+            );
+            let mut trace = csv::Reader::from_path(dir.join("later.csv")).unwrap();
+            let entries: Vec<_> = trace.records().map(Result::unwrap).collect();
+            assert_eq!(entries.len(), 5);
+            assert_eq!(&entries[0][0], "5");
+            assert_eq!(&entries[0][6], "2");
+            assert_eq!(&entries[0][9], "0.25");
+            assert_eq!(&entries[0][11], "true");
+            assert_eq!(&entries[2][10], "nonpositive_lead");
+            assert_eq!(&entries[2][11], "");
+            assert_eq!(&entries[3][10], "gap");
+            assert_eq!(&entries[3][12], "false");
+        }
+    }
+}
+
+#[test]
+fn change_forecasts_reject_bad_restarts_and_publish_only_complete_outputs() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let opts = [
+        "changes",
+        "data",
+        "--target",
+        "v",
+        "--time",
+        "t",
+        "--level-scale",
+        "10",
+        "--change-scale",
+        "2",
+    ];
+    fs::write(dir.join("data"), "t,v\n1,3\n2,3\n3,1\n").unwrap();
+    let prefix = report(dir, &[&opts[..], &["--save", "prefix"]].concat());
+    assert_eq!(prefix["latest"]["frequency"], 0.5);
+    assert!(prefix["scores"].is_null());
+    let before = fs::read(dir.join("prefix")).unwrap();
+    let resume = [&opts[..], &["--resume", "prefix"]].concat();
+    fs::write(dir.join("data"), "t,v\n4,9\n5,9\n6,nan\n").unwrap();
+    for flag in ["--trace", "--save"] {
+        run(dir, &[&resume[..], &[flag, "invalid"]].concat(), false);
+        assert!(!dir.join("invalid").exists());
+    }
+    fs::write(dir.join("data"), "t,v\n4,9\n").unwrap();
+    for extra in [
+        &["--eta", "0.1"][..],
+        &["--steps", "2"],
+        &["--lead", "1", "3"],
+        &["--warmup", "1"],
+        &["--save", "prefix"],
+        &["--trace", "prefix"],
+        &["--save", "checkpoint", "--trace", "trace"],
+    ] {
+        run(dir, &[&resume[..], extra].concat(), false);
+    }
+    let mut edited: Value = serde_json::from_slice(&before).unwrap();
+    edited["state"]["pending"]["online"] = json!(0.99);
+    fs::write(dir.join("edited"), edited.to_string()).unwrap();
+    assert!(run(dir, &[&opts[..], &["--resume", "edited"]].concat(), false).contains("SHA-256"));
+    let mut other = resume.clone();
+    other[0] = "forecast";
+    run(dir, &other, false);
+    assert_eq!(fs::read(dir.join("prefix")).unwrap(), before);
+    assert_eq!(report(dir, &resume)["rows"], 4);
+}
+
+#[test]
 fn csv_forecasts_reproduce_the_original_traffic_questions() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();

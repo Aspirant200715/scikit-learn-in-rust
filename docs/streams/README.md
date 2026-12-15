@@ -64,6 +64,40 @@ At one step, online SGD had the lowest MAE but the highest RMSE. At
 three steps, repeating the last reading won both. The two rows involve
 different targets. Treat these 36 observations as practice data.
 
+### Will the next reading change?
+
+```sh
+cargo ml changes cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180 --trace target/changes.csv
+```
+
+Find issue **13** in `target/changes.csv`. The current reading is 180.
+We know 12 answers, including 10 changes. The running estimate is
+`(10 + 1)/(12 + 2) ≈ 0.786`. Logistic SGD gives 0.574. Both predict
+change. Row 14 is 132, so the label is 1. Which prediction paid a
+smaller squared error? Only now does this answer enter the model.
+
+There were 22 changes among 23 scored answers. Both methods called a
+change on every one. Their accuracy was identical, but the Brier scores
+were **0.05535** for the running estimate and **0.13608** for SGD.
+Always predicting no change scored **0.95652**. Lower is better. Try
+the [same comparison with both clocks](#can-we-predict-a-change-before-seeing-the-answer)
+to check whether the next reading was still in the future.
+
+- Each trace row resolves the previous question. `answers` and `changes`
+  are counts **at issue**, before the answer. `status` distinguishes
+  `answered`, `gap` and `nonpositive_lead`. Skips have a blank label.
+  The JSON `latest` holds the one open question. `scores` is `null`
+  until there is an eligible answer.
+- `--score-from-row` changes which issues count toward the scores;
+  the learner still receives every eligible label from the start.
+  `later` partitions those issues into scored, warm-up, skipped and
+  pending. See [`change_answer_partition`](../../proofs/Streaming.lean).
+- To pause, use `--save target/questions.json` instead of `--trace`.
+  Repeat the settings with `--resume target/questions.json` and only the
+  **new** rows. Keep the header. The [same restart checks](#pause-with-unanswered-forecasts)
+  apply to both commands. The classifier keeps one question and three
+  five-bin score summaries regardless of the number of input rows.
+
 ### Replay all three feeds from CSV
 
 What if the next row arrives after a forecast, but the measurement was
@@ -221,6 +255,7 @@ cargo xtask streams holdout
 cargo xtask streams traffic
 cargo xtask streams horizon
 cargo xtask streams intervals
+cargo xtask streams changes
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`

@@ -16,6 +16,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+mod changes;
 mod checkpoint;
 
 const MAX_PENDING: usize = 10_000;
@@ -110,7 +111,8 @@ impl Policy {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Observation {
     row: usize,
     measured: Option<i64>,
@@ -375,6 +377,10 @@ pub fn run(settings: Settings) -> Result<()> {
     series.policy.steps = settings.steps;
     series.policy.lead = settings.lead;
     process::<Forecasts>(series)
+}
+
+pub fn changes(series: Ordered) -> Result<()> {
+    process::<changes::Changes>(series)
 }
 
 fn process<S: Experiment>(settings: Ordered) -> Result<()> {

@@ -67,6 +67,8 @@ enum Action {
     Score { checkpoint: PathBuf, input: PathBuf },
     /// Forecast a series in CSV order, scoring each answer before learning it.
     Forecast(forecast::Settings),
+    /// Predict the probability that the next numeric reading will change.
+    Changes(forecast::Ordered),
     /// Show fitted feature order, target, row count and model settings.
     Inspect { checkpoint: PathBuf },
 }
@@ -222,6 +224,7 @@ fn main() -> Result<()> {
         } => run(checkpoint, input, size, false, proba),
         Action::Score { checkpoint, input } => run(checkpoint, input, size, true, false),
         Action::Forecast(settings) => forecast::run(settings),
+        Action::Changes(settings) => forecast::changes(settings),
         Action::Inspect { checkpoint } => {
             println!("{}", Checkpoint::load(&checkpoint)?.summary());
             Ok(())
