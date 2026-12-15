@@ -831,6 +831,23 @@ theorem paired_middle_bound {Row : Type} (rows : List Row) (f g : Row → Int) (
   have right := rank_mono rows f g (k+1) le x' y' hx' hy'
   omega
 
+-- Two equal-length windows offset by at most half a window share at
+-- least half their span. The same offset persists across all pairs.
+theorem common_window_span (a b span : Int) (h : 2 * (a-b).natAbs ≤ span) :
+    let shared := min (a+span) (b+span) - max a b
+    shared + (a-b).natAbs = span ∧ span ≤ 2 * shared := by
+  dsimp
+  omega
+
+-- Compare the same number of offers on both sides. A dropped row has
+-- no measured latency, but costs exactly as much as a late completion
+-- in the count of on-time results.
+theorem paired_deadline_delta (doneA lateA droppedA doneB lateB droppedB : Int)
+    (equal : doneA + droppedA = doneB + droppedB) :
+    (lateB + droppedB) - (lateA + droppedA) =
+      (doneA - lateA) - (doneB - lateB) := by
+  omega
+
 -- One-based CSV rows, with no gaps. At issue i there have been i-h
 -- updates. The snapshot must exist then; its eventual availability when
 -- the label arrives is insufficient. The first scored answer is w+2h.
