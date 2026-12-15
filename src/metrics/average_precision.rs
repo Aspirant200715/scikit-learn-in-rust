@@ -19,16 +19,10 @@ pub fn average_precision_score(actual: &Labels, scores: &Vector) -> Result<f64> 
 
     let mut ranked: Vec<_> = scores.iter().copied().zip(actual.iter().copied()).collect();
     ranked.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-    let (mut selected, mut hits) = (0, 0);
-    let mut weighted_precision = 0.;
     // total_cmp places the two signed zeros next to each other; == groups them.
-    for group in ranked.chunk_by(|a, b| a.0 == b.0) {
-        selected += group.len();
-        let added: usize = group.iter().map(|&(_, label)| label).sum();
-        hits += added;
-        let precision = hits as f64 / selected as f64;
-        weighted_precision += added as f64 * precision;
-    }
-    // Each recall increment is `added / total positives`. Normalize once.
-    Ok(weighted_precision / hits.max(1) as f64)
+    let groups = ranked.chunk_by(|a, b| a.0 == b.0).map(|group| {
+        let positives: usize = group.iter().map(|&(_, label)| label).sum();
+        [group.len() - positives, positives]
+    });
+    Ok(super::binary_ranking::average_precision_from_counts(groups))
 }

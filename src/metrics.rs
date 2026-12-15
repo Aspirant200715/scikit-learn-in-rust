@@ -3,6 +3,7 @@
 mod average_precision;
 mod binary_calibration;
 mod binary_log_loss;
+mod binary_ranking;
 mod classification_stats;
 pub(crate) mod deviance;
 pub mod pairwise;
@@ -17,6 +18,7 @@ pub mod native {
     pub use super::average_precision::average_precision_score;
     pub use super::binary_calibration::{BinaryCalibration, ReliabilityBin, brier_score_loss};
     pub use super::binary_log_loss::{BinaryLogLoss, binary_log_loss};
+    pub use super::binary_ranking::DiscreteBinaryRanking;
     pub use super::classification_stats::ClassificationStats;
     pub use super::deviance::{
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
@@ -87,15 +89,11 @@ pub mod native {
         }
         let mut ranked: Vec<_> = scores.iter().copied().zip(actual.iter().copied()).collect();
         ranked.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        let (mut twice_wins, mut negatives) = (0_u128, 0_u128);
-        for group in ranked.chunk_by(|a, b| a.0 == b.0) {
-            let positives = group.iter().filter(|(_, y)| *y == hi).count() as u128;
-            let ties = group.len() as u128 - positives;
-            twice_wins += positives * (2 * negatives + ties);
-            negatives += ties;
-        }
-        let positives = actual.len() as u128 - negatives;
-        Ok(twice_wins as f64 / (2 * positives * negatives) as f64)
+        let groups = ranked.chunk_by(|a, b| a.0 == b.0).map(|group| {
+            let positives = group.iter().filter(|(_, y)| *y == hi).count();
+            [group.len() - positives, positives]
+        });
+        super::binary_ranking::roc_auc_from_counts(actual.len(), groups)
     }
 
     fn regression(actual: &Vector, predicted: &Vector) -> Result<()> {
