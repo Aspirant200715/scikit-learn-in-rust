@@ -550,6 +550,27 @@ needs at least two rows, and a tiny denominator can still make a ratio
 overflow. Choose units before fitting. Rescaling a stream partway through
 would mix quantities in different units.
 
+### Is there a cheaper way to check each answer?
+
+We kept the checks and tried a [direct update](https://github.com/dmoliveira/scikit-learn-in-rust/commit/4085d10)
+for an existing one-output summary. Stage a copy on the stack, compute
+the same weighted moments, evaluate the independent field checks together
+and commit only on success. New states and differently shaped batches
+still take the general path. Here **both** builds reject overflow.
+
+| Recording | Checked A | Direct B | Paired throughput [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| [First](timing-direct.txt) | 6.88 | 6.42 | 1.078× [1.063, 1.097] | 1.016× [0.993, 1.033] |
+| [Repeat](timing-direct-repeat.txt) | 6.86 | 6.49 | 1.052× [1.047, 1.077] | 0.999× [0.976, 1.009] |
+
+The direct path was faster in all 16 pairs. Both runs met the
+[rule set before timing](https://github.com/dmoliveira/scikit-learn-in-rust/issues/99#issuecomment-7722094967).
+The absolute difference here is less than half a nanosecond per row.
+It took many repetitions to see it; the experiment excludes model
+updates, CSV parsing and I/O. Both binaries gave identical final
+metrics. The test also compares serialized bytes with single-row batch
+updates, including weighted history and recovery after rejected inputs.
+
 ## Independent checks
 
 ```sh

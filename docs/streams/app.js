@@ -642,7 +642,8 @@ function onlineTimings(files) {
   const names = {
     buffer:'Probability buffer', transport:'Transport loop', rank:'Rolling rank',
     ap:'Average precision', log_loss:'Log loss', levels:'Discrete ranking',
-    summary:'Regression checks', repeat:'Regression checks · repeat'
+    summary:'Regression checks', repeat:'Regression checks · repeat',
+    direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat'
   };
   const menu = el('timing-group'), kind = el('timing-kind'), slider = el('timing-index');
   const experiments = [];
@@ -650,7 +651,8 @@ function onlineTimings(files) {
   for (const {file, groups} of files) {
     const title = names[file.slice(7, -4)];
     for (const group of groups) {
-      const name = groups.length === 1 ? title : `${title} · ${group.label.split(' · ')[0]}`;
+      const label = file === 'timing-levels.txt' ? group.label.split(',')[0] : group.label.split(' · ')[0];
+      const name = groups.length === 1 ? title : `${title} · ${label}`;
       menu.add(new Option(name, experiments.length));
       experiments.push({file, group});
     }
