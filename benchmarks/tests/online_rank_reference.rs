@@ -46,3 +46,52 @@ fn every_full_window_matches_numpy_including_after_restart() -> PyResult<()> {
         Ok(())
     })
 }
+
+#[test]
+#[ignore = "requires the pinned NumPy environment"]
+fn large_ranks_match_raw_sorted_slices_across_wrap_and_restart() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(|py| {
+        let np = py.import("numpy")?;
+        assert_eq!(np.getattr("__version__")?.extract::<String>()?, "2.3.5");
+        let mut rng = StdRng::seed_from_u64(116);
+        let draws: Vec<f64> = (0..2 * 65_536 + 17).map(|_| rng.random()).collect();
+        let levels: Vec<_> = draws.iter().map(|x| (x * 8.).floor()).collect();
+        for errors in [&draws, &levels] {
+            for w in [8193_usize, 16_384, 65_536] {
+                let ranks = [1, (9 * w).div_ceil(10), w];
+                let mut states = ranks.map(|k| RollingErrorRank::new(w, k).unwrap());
+                let mut start = 0;
+                // Materialize only one sorted slice at a time, never the
+                // quadratic array of every consecutive overlapping window.
+                for n in [
+                    w,
+                    w + 1,
+                    w + 17,
+                    w + w / 2,
+                    2 * w - 1,
+                    2 * w,
+                    2 * w + 1,
+                    2 * w + 17,
+                ] {
+                    let sorted = np.call_method1("sort", (errors[n - w..n].to_pyarray(py),))?;
+                    for state in &mut states {
+                        for &x in &errors[start..n] {
+                            state.partial_fit_one(x).unwrap();
+                        }
+                        if n == 2 * w + 1 {
+                            *state = serde_json::from_slice(&serde_json::to_vec(state).unwrap())
+                                .unwrap();
+                        }
+                        let k = state.rank();
+                        let expected: f64 = sorted.get_item(k - 1)?.extract()?;
+                        assert_eq!(state.value(), Some(expected), "row {n}, W={w}, rank={k}");
+                        assert!(state.errors().eq(errors[n - w..n].iter().copied()));
+                    }
+                    start = n;
+                }
+            }
+        }
+        Ok(())
+    })
+}

@@ -1,6 +1,11 @@
 //! `cargo run --offline --locked --release --example online_rank`
 //! Each timed row evicts one error, inserts one and queries the selected rank.
 //! Both paths start full, with all buffers prepared before timing.
+//! To compare two releases on larger windows, build both with `--features serde`
+//! and pass the earlier example's path to the newer one using `--baseline PATH`.
+#[cfg(feature = "serde")]
+#[path = "online_rank/compare.rs"]
+mod compare;
 mod online_profile;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::{Result, metrics::native::RollingErrorRank};
@@ -79,6 +84,10 @@ fn compare(name: &str, input: &[f64], window: usize) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    #[cfg(feature = "serde")]
+    if std::env::args_os().len() > 1 {
+        return compare::run();
+    }
     println!("seed 89, one checked warm-up per path, one update and query per row");
     let mut rng = StdRng::seed_from_u64(89);
     for (window, rows) in [(19, 65_536), (255, 32_768), (4095, 8192)] {

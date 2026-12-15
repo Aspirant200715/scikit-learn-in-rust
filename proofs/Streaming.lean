@@ -888,6 +888,26 @@ def atRank {Row : Type} (rows : List Row) (f : Row → Int) (k : Nat) (x : Int) 
   (rows.filter (fun r => decide (f r < x))).length < k ∧
   k ≤ (rows.filter (fun r => decide (f r ≤ x))).length
 
+-- The root of the lower heap belongs at rank k. The two heaps can
+-- contain equal keys on either side and need not be internally sorted.
+-- A permutation accounts for every live observation exactly once.
+theorem partition_rank (rows lo hi : List Int) (x : Int) (k : Nat)
+    (live : rows.Perm ((x :: lo) ++ hi)) (size : lo.length + 1 = k)
+    (lower : ∀ a ∈ lo, a ≤ x) (upper : ∀ b ∈ hi, x ≤ b) :
+    atRank rows id k x := by
+  have left : lo.filter (fun a => decide (a ≤ x)) = lo :=
+    List.filter_eq_self.mpr (by simpa using lower)
+  have right : hi.filter (fun b => decide (b < x)) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro b hb
+    simpa using Int.not_lt.mpr (upper b hb)
+  unfold atRank
+  rw [(live.filter (fun a => decide (id a < x))).length_eq,
+      (live.filter (fun a => decide (id a ≤ x))).length_eq]
+  have bound := List.length_filter_le (fun a => decide (a < x)) lo
+  simp [List.filter_append, left, right]
+  omega
+
 -- The pairs need not have the same order after sorting on each endpoint.
 theorem rank_mono {Row : Type} (rows : List Row) (f g : Row → Int) (k : Nat)
     (le : ∀ r ∈ rows, f r ≤ g r) (x y : Int)
