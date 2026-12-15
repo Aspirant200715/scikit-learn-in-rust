@@ -1,0 +1,404 @@
+//! Can we predict a change before seeing the answer? Unlike the retrospective
+//! MAE groups, this is a new binary prediction problem with its own learner.
+use super::{Feed, Observation, RATE, WARMUP, accepted, development_input, evaluate_feed};
+use crate::streams::write_new;
+use anyhow::{Error, Result, ensure};
+use serde::Serialize;
+use sklearn_rust::{
+    linear_model::{SGDClassifier, SgdClassifierFit, SgdLoss, SgdOptions, SgdPenalty, SgdRate},
+    metrics::native::{BinaryCalibration, ClassificationStats},
+};
+use std::{collections::BTreeMap, path::Path};
+
+pub(in crate::streams) const FROM: u32 = 300;
+const BINS: usize = 5;
+
+#[derive(Serialize)]
+pub(in crate::streams) struct Report {
+    events_sha256: String,
+    minutes: u32,
+    from_minute: u32,
+    eta: f64,
+    warmup_updates: usize,
+    feeds: BTreeMap<Feed, Comparison>,
+}
+
+#[derive(Serialize)]
+struct Comparison {
+    updates: usize,
+    later: Counts,
+    scores: Option<Scores>,
+    forecasts: Vec<Issue>,
+}
+
+#[derive(Default, Serialize)]
+struct Counts {
+    issued: usize,
+    pending: usize,
+    gap: usize,
+    nonpositive_lead: usize,
+    warmup: usize,
+    scored: usize,
+}
+
+#[derive(Serialize)]
+struct Issue {
+    issue_minute: u32,
+    issued_ms: i64,
+    current: f64,
+    answers: usize,
+    changes: usize,
+    online: f64,
+    frequency: f64,
+    #[serde(flatten)]
+    outcome: Outcome,
+}
+
+#[derive(Serialize, PartialEq, Debug)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum Outcome {
+    Pending,
+    Gap,
+    NonpositiveLead,
+    Answered {
+        event_s: i64,
+        received_ms: i64,
+        observed: f64,
+        changed: bool,
+        online_loss: f64,
+        frequency_loss: f64,
+    },
+}
+
+#[derive(Serialize)]
+struct Scores {
+    changes: usize,
+    prevalence: f64,
+    mean_brier_delta: f64,
+    online: Metrics,
+    frequency: Metrics,
+    no_change: Metrics,
+}
+
+#[derive(Serialize)]
+struct Metrics {
+    brier: f64,
+    accuracy: f64,
+    predicted_changes: usize,
+    true_positives: usize,
+    f1: f64,
+    bins: Vec<Bin>,
+}
+
+#[derive(Serialize)]
+struct Bin {
+    count: usize,
+    predicted: Option<f64>,
+    observed: Option<f64>,
+}
+
+struct Totals {
+    labels: ClassificationStats,
+    predicted_changes: usize,
+    true_positives: usize,
+    probabilities: BinaryCalibration,
+}
+
+impl Totals {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            labels: ClassificationStats::default(),
+            predicted_changes: 0,
+            true_positives: 0,
+            probabilities: BinaryCalibration::new(BINS).map_err(Error::msg)?,
+        })
+    }
+
+    fn record(&mut self, p: f64, y: usize) -> Result<()> {
+        self.probabilities
+            .partial_fit_one(y, p)
+            .map_err(Error::msg)?;
+        let label = usize::from(p > 0.5);
+        self.labels.partial_fit_one(y, label).map_err(Error::msg)?;
+        self.predicted_changes += label;
+        self.true_positives += label * y;
+        Ok(())
+    }
+
+    fn metrics(&self) -> Result<Metrics> {
+        Ok(Metrics {
+            brier: self.probabilities.brier_score_loss().map_err(Error::msg)?,
+            accuracy: self.labels.accuracy().map_err(Error::msg)?,
+            predicted_changes: self.predicted_changes,
+            true_positives: self.true_positives,
+            f1: self.labels.f1(1).map_err(Error::msg)?,
+            bins: self
+                .probabilities
+                .bins()
+                .map(|bin| Bin {
+                    count: bin.count,
+                    predicted: bin.mean_prediction,
+                    observed: bin.observed_fraction,
+                })
+                .collect(),
+        })
+    }
+}
+
+fn classifier() -> SGDClassifier {
+    SGDClassifier {
+        loss: SgdLoss::LogLoss,
+        options: SgdOptions {
+            penalty: SgdPenalty::None,
+            alpha: 0.,
+            learning_rate: SgdRate::Constant(RATE),
+            shuffle: false,
+            tol: None,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Result<Comparison> {
+    let mut model: Option<SgdClassifierFit> = None;
+    let mut pending: Option<(Observation, [f64; 3], Issue)> = None;
+    let mut forecasts = vec![];
+    let mut later = Counts::default();
+    let (mut updates, mut changes) = (0, 0);
+    let (mut online, mut frequency, mut no_change) =
+        (Totals::new()?, Totals::new()?, Totals::new()?);
+    let mut delta = 0.;
+    for row in input {
+        let r = row.reading;
+        let mut change = 0.;
+        if let Some((prev, x, mut issue)) = pending.take() {
+            let include = issue.issue_minute >= from;
+            let contiguous = feed.contiguous(r.event_s - prev.reading.event_s);
+            if contiguous {
+                change = r.value - prev.reading.value;
+            }
+            if !contiguous {
+                issue.outcome = Outcome::Gap;
+                later.gap += usize::from(include);
+            } else if r.event_s * 1000 <= issue.issued_ms {
+                // We still know both levels when building the next input.
+                issue.outcome = Outcome::NonpositiveLead;
+                later.nonpositive_lead += usize::from(include);
+            } else {
+                let changed = r.value != issue.current;
+                let y = usize::from(changed);
+                let online_loss = (issue.online - y as f64).powi(2);
+                let frequency_loss = (issue.frequency - y as f64).powi(2);
+                issue.outcome = Outcome::Answered {
+                    event_s: r.event_s,
+                    received_ms: row.received_ms,
+                    observed: r.value,
+                    changed,
+                    online_loss,
+                    frequency_loss,
+                };
+                if include && issue.answers >= WARMUP {
+                    later.scored += 1;
+                    delta += online_loss - frequency_loss;
+                    online.record(issue.online, y)?;
+                    frequency.record(issue.frequency, y)?;
+                    no_change.record(0., y)?;
+                } else if include {
+                    later.warmup += 1;
+                }
+                // Train even on a question issued before the score cutoff.
+                if let Some(fit) = &mut model {
+                    fit.partial_fit_one(&x, y).map_err(Error::msg)?;
+                } else {
+                    model = Some(
+                        classifier()
+                            .partial_fit_one(&x, y, &[0, 1])
+                            .map_err(Error::msg)?,
+                    );
+                }
+                updates += 1;
+                changes += y;
+            }
+            if include {
+                forecasts.push(issue);
+            }
+        }
+        let [level, step] = feed.features(r.value, change);
+        let x = [level, step.abs(), f64::from(change != 0.)];
+        let p = match &model {
+            None => 0.5,
+            Some(fit) => fit.predict_proba_one(&x).map_err(Error::msg)?[1],
+        };
+        let issue = Issue {
+            issue_minute: row.minute,
+            issued_ms: row.issued_ms,
+            current: r.value,
+            answers: updates,
+            changes,
+            online: p,
+            frequency: (changes + 1) as f64 / (updates + 2) as f64,
+            outcome: Outcome::Pending,
+        };
+        pending = Some((row, x, issue));
+    }
+    if let Some((_, _, issue)) = pending
+        && issue.issue_minute >= from
+    {
+        later.pending = 1;
+        forecasts.push(issue);
+    }
+    later.issued = forecasts.len();
+    let scores = if later.scored == 0 {
+        None
+    } else {
+        let n = later.scored as f64;
+        let changes = online.labels.support(1);
+        Some(Scores {
+            changes,
+            prevalence: changes as f64 / n,
+            mean_brier_delta: delta / n,
+            online: online.metrics()?,
+            frequency: frequency.metrics()?,
+            no_change: no_change.metrics()?,
+        })
+    };
+    Ok(Comparison {
+        updates,
+        later,
+        scores,
+        forecasts,
+    })
+}
+
+pub(in crate::streams) fn evaluate(dir: &Path, from: u32) -> Result<Report> {
+    let (events_sha256, minutes, polls) = development_input(dir)?;
+    ensure!(minutes > from, "need observations after minute {from}");
+    let mut feeds = BTreeMap::new();
+    for feed in [Feed::Traffic, Feed::Bikes] {
+        let original = evaluate_feed(feed, minutes, &polls, RATE)?;
+        let result = replay(feed, accepted(feed, &polls), from)?;
+        let scored = result.forecasts.iter().filter_map(|p| match p.outcome {
+            Outcome::Answered {
+                event_s,
+                received_ms,
+                ..
+            } if p.answers >= WARMUP => Some((p.issue_minute, p.issued_ms, event_s, received_ms)),
+            _ => None,
+        });
+        let expected = original
+            .timeline
+            .iter()
+            .filter(|p| p.issue_minute >= from)
+            .map(|p| (p.issue_minute, p.issued_ms, p.event_s, p.received_ms));
+        ensure!(
+            result.updates == original.updates as usize && scored.eq(expected),
+            "classification and regression have different targets for {feed:?}"
+        );
+        feeds.insert(feed, result);
+    }
+    Ok(Report {
+        events_sha256,
+        minutes,
+        from_minute: from,
+        eta: RATE,
+        warmup_updates: WARMUP,
+        feeds,
+    })
+}
+
+pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> Result<()> {
+    let report = evaluate(dir, from)?;
+    println!(
+        "Probability of a change · η={RATE} · issues from minute {from} · predict change if p > 0.5"
+    );
+    for (feed, q) in &report.feeds {
+        let c = &q.later;
+        println!(
+            "\n{feed:?} · {} lifetime updates · {}/{} later questions scored",
+            q.updates, c.scored, c.issued
+        );
+        println!(
+            "{} warm-up · {} gap · {} nonpositive lead · {} pending",
+            c.warmup, c.gap, c.nonpositive_lead, c.pending
+        );
+        let Some(s) = &q.scores else {
+            println!("No scores yet.");
+            continue;
+        };
+        println!(
+            "{} changes ({:.2}%) · paired Brier Δ {:+.6} (online − frequency)",
+            s.changes,
+            100. * s.prevalence,
+            s.mean_brier_delta
+        );
+        println!("                  Brier   Accuracy   Calls   Hits      F1");
+        for (label, m) in [
+            ("Online", &s.online),
+            ("Frequency", &s.frequency),
+            ("No change", &s.no_change),
+        ] {
+            println!(
+                "{label:<13}{:>10.6} {:>10.4} {:>7} {:>6} {:>7.4}",
+                m.brier, m.accuracy, m.predicted_changes, m.true_positives, m.f1
+            );
+        }
+    }
+    if let Some(file) = output {
+        write_new(file, &report)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::streams::Reading;
+
+    fn row(minute: u32, value: f64) -> Observation {
+        let event_s = i64::from(minute) * 60;
+        Observation {
+            minute,
+            reading: Reading { event_s, value },
+            received_ms: event_s * 1000 + 1,
+            issued_ms: event_s * 1000 + 2,
+        }
+    }
+
+    #[test]
+    fn later_labels_cannot_change_an_issued_probability_or_its_counts() -> Result<()> {
+        let input = |last| (0..=14).map(move |i| row(i, if i == 14 { last } else { 10. }));
+        let full = replay(Feed::Bikes, input(11.), 0)?;
+        let same = replay(Feed::Bikes, input(10.), 13)?;
+        let changed = replay(Feed::Bikes, input(11.), 13)?;
+        let open = replay(Feed::Bikes, input(11.).take(14), 13)?;
+        assert!(open.scores.is_none());
+        assert_eq!((full.later.warmup, full.later.scored), (12, 2));
+        for q in [&same, &changed, &open] {
+            let issue = &q.forecasts[0];
+            assert_eq!((issue.answers, issue.changes), (13, 0));
+            assert_eq!(issue.frequency, 1. / 15.);
+            assert_eq!(issue.online, full.forecasts[13].online);
+        }
+        assert_eq!(changed.scores.unwrap().no_change.brier, 1.);
+        let s = same.scores.unwrap();
+        assert_eq!((s.no_change.accuracy, s.no_change.f1), (1., 0.));
+        assert_eq!(s.no_change.bins[0].observed, Some(0.));
+        assert_eq!(s.no_change.bins[1].predicted, None);
+        Ok(())
+    }
+
+    #[test]
+    fn skipped_and_late_targets_do_not_train_or_reset_the_prior() -> Result<()> {
+        let mut rows = [row(0, 3.), row(1, 4.), row(4, 6.), row(8, 10.), row(9, 10.)];
+        rows[1].issued_ms = 240_000; // measured at issue, received later
+        let q = replay(Feed::Traffic, rows.into_iter(), 0)?;
+        assert_eq!(q.forecasts[1].outcome, Outcome::NonpositiveLead);
+        assert_eq!(q.forecasts[2].outcome, Outcome::Gap);
+        assert_eq!((q.updates, q.later.warmup, q.later.pending), (2, 2, 1));
+        assert_eq!(q.forecasts[3].frequency, 2. / 3.);
+        assert_eq!(q.forecasts[4].frequency, 0.5);
+        assert!(q.scores.is_none());
+        Ok(())
+    }
+}

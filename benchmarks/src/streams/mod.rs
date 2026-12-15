@@ -97,6 +97,18 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Predict whether the next traffic or bike reading will differ from the current value.
+    Changes {
+        /// A completed capture or immutable preview.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// First issue minute to evaluate. Earlier labels still train both predictors.
+        #[arg(long, default_value_t = replay::changes::FROM, value_parser = clap::value_parser!(u32).range(0..1440))]
+        from_minute: u32,
+        /// Write the probabilities, outcomes and paired scores to a new JSON file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Inspect two saved bench reports without rerunning the workloads.
     Compare {
         baseline: PathBuf,
@@ -230,6 +242,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             from_minute,
             output,
         } => replay::intervals::run(&directory, from_minute, output.as_deref()),
+        Command::Changes {
+            directory,
+            from_minute,
+            output,
+        } => replay::changes::run(&directory, from_minute, output.as_deref()),
         Command::Compare {
             baseline,
             candidate,

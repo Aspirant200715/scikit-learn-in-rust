@@ -339,6 +339,56 @@ equally, so a block with more answers has more influence. The extra feature
 was reconstructed from information available at issuance; it did not run
 in the collector. These are dependent observations from one station.
 
+### Can we predict a change before seeing the answer?
+
+The earlier error breakdown sorted readings **after** the next value
+arrived. This [separate experiment](https://github.com/dmoliveira/scikit-learn-in-rust/issues/80)
+asks for a probability while the answer is still unknown. We set the rule
+before minute 300 and replay it offline using the original issue clocks.
+
+1. For traffic and bikes separately, label an answer 1 if the next
+   accepted reading differs from the current value and 0 otherwise. It
+   must be measured **after** issue. A gap over 180 seconds discards the
+   question. Keep fitted state and counts, but reset the change feature.
+2. Score the stored probabilities before learning. Then issue using the
+   clipped level, magnitude of the clipped last change and a flag for any
+   last change. Even when an answer arrived too late to count as a forecast,
+   the two contiguous readings are now known. Rejected polls do nothing.
+3. Use binary `SGDClassifier` with log loss, intercept and constant rate
+   0.05. Declare classes 0 and 1. Use no penalty, weighting, shuffling or
+   averaging. Before training, predict 0.5. Compare with the running
+   fraction `(changes + 1)/(answers + 2)` and always predicting 0.
+4. Train from the beginning. Score only issues from minute 300 with at
+   least 12 **earlier** answers. Check that each scored pair of issue
+   and answer clocks matches the original one-step regression target.
+   Report pending, skipped and warm-up counts. No answers means no score.
+
+For each answer subtract the running fraction’s squared probability
+error from the learner’s. The primary result is the mean of those paired
+differences for each feed; a negative number favors the learner. The
+[Lean identities](../../proofs/Streaming.lean) `binary_brier` and
+`smoothed_brier` show that the running fraction minimizes past squared
+error after adding one example of each outcome. It may lose on later data.
+
+For decisions use `p > 0.5`. Positive F1 is twice the correct change
+calls divided by actual changes plus predicted changes, with a zero
+result when both counts vanish. A method calling no changes can have high
+accuracy but zero positive F1. Five equal-width bins compare predicted
+and observed fractions; internal ties enter the lower bin, and empty
+groups have no means. Brier uses the original probabilities.
+
+```sh
+cargo xtask streams changes
+cargo xtask reference stream_reference
+```
+
+Explore the [stored questions and answers](changes.json) in the
+[lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/).
+The independent check queries scikit-learn on each prefix, looks ahead
+one accepted observation, checks the clocks and counts, and reconstructs
+the scores and bins. A single night of related readings does not establish
+how well a forecast will work elsewhere.
+
 ### How wide should a forecast be?
 
 Predict 60 with a radius of 12. The interval is 48–72. If we observe
@@ -410,7 +460,7 @@ cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
-[forecast bands](intervals.json),
+[forecast bands](intervals.json), [change probabilities](changes.json),
 [drift windows](drift.json) and
 [repeated draws](drift-seeds.json) and [delivery schedules](drift-batches.json)
 to the saved results (absolute tolerance
@@ -913,6 +963,7 @@ cargo xtask streams holdout target/streams/preview --output target/streams/previ
 cargo xtask streams traffic target/streams/preview --output target/streams/preview/traffic.json
 cargo xtask streams horizon target/streams/preview --output target/streams/preview/horizon.json
 cargo xtask streams intervals target/streams/preview --output target/streams/preview/intervals.json
+cargo xtask streams changes target/streams/preview --output target/streams/preview/changes.json
 SKLEARN_STREAM_PREVIEW=target/streams/preview cargo xtask reference stream_reference
 ```
 
@@ -925,7 +976,8 @@ window p99**. The counts can change with more
 observations. The optional `holdout` and `traffic` commands need targets
 issued from minutes 54 and 180 respectively. `horizon` starts at minute
 240 and can report pending forecasts before any are resolved. `intervals`
-starts at minute 300 and needs 19 answers per feed for calibration. Earlier
+and `changes` start at minute 300. The former needs 19 answers per feed
+for calibration; the latter needs 12 earlier labels. Earlier
 `--from-minute` cutoffs are for development only. The reference check tests
 each file when present. Only a completed run supplies final manifests and pooled
 percentiles.

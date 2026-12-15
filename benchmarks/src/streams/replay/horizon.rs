@@ -1,6 +1,8 @@
 //! Predict a future measurement explicitly, rather than filtering forecasts
 //! for the next reading after observing how much warning they provided.
-use super::{Errors, Feed, RATE, WARMUP, development_input, errors, evaluate_feed};
+use super::{
+    Errors, Feed, Observation, RATE, WARMUP, accepted, development_input, errors, evaluate_feed,
+};
 use crate::streams::{Reading, write_new};
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -13,13 +15,6 @@ use std::{
 pub(in crate::streams) const FROM: u32 = 240;
 const MIN_MS: i64 = 300_000;
 const MAX_MS: i64 = 390_000;
-
-struct Observation {
-    minute: u32,
-    reading: Reading,
-    received_ms: i64,
-    issued_ms: i64,
-}
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -192,15 +187,7 @@ pub(in crate::streams) fn evaluate(directory: &Path, from: u32) -> Result<Report
         // Independently replay acceptance and check every original forecast
         // before borrowing the accepted issues and their recorded clocks.
         evaluate_feed(feed, minutes, &polls, RATE)?;
-        let accepted = polls.iter().filter(|p| p.feed == feed).filter_map(|p| {
-            Some(Observation {
-                issued_ms: p.forecast?.issued_ms,
-                received_ms: p.received_ms,
-                minute: p.minute,
-                reading: p.reading.ok()?,
-            })
-        });
-        feeds.insert(feed, replay(feed, accepted, from)?);
+        feeds.insert(feed, replay(feed, accepted(feed, &polls), from)?);
     }
     Ok(Report {
         events_sha256,

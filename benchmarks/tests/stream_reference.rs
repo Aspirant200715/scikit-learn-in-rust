@@ -8,6 +8,8 @@ use sklearn_bench::online::{Learner, Signal};
 use sklearn_rust::{Matrix, Vector, array};
 use std::{fs, path::Path};
 
+#[path = "stream_reference/changes.rs"]
+mod changes;
 #[path = "stream_reference/delivery.rs"]
 mod delivery;
 #[path = "stream_reference/horizon.rs"]
@@ -486,6 +488,10 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
         let horizon = results.join("horizon.json");
         if preview.is_none() || horizon.try_exists()? {
             horizon::check(py, &polls, &horizon, preview.is_none())?;
+        }
+        let changes = results.join("changes.json");
+        if preview.is_none() || changes.try_exists()? {
+            changes::check(py, &polls, &changes, preview.is_none())?;
         }
         Ok(())
     })

@@ -106,6 +106,40 @@
         <p id="denominator" class="note"></p>
         <p class="note">We can only sort these targets <b>after</b> seeing the answer. The learner did not know which readings would change. An unchanged value at a new timestamp is a fresh observation.</p>
       </details>
+      <details id="probability-panel" hidden>
+        <summary>Can we tell in advance if the reading will change?</summary>
+        <p>Suppose only one in ten readings changes. Always saying “no change” gets 90% right and misses every change. What if we ask for a probability instead?</p>
+        <p id="probability-scope"></p>
+        <div class="player">
+          <input id="probability-index" type="range" aria-label="Question about the next reading" min="1" max="1" value="1">
+          <output id="probability-position" for="probability-index"></output>
+        </div>
+        <p id="probability-question"></p>
+        <button id="reveal" type="button" aria-controls="answer" aria-expanded="false">Reveal answer</button>
+        <p id="answer" aria-live="polite" hidden></p>
+        <p class="note">We call a change only above 50%. F1 balances how often these calls are right and how many changes we catch. The Brier score averages squared errors using the full probability. Predicting 80% costs 0.04 if the value changes and 0.64 if it stays the same. Lower is better.</p>
+        <table>
+          <caption id="probability-caption"></caption>
+          <thead><tr><th>Method</th><th>Brier</th><th>Accuracy</th><th>F1</th></tr></thead>
+          <tbody id="probability-scores"></tbody>
+        </table>
+        <p id="probability-result"></p>
+        <div class="controls">
+          <label>Reliability by predicted probability
+            <select id="probability-model">
+              <option value="online">Online SGD</option>
+              <option value="frequency">Running frequency</option>
+              <option value="no_change">No change</option>
+            </select>
+          </label>
+          <span class="key"><b>Predicted</b> <i>Observed</i></span>
+        </div>
+        <p id="probability-hits"></p>
+        <div id="reliability-bins" role="list" aria-label="Mean prediction and observed change rate by probability group"></div>
+        <p class="note">If a group averages a 30% prediction, did about three in ten actually change? Each line uses only that group’s answers. We put exact boundary values in the lower group. The counts matter: a handful of examples can give a very noisy fraction.</p>
+        <p class="note">The running frequency starts with one change and one repeat, then counts only answers already received. All three methods face the same questions. <a href="changes.json" download>Probabilities and answers ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/80">Experiment plan ↗</a></p>
+        <pre><code>cargo xtask streams changes</code></pre>
+      </details>
       <details id="warning-panel" hidden>
         <summary>How much time did we have to act?</summary>
         <p>Suppose the next reading was measured 40 seconds after our forecast, then took 25 seconds to arrive. We waited 65 seconds for the answer, but had only 40 seconds of warning.</p>

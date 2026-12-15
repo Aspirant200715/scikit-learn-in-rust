@@ -203,7 +203,78 @@ function intervalStudy(study, feed) {
   render();
 }
 
-function replay(reports, timeline, holdout, traffic, horizon, intervals) {
+function changeStudy(study, feed) {
+  const q = study?.feeds[feed];
+  el('probability-panel').hidden = !q;
+  if (!q) return;
+  const {forecasts, later: c, scores} = q;
+  const slider = el('probability-index'), reveal = el('reveal'), model = el('probability-model');
+  const percent = p => `${number(100 * p, 1)}%`;
+  const names = {online:'Online', frequency:'Frequency', no_change:'No change'};
+  text('probability-scope', `From minute ${study.from_minute}: ${c.scored} of ${c.issued} scored. ${c.gap} crossed a gap, ${c.nonpositive_lead} had no warning, ${c.warmup} lacked training and ${c.pending} remain open.`);
+  slider.max = Math.max(1, forecasts.length);
+  slider.value = 1;
+  slider.disabled = forecasts.length < 2;
+  reveal.disabled = !forecasts.length;
+  model.disabled = !scores;
+  function display(open) {
+    reveal.setAttribute('aria-expanded', String(open));
+    text('reveal', open ? 'Hide answer' : 'Reveal answer');
+    el('answer').hidden = !open;
+  }
+  function question() {
+    display(false);
+    const p = forecasts[+slider.value - 1];
+    text('probability-position', p ? `${slider.value} / ${forecasts.length}` : '—');
+    slider.removeAttribute('aria-valuetext');
+    if (!p) return text('probability-question', 'No questions issued in this period.');
+    text('probability-question', `Minute ${p.issue_minute} · issued at ${clock(p.issued_ms)} UTC. Current value: ${number(p.current)}. Of ${p.answers} previous answers, ${p.changes} changed. Online: ${percent(p.online)} chance of change. Running frequency: ${percent(p.frequency)}. What do you expect?`);
+    slider.setAttribute('aria-valuetext', el('probability-question').textContent);
+    const outcomes = {
+      gap: 'The measurement gap exceeded three minutes. This question was discarded.',
+      nonpositive_lead: 'The next reading was already measured at issue time. It cannot score or train.',
+      pending: 'The capture ended before the next accepted observation.'
+    };
+    if (p.status !== 'answered') return text('answer', outcomes[p.status]);
+    const outcome = p.changed ? `Changed: ${number(p.current)} → ${number(p.observed)}.` :
+      `No change: the next observation was also ${number(p.current)}.`;
+    const scope = p.answers < study.warmup_updates ? ' Warm-up only.' : '';
+    text('answer', `${outcome} Measured ${clock(p.event_s * 1000)}, received ${clock(p.received_ms)} UTC. Squared error: online ${number(p.online_loss, 4)}, frequency ${number(p.frequency_loss, 4)}.${scope}`);
+  }
+  function bins() {
+    const method = scores?.[model.value];
+    const plot = el('reliability-bins');
+    plot.replaceChildren();
+    if (!method) return text('probability-hits', 'No scored answers yet.');
+    text('probability-hits', `Predicted ${method.predicted_changes} changes and caught ${method.true_positives} of the ${scores.changes} actual changes.`);
+    for (const [i, bin] of method.bins.entries()) {
+      const group = document.createElement('div'), track = document.createElement('span'), caption = document.createElement('small');
+      group.setAttribute('role', 'listitem');
+      group.append(`${i * 20}–${(i + 1) * 20}%`, track, caption);
+      if (bin.count) {
+        track.className = 'populated';
+        track.style.setProperty('--predicted', `${bin.predicted * 100}%`);
+        track.style.setProperty('--observed', `${bin.observed * 100}%`);
+        caption.textContent = `${percent(bin.predicted)} predicted · ${percent(bin.observed)} observed · n=${bin.count}`;
+      } else caption.textContent = 'No answers';
+      plot.append(group);
+    }
+  }
+  text('probability-caption', scores ? `${scores.changes} changes in ${c.scored} answers (${percent(scores.prevalence)})` : 'No shared scores');
+  el('probability-scores').replaceChildren();
+  for (const [key, label] of Object.entries(names)) {
+    const m = scores?.[key];
+    row('probability-scores', [label, ...(m ? [number(m.brier, 4), percent(m.accuracy), number(m.f1, 3)] : ['—','—','—'])]);
+  }
+  text('probability-result', scores ? `Brier difference, online minus frequency: ${number(scores.mean_brier_delta, 5)}. Negative favors online.` : 'No comparison yet.');
+  slider.oninput = question;
+  reveal.onclick = () => display(el('answer').hidden);
+  model.onchange = bins;
+  question();
+  bins();
+}
+
+function replay(reports, timeline, holdout, traffic, horizon, intervals, changes) {
   const slider = el('target');
   let track, report, timer;
   if (traffic) trafficStudy(traffic);
@@ -266,6 +337,7 @@ function replay(reports, timeline, holdout, traffic, horizon, intervals) {
     el('traffic-panel').hidden = !traffic || report.feed !== 'traffic';
     horizonStudy(horizon, report.feed);
     intervalStudy(intervals, report.feed);
+    changeStudy(changes, report.feed);
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
       .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
@@ -570,16 +642,16 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
   compareTrials({short, long, heavy, burst});
-  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals), drift(shift), compareDelivery(batches), loadTest({
+  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes), drift(shift), compareDelivery(batches), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   })];

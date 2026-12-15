@@ -77,6 +77,14 @@ details{border-top:1px solid var(--line);padding-block:16px}
 summary{color:var(--mint);font-weight:500}
 details:last-child{border-bottom:1px solid var(--line)}
 details table{max-width:700px}
+#reliability-bins{display:grid;max-width:700px;gap:14px;font:13px/1.5 var(--mono);color:var(--muted)}
+#reliability-bins div{display:grid;gap:4px 12px;grid-template-columns:10ch 1fr}
+#reliability-bins small{grid-column:2;font-size:inherit}
+#reliability-bins span{position:relative;align-self:center;height:18px;border-inline:1px solid var(--line);background:linear-gradient(90deg,transparent 49.8%,var(--line) 50%,transparent 50.2%)}
+#reliability-bins .populated::before,#reliability-bins .populated::after{content:"";position:absolute;left:0;transform-origin:left}
+#reliability-bins .populated::before{top:1px;width:var(--predicted);border-top:4px solid var(--orange)}
+#reliability-bins .populated::after{bottom:1px;width:var(--observed);border-top:4px dashed var(--mint)}
+@media(prefers-reduced-motion:no-preference){#reliability-bins .populated::before,#reliability-bins .populated::after{animation:grow .3s ease-out}@keyframes grow{from{transform:scaleX(0)}}}
 #bands{max-width:700px;display:grid;gap:9px;margin-top:18px;font:13px/1.55 var(--mono)}
 #bands div{display:grid;grid-template-columns:8ch 1fr;gap:1ch;align-items:center}
 #bands span{position:relative;height:24px;background:linear-gradient(var(--orange),var(--orange)) center/2px 100% no-repeat}

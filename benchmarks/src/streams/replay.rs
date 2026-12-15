@@ -1,7 +1,7 @@
 //! Verify the capture before fitting. Re-run the original causal path using
 //! recorded issue times; never replace observed latencies with replay timings.
 use super::{
-    FEEDS, Feed, Forecast, MAX_MINUTES, Manifest, Poll, Track,
+    FEEDS, Feed, Forecast, MAX_MINUTES, Manifest, Poll, Reading, Track,
     forecast::{Status, WARMUP},
     read_bounded,
 };
@@ -14,6 +14,7 @@ use std::{
     path::Path,
 };
 
+pub(super) mod changes;
 pub(super) mod holdout;
 pub(super) mod horizon;
 pub(super) mod intervals;
@@ -247,6 +248,30 @@ pub(super) fn evaluate_feed(
     })
 }
 
+#[derive(Clone, Copy)]
+struct Observation {
+    minute: u32,
+    reading: Reading,
+    received_ms: i64,
+    issued_ms: i64,
+}
+
+// Call after evaluate_feed checks acceptance and the original predictions.
+// Replay experiments inherit the observed clocks, never the fitted values.
+fn accepted(feed: Feed, polls: &[Poll]) -> impl Iterator<Item = Observation> {
+    polls
+        .iter()
+        .filter(move |p| p.feed == feed)
+        .filter_map(|p| {
+            Some(Observation {
+                issued_ms: p.forecast?.issued_ms,
+                received_ms: p.received_ms,
+                minute: p.minute,
+                reading: p.reading.ok()?,
+            })
+        })
+}
+
 pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
     let (meta, polls) = load(dir)?;
     summarize(meta.minutes, &polls)
@@ -374,7 +399,7 @@ pub(super) fn preview(bytes: &mut Vec<u8>) -> Result<Vec<Summary>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::streams::{Failure, Reading};
+    use crate::streams::Failure;
     use std::fs;
 
     const START: i64 = 1_800_000_000_000;
