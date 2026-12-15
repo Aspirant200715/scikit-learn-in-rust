@@ -50,6 +50,10 @@ impl Recent {
         [frequency, online]
     }
 
+    pub(super) fn brier(&self) -> Result<f64> {
+        self.probability.brier_score_loss().map_err(Error::msg)
+    }
+
     pub(super) fn answer(
         &mut self,
         answers: usize,
@@ -150,7 +154,7 @@ impl Recent {
         latest["recent"] = json!(p);
         report["recent"] = json!({"window": WINDOW, "scores": null});
         if let Some(ranking) = &self.ranking {
-            let brier = self.probability.brier_score_loss().map_err(Error::msg)?;
+            let brier = self.brier()?;
             let [recent, frequency, online] =
                 self.losses.map(|loss| loss.log_loss().map_err(Error::msg));
             let scores = &report["scores"];

@@ -280,6 +280,7 @@ mod tests {
             bands: true,
             recent: false,
             gaussian: false,
+            blend_from_row: None,
         };
         let cfg = policy();
         let mut state = Forecasts::empty(&cfg)?;

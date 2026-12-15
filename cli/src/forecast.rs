@@ -48,6 +48,11 @@ pub struct ChangeSettings {
     /// Compare Gaussian naive Bayes with full history and online SGD on the same questions.
     #[arg(long)]
     gaussian: bool,
+    /// Learn the --recent and --gaussian blend after warm-up from issue row N.
+    /// N is one-based and must be at or before --score-from-row.
+    #[arg(long, value_name = "N", requires_all = ["recent", "gaussian"],
+          value_parser = clap::value_parser!(u64).range(1..))]
+    blend_from_row: Option<u64>,
 }
 
 #[derive(Args)]
@@ -115,6 +120,9 @@ struct Policy {
     #[arg(skip)]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     gaussian: bool,
+    #[arg(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blend_from_row: Option<u64>,
 }
 
 impl Policy {
@@ -447,8 +455,15 @@ pub fn run(settings: Settings) -> Result<()> {
 }
 
 pub fn changes(mut settings: ChangeSettings) -> Result<()> {
-    settings.series.policy.recent = settings.recent;
-    settings.series.policy.gaussian = settings.gaussian;
+    let cfg = &mut settings.series.policy;
+    cfg.recent = settings.recent;
+    cfg.gaussian = settings.gaussian;
+    cfg.blend_from_row = settings.blend_from_row;
+    ensure!(
+        cfg.blend_from_row
+            .is_none_or(|from| from <= cfg.score_from_row),
+        "--blend-from-row must be at or before --score-from-row"
+    );
     process::<changes::Changes>(settings.series)
 }
 

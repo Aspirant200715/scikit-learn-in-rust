@@ -200,6 +200,7 @@ fn structurally_invalid_state_fails_even_with_a_fresh_checksum() -> Result<()> {
         bands: false,
         recent: false,
         gaussian: false,
+        blend_from_row: None,
     };
     let mut s = Forecasts::default();
     for row in 1..=7 {

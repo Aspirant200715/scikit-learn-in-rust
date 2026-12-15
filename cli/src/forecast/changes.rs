@@ -14,10 +14,12 @@ use sklearn_rust::{
 const BINS: usize = 5;
 const METHODS: [&str; 3] = ["online", "frequency", "no_change"];
 
+mod blend;
 mod gaussian;
 #[cfg(test)]
 mod profile;
 mod recent;
+use blend::Blend;
 use gaussian::Gaussian;
 use recent::Recent;
 
@@ -144,6 +146,8 @@ pub(super) struct Changes {
     recent: Option<Recent>,
     #[serde(skip_serializing_if = "Option::is_none")]
     gaussian: Option<Box<Gaussian>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blend: Option<Blend>,
 }
 
 impl Changes {
@@ -164,6 +168,14 @@ impl Changes {
         };
         let frequency = (self.positives as f64 + 1.) / (self.updates() as f64 + 2.);
         Ok((online, frequency))
+    }
+
+    // Neither the recent window nor the weight changes while the one
+    // question is open. Use the saved Gaussian probability, even on resume.
+    fn blend_at_issue(&self, q: &Question) -> Option<blend::AtIssue> {
+        let blend = self.blend.as_ref()?;
+        let (_, _, _, recent) = self.recent.as_ref()?.at_issue(self.updates());
+        Some(blend.at_issue(recent, q.gaussian?))
     }
 
     // There are row-1 resolved questions. Of the ones before the cutoff,
@@ -193,7 +205,9 @@ impl Changes {
     ) -> Result<()> {
         let later = q.obs.row as u64 >= cfg.score_from_row;
         let n = self.updates();
-        let eligible = later && n >= cfg.warmup as usize;
+        let ready = n >= cfg.warmup as usize;
+        let eligible = later && ready;
+        let issued_blend = self.blend_at_issue(&q);
         let status = if gap {
             self.skipped.gap += 1;
             self.later_skipped.gap += usize::from(later);
@@ -228,7 +242,13 @@ impl Changes {
             );
             // Empty slices contribute no CSV fields, even on skipped rows.
             let recent = self.recent.as_ref().map(|r| r.at_issue(n));
-            writer.serialize((fields, recent.as_slice(), q.gaussian.as_slice()))?;
+            let blend = issued_blend.map(blend::AtIssue::trace);
+            writer.serialize((
+                fields,
+                recent.as_slice(),
+                q.gaussian.as_slice(),
+                blend.as_slice(),
+            ))?;
         }
         let Some(changed) = changed else {
             return Ok(());
@@ -238,6 +258,13 @@ impl Changes {
             for (scores, p) in self.scores.iter_mut().zip([q.online, q.frequency, 0.]) {
                 scores.record(y, p)?;
             }
+        }
+        if let (Some(blend), Some(from)) = (&mut self.blend, cfg.blend_from_row)
+            && ready
+            && q.obs.row as u64 >= from
+        {
+            let at = issued_blend.context("missing blend forecast")?;
+            blend.answer(at, changed, eligible);
         }
         if let Some(recent) = &mut self.recent {
             recent.answer(n, y, eligible, q.online, q.frequency)?;
@@ -321,6 +348,7 @@ impl Experiment for Changes {
             .iter()
             .copied()
             .chain(self.gaussian.is_some().then_some("gaussian"))
+            .chain(self.blend.iter().flat_map(|_| blend::COLUMNS))
     }
 
     fn empty(cfg: &Policy) -> Result<Self> {
@@ -333,6 +361,7 @@ impl Experiment for Changes {
             scores: [Scores::new()?, Scores::new()?, Scores::new()?],
             recent: cfg.recent.then(Recent::new).transpose()?,
             gaussian: cfg.gaussian.then(Gaussian::new).transpose()?.map(Box::new),
+            blend: cfg.blend_from_row.map(|_| Blend::default()),
         })
     }
 
@@ -420,6 +449,13 @@ impl Experiment for Changes {
         if let Some(gaussian) = &self.gaussian {
             gaussian.check(q, n, self.positives, &self.scores, self.recent.as_ref())?;
         }
+        ensure!(
+            self.blend.is_some() == cfg.blend_from_row.is_some(),
+            "inconsistent blend settings"
+        );
+        if let Some(blend) = &self.blend {
+            blend.check(cfg, self, obs.row)?;
+        }
         let zero = &self.scores[2];
         if scored > 0 {
             let bin = zero.probabilities.bins().next().unwrap();
@@ -442,9 +478,9 @@ impl Experiment for Changes {
         let before = self.before(cfg, rows)?;
         let warm = cfg.warmup as usize;
         let scored = self.scores[0].labels.count();
+        let positives = self.scores[0].labels.support(1);
         let mut scores = Value::Null;
         if scored > 0 {
-            let positives = self.scores[0].labels.support(1);
             // Both losses use the same denominator, with compensated sums.
             let loss = |i: usize| {
                 self.scores[i]
@@ -487,6 +523,14 @@ impl Experiment for Changes {
             report["latest"]["gaussian"] = json!(q.gaussian);
             report["gaussian"] = json!({"scores": gaussian.scores(&self.scores)?});
         }
+        if let Some(blend) = &self.blend {
+            self.blend_at_issue(q)
+                .context("missing blend forecast")?
+                .extend_latest(&mut report["latest"]);
+            report["blend"] = json!({
+                "from_row": cfg.blend_from_row, "scores": blend.scores(scored, positives),
+            });
+        }
         Ok(report)
     }
 }
@@ -513,6 +557,7 @@ mod tests {
             bands: false,
             recent: false,
             gaussian: false,
+            blend_from_row: None,
         };
         let mut state = Changes::empty(&cfg)?;
         for row in 1..=7 {

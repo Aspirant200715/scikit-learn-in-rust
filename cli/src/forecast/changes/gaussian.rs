@@ -106,6 +106,10 @@ impl Gaussian {
         predict(self.model.as_ref(), x, &mut self.out)
     }
 
+    pub(super) fn brier(&self) -> Result<f64> {
+        self.probability.brier_score_loss().map_err(Error::msg)
+    }
+
     pub(super) fn answer(&mut self, q: &Question, y: usize, scored: bool) -> Result<()> {
         if scored {
             let p = q.gaussian.context("missing Gaussian probability")?;
@@ -178,7 +182,7 @@ impl Gaussian {
         let n = n as f64;
         ensure!(self.brier_delta.abs() <= n, "invalid Gaussian Brier delta");
         if n > 0. {
-            let delta = self.probability.brier_score_loss().map_err(Error::msg)?
+            let delta = self.brier()?
                 - frequency
                     .probabilities
                     .brier_score_loss()
@@ -244,6 +248,7 @@ mod tests {
             bands: false,
             recent: true,
             gaussian: true,
+            blend_from_row: None,
         };
         let cfg = policy();
         let mut state = Changes::empty(&cfg)?;
