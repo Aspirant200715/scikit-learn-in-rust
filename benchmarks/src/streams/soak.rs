@@ -17,7 +17,9 @@ const TICKS: u64 = 50;
 const PERIOD: Duration = Duration::from_millis(1000 / TICKS);
 
 pub(super) mod audit;
+pub(super) mod bursts;
 pub(super) mod comparison;
+mod trials;
 pub(super) mod waits;
 
 #[derive(Args)]
@@ -493,8 +495,13 @@ fn load(dir: &Path) -> Result<Run> {
     let report: Report =
         serde_json::from_slice(&super::read_bounded(&dir.join("report.json"), 8192)?)?;
     let bytes = super::read_bounded(&dir.join("windows.jsonl"), 2 * 1024 * 1024)?;
+    let windows = check_windows(&report, &bytes)?;
+    Ok(Run { report, windows })
+}
+
+fn check_windows(report: &Report, bytes: &[u8]) -> Result<Vec<Window>> {
     ensure!(
-        report.windows_sha256 == replay::digest(&bytes),
+        report.windows_sha256 == replay::digest(bytes),
         "load window SHA-256 mismatch"
     );
     let rate = report.target_rows_per_second;
@@ -537,7 +544,7 @@ fn load(dir: &Path) -> Result<Run> {
     };
     let mut end = 0;
     let mut windows = vec![];
-    for line in std::str::from_utf8(&bytes)?.lines() {
+    for line in std::str::from_utf8(bytes)?.lines() {
         let w: Window = serde_json::from_str(line)?;
         ensure!(
             from < seconds && w.until_s == (from + report.window_seconds).min(seconds),
@@ -563,7 +570,7 @@ fn load(dir: &Path) -> Result<Run> {
             && ((sse / total.completed as f64).sqrt() - total.online_rmse.unwrap()).abs() < 1e-9,
         "load totals disagree with recorded windows"
     );
-    Ok(Run { report, windows })
+    Ok(windows)
 }
 
 pub(super) fn verify_unpaced(dir: &Path) -> Result<()> {

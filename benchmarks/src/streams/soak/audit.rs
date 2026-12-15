@@ -6,16 +6,10 @@ use std::path::Path;
 
 const TOLERANCE: f64 = 1e-9;
 
-pub(super) fn check_errors(windows: &[Window], total: &Window) -> Result<(f64, f64)> {
-    // Bound the work even for a hand-edited unpaced report. This is the
-    // largest offered row count supported by the paced harness.
-    ensure!(
-        total.completed <= 86_400 * 100_000,
-        "too many rows for replay"
-    );
+fn scalar() -> impl FnMut() -> f64 {
     let mut stream = Signal::default();
     let (mut a, mut b, mut c) = (0., 0., 0.);
-    let mut step = || {
+    let mut step = move || {
         let ([x, y], target) = stream.draw();
         let residual = target - (a * x + b * y + c);
         let update = RATE * residual;
@@ -27,6 +21,41 @@ pub(super) fn check_errors(windows: &[Window], total: &Window) -> Result<(f64, f
     for _ in 0..WARMUP {
         step();
     }
+    step
+}
+
+// Independent trials restart the same generator and model. Sorting by
+// *completed* rows lets one replay check all their (possibly different)
+// prefixes. A repeated length must reproduce the same score every time.
+pub(super) fn check_prefixes(mut windows: Vec<&Window>) -> Result<f64> {
+    windows.sort_unstable_by_key(|w| w.completed);
+    let mut step = scalar();
+    let (mut done, mut sse, mut worst) = (0, 0., 0_f64);
+    for w in windows {
+        ensure!(
+            (1..=6_000_000).contains(&w.completed),
+            "invalid trial prefix"
+        );
+        for _ in done..w.completed {
+            sse += step();
+        }
+        done = w.completed;
+        let error = (sse / done as f64).sqrt();
+        let gap = (error - w.online_rmse.unwrap_or(f64::NAN)).abs();
+        ensure!(gap <= TOLERANCE, "wrong prefix RMSE after {done} rows");
+        worst = worst.max(gap);
+    }
+    Ok(worst)
+}
+
+pub(super) fn check_errors(windows: &[Window], total: &Window) -> Result<(f64, f64)> {
+    // Bound the work even for a hand-edited unpaced report. This is the
+    // largest offered row count supported by the paced harness.
+    ensure!(
+        total.completed <= 86_400 * 100_000,
+        "too many rows for replay"
+    );
+    let mut step = scalar();
     let mut total_sse = 0.;
     let mut worst = 0_f64;
     for w in windows {
@@ -104,6 +133,10 @@ fn dropped_work_does_not_advance_the_generator_and_swapped_errors_fail() -> Resu
     let all = total.summary(4, Duration::from_secs(4));
     assert_eq!((all.completed, all.late, all.dropped), (2000, 2000, 2000));
     check_errors(&windows, &all)?;
+    // Separate runs may reach the same prefix twice, out of length order.
+    // The second 500-row window alone is not a valid 500-row prefix.
+    check_prefixes(vec![&all, &windows[0], &windows[0]])?;
+    assert!(check_prefixes(vec![&windows[0], &windows[2]]).is_err());
     // Equal-sized blocks: swapping their RMSEs preserves the weighted total.
     let [first, _, third, _] = windows.as_mut_slice() else {
         unreachable!()

@@ -49,7 +49,7 @@ struct Study {
     pairs: Vec<Pair>,
 }
 
-fn digest(path: &Path) -> Result<String> {
+pub(in crate::streams) fn digest(path: &Path) -> Result<String> {
     let mut file = File::open(path)?;
     let mut buf = [0; 65536];
     let mut hash = Sha256::new();

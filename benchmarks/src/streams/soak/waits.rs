@@ -2,9 +2,10 @@
 //! whether the worker gets a second chance to sleep before its deadline.
 use super::{
     Counters, Experiment, PERIOD, RATE, SEED, SHIFT, TICKS, WARMUP, Window, audit, now_ms,
+    trials::{self, PAIRS, design},
     wait_until, write_new,
 };
-use crate::streams::{bench::paired::quartiles, read_bounded};
+use crate::streams::read_bounded;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -16,7 +17,6 @@ const SHORT: u64 = 15;
 const LONG: u64 = 300;
 const ROWS_PER_SECOND: u64 = 1000;
 const EARLY_MS: u64 = 2;
-const PAIRS: usize = 8;
 
 // The first, fixed-duration recording predates the long option.
 fn original_duration() -> u64 {
@@ -51,16 +51,6 @@ struct Study {
     #[serde(default = "original_duration")]
     trial_seconds: u64,
     pairs: Vec<Pair>,
-}
-
-// Each round has one A/A control and one A/B comparison. Balance both
-// which pair runs first and which member of a pair runs first.
-fn design() -> impl Iterator<Item = (bool, bool)> {
-    (0..PAIRS).flat_map(|round| {
-        let first = round % 2 == 0;
-        let control_first = round % 4 < 2;
-        [(control_first, first), (!control_first, first)]
-    })
 }
 
 fn trial(early_ms: u64, seconds: u64) -> Result<Trial> {
@@ -107,6 +97,7 @@ impl Study {
             "different scheduler experiment"
         );
         let mut last = 0;
+        let mut windows = vec![];
         for (pair, (control, first)) in self.pairs.iter().zip(design()) {
             ensure!(
                 pair.control == control
@@ -133,9 +124,10 @@ impl Study {
                 );
                 last = trial.start_ms;
                 w.check(ROWS_PER_SECOND, seconds)?;
-                audit::check_errors(std::slice::from_ref(w), w)?;
+                windows.push(w);
             }
         }
+        audit::check_prefixes(windows)?;
         Ok(())
     }
 
@@ -145,42 +137,20 @@ impl Study {
         println!("{PAIRS} pairs each · {seconds} seconds/trial · {ROWS_PER_SECOND} offered rows/s");
         for control in [true, false] {
             let pairs: Vec<_> = self.pairs.iter().filter(|p| p.control == control).collect();
-            let response = |t: &Trial| t.window.response_ns.as_ref().unwrap().p99 as f64 / 1e6;
-            let changes: Vec<_> = pairs
+            let windows: Vec<_> = pairs
                 .iter()
-                .map(|p| response(&p.candidate) - response(&p.baseline))
+                .map(|p| [&p.baseline.window, &p.candidate.window])
                 .collect();
-            let wins = changes.iter().filter(|&&v| v < 0.).count();
-            let [q1, median, q3] = quartiles(changes);
+            let sleeps = [
+                pairs.iter().map(|p| p.baseline.sleeps).sum(),
+                pairs.iter().map(|p| p.candidate.sleeps).sum(),
+            ];
             let label = if control {
                 "Control A/A"
             } else {
                 "Single/split"
             };
-            println!(
-                "{label} · Δ response p99 {median:+.3} ms [{q1:+.3}, {q3:+.3}] · lower in {wins}/{PAIRS} pairs"
-            );
-            for candidate in [false, true] {
-                let trials: Vec<_> = pairs
-                    .iter()
-                    .map(|p| if candidate { &p.candidate } else { &p.baseline })
-                    .collect();
-                let median =
-                    |f: fn(&Trial) -> f64| quartiles(trials.iter().map(|t| f(t)).collect())[1];
-                let sum = |f: fn(&Trial) -> u64| trials.iter().map(|t| f(t)).sum::<u64>();
-                let late = sum(|t| t.window.late);
-                let dropped = sum(|t| t.window.dropped);
-                let offered = PAIRS as u64 * seconds * ROWS_PER_SECOND;
-                let on_time = 100. * (offered - late - dropped) as f64 / offered as f64;
-                println!(
-                    "  {} · median p99: predict {:.0} ns, update {:.0} ns, response {:.3} ms · {on_time:.3}% on time · {late} late · {dropped} dropped · {} sleeps",
-                    if candidate { "B" } else { "A" },
-                    median(|t| t.window.predict_ns.as_ref().unwrap().p99 as f64),
-                    median(|t| t.window.update_ns.as_ref().unwrap().p99 as f64),
-                    median(response),
-                    sum(|t| t.sleeps)
-                );
-            }
+            trials::print(label, &windows, Some(sleeps));
         }
         Ok(())
     }
