@@ -135,11 +135,12 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     soak::verify_unpaced(&root.join("unpaced"))?;
     soak::waits::archive(root)?;
     super::bench::paired::archive(root)?;
+    soak::together::archive(root)?;
     soak::bursts::archive(root)?;
     super::sparse::archive(root)?;
     super::timings::verify(root)?;
     println!(
-        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, change classification, recent histories and Gaussian likelihoods, drift by seed, delivery and reset policy, three load reports, matched windows, wait policies, bursts, dense and sparse optimization studies and online timing pairs"
+        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, change classification, recent histories and Gaussian likelihoods, drift by seed, delivery and reset policy, three load reports, matched windows, simultaneous control, wait policies, bursts, dense and sparse optimization studies and online timing pairs"
     );
     Ok(())
 }

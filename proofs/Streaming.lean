@@ -876,6 +876,29 @@ theorem paired_deadline_delta (doneA lateA droppedA doneB lateB droppedB : Int)
       (doneA - lateA) - (doneB - lateB) := by
   omega
 
+-- Three schedules of equal-length windows have a common intersection
+-- whenever the latest start is less than one window after the earliest.
+-- A shared offset (e.g. 22 windows later) leaves this duration unchanged.
+theorem three_way_overlap (a b c span offset : Int)
+    (skew : max a (max b c) - min a (min b c) < span) :
+    let shared := min (a+offset+span) (min (b+offset+span) (c+offset+span)) -
+      max (a+offset) (max (b+offset) (c+offset))
+    0 < shared ∧ shared + (max a (max b c) - min a (min b c)) = span := by
+  dsimp
+  omega
+
+-- The control shares B with the comparison. Adding their total changes
+-- cancels B exactly; treating the two as independent would be misleading.
+theorem shared_candidate_totals (xs : List (Int × Int × Int)) :
+    (xs.map (fun x => x.2.2 - x.2.1)).sum + (xs.map (fun x => x.2.1 - x.1)).sum =
+      (xs.map (fun x => x.2.2 - x.1)).sum := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    rcases x with ⟨a,b,c⟩
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
 -- Before a 32-answer history fills, the smoothed probabilities can
 -- have different denominators. Even the closest distinct fractions
 -- a/b and c/d differ by at least 1/(b*d). Thus the integer encoding

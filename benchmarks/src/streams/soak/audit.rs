@@ -76,7 +76,7 @@ pub(super) fn check_errors(windows: &[Window], total: &Window) -> Result<(f64, f
     Ok((worst, gap))
 }
 
-fn median_mib(windows: &[Window]) -> f64 {
+pub(super) fn median_mib(windows: &[Window]) -> f64 {
     let mut rss: Vec<_> = windows.iter().map(|w| w.end_bytes).collect();
     rss.sort_unstable();
     let n = rss.len();

@@ -15,7 +15,7 @@ struct Comparison<'a> {
 }
 
 #[derive(Serialize)]
-struct Matched {
+pub(super) struct Matched {
     pairs: usize,
     offset_ms: i64,
     shared_ms_per_pair: i64,
@@ -146,8 +146,17 @@ fn matched(a: &Run, b: &Run) -> Option<Matched> {
     }
     let i = ((left - a0) / span) as usize;
     let j = ((right - b0) / span) as usize;
-    let baseline = &a.windows[i..i + count as usize];
-    let candidate = &b.windows[j..j + count as usize];
+    Some(block(a, b, i, j, count as usize))
+}
+
+fn block(a: &Run, b: &Run, i: usize, j: usize, count: usize) -> Matched {
+    let a0 = a.report.start_ms;
+    let b0 = b.report.start_ms;
+    let span = a.report.window_seconds as i64 * 1000;
+    let left = a0 + i as i64 * span;
+    let right = b0 + j as i64 * span;
+    let baseline = &a.windows[i..i + count];
+    let candidate = &b.windows[j..j + count];
     let group = |rows: &[Window], from: i64| {
         let sum = |f: fn(&Window) -> u64| rows.iter().map(f).sum::<u64>();
         let times = |select: fn(&Window) -> &Option<Latency>| {
@@ -164,7 +173,7 @@ fn matched(a: &Run, b: &Run) -> Option<Matched> {
         let late = sum(|w| w.late);
         let dropped = sum(|w| w.dropped);
         json!({
-            "from_ms": from, "until_ms": from + count * span,
+            "from_ms": from, "until_ms": from + count as i64 * span,
             "completed": completed, "late": late, "dropped": dropped,
             "on_time_fraction": (completed - late) as f64 / (completed + dropped) as f64,
             "rows_per_second": completed as f64 * 1e9 / sum(|w| w.elapsed_ns) as f64,
@@ -193,7 +202,7 @@ fn matched(a: &Run, b: &Run) -> Option<Matched> {
             delta: delta(a, b),
         })
         .collect();
-    Some(Matched {
+    Matched {
         pairs: rows.len(),
         offset_ms: right - left,
         shared_ms_per_pair: span - (right - left).abs(),
@@ -201,7 +210,29 @@ fn matched(a: &Run, b: &Run) -> Option<Matched> {
         candidate: group(candidate, right),
         deltas: summaries(&rows),
         rows,
-    })
+    }
+}
+
+/// All three schedules must pass the shared clock checks before these
+/// fixed-position pairs are used. Exclude both outer windows even for
+/// identical start timestamps, so A/B and B/C cover the same ordinals.
+pub(super) fn interior(a: &Run, b: &Run) -> Matched {
+    block(a, b, 1, 1, a.windows.len() - 2)
+}
+
+impl Matched {
+    pub(super) fn total_miss_change(&self) -> i128 {
+        self.rows.iter().map(|r| r.delta.misses).sum()
+    }
+
+    pub(super) fn widest_gap(&self) -> (usize, i128) {
+        let row = self
+            .rows
+            .iter()
+            .min_by_key(|r| std::cmp::Reverse(r.delta.misses.abs()))
+            .expect("nonempty paired windows");
+        (row.baseline.window, row.delta.misses)
+    }
 }
 
 fn compare<'a>(a: &'a Run, b: &'a Run) -> Result<Comparison<'a>> {
@@ -240,7 +271,7 @@ pub(in crate::streams) fn archive(root: &Path) -> Result<Value> {
     Ok(serde_json::to_value(result)?)
 }
 
-fn print_matched(m: &Matched) {
+pub(super) fn print_matched(m: &Matched) {
     println!(
         "{} matched pairs · offset {:+} ms · {} ms shared per pair",
         m.pairs, m.offset_ms, m.shared_ms_per_pair
@@ -346,6 +377,26 @@ mod tests {
             .unwrap(),
             windows: (10..=seconds).step_by(10).map(make).collect(),
         }
+    }
+
+    #[test]
+    fn interior_ignores_both_ends_and_uses_earliest_widest_gap() {
+        let mut a = example(1000, 240);
+        let mut b = example(1000, 240);
+        a.windows[0].late += 500;
+        b.windows[23].late += 700;
+        a.windows[1].late += 200;
+        b.windows[22].dropped += 200;
+        b.windows[22].completed -= 200;
+        b.windows[13].late += 3;
+        let m = interior(&a, &b);
+        assert_eq!(m.pairs, 22);
+        assert_eq!(m.rows[0].candidate.window, 2);
+        assert_eq!(m.rows[21].candidate.window, 23);
+        assert_eq!(m.total_miss_change(), 3);
+        assert_eq!(m.widest_gap(), (2, -200));
+        assert_eq!(m.deltas.misses.median_x2, Some(0));
+        assert_eq!(interior(&b, &a).total_miss_change(), -3);
     }
 
     #[test]
