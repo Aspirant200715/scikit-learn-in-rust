@@ -261,6 +261,8 @@ keep the open probability and the running sums. The [practice run](https://githu
 saved **11,587 bytes** after 36 readings. `latest.prior_updates` is 23:
 12 training-only answers plus 11 scored answers. The question at row 36
 is still open. Resume with the same options and only subsequent rows.
+Try the [two real pauses at minute 570](checkpoints/#keep-the-learned-blend-across-a-pause)
+to see which weight scores the first answer after a restart.
 
 ### Does a larger file need a larger checkpoint?
 

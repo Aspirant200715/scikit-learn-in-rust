@@ -738,6 +738,7 @@ cargo ml forecast docs/streams/series/bikes.csv --target available_bikes --level
       </details>
       <details>
         <summary>What happens to unanswered forecasts when I restart?</summary>
+        <p>Two of our three open weather questions had already been measured when we shared them. None of those answers had reached the recorder. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/checkpoints/CLOCKS.md">Compare issue, post, measurement and receipt times ↗</a></p>
         <p>Four hours in, we saved the learner, scores and open questions. The traffic model had four unanswered forecasts. We <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/64#issuecomment-7719618252">posted its forecast ↗</a> of 31.54 vehicles/hour before the five-minute answer could arrive. Would you count it if the measurement was taken too late?</p>
         <div class="files">
           <b>Trained states</b>
@@ -763,6 +764,11 @@ cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-s
         <div class="files">
           <b>GaussianNB</b>
           <a href="checkpoints/traffic-gaussian.json" download>Traffic ↓</a><a href="checkpoints/bikes-gaussian.json" download>Bikes ↓</a>
+        </div>
+        <p>At minute 570 we <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/121#issuecomment-7726188287">posted the mixing weights ↗</a> for the two open questions. Resume with the rows from minute 571. Does <code>recent_weight</code> in the first trace row match the posted weight or the new one?</p>
+        <div class="files">
+          <b>Learned blend</b>
+          <a href="checkpoints/traffic-blend.json" download>Traffic ↓</a><a href="checkpoints/bikes-blend.json" download>Bikes ↓</a>
         </div>
         <p class="note">Use <code>--save</code> on your own stream to pause between files. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/streams/checkpoints">Check the saved states and their sources ↗</a></p>
       </details>

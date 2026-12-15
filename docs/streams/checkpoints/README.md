@@ -1,5 +1,9 @@
 # Stop with a forecast in flight
 
+Can the answer be in the past while the question is still open?
+[Follow the four clocks](CLOCKS.md) for 21 forecasts, from the model
+issue time to the moment the measurement reached the recorder.
+
 ## Restart after four hours
 
 The first three files were saved on 15 December 2026 **through scheduled
@@ -235,3 +239,53 @@ Row 511's squared error was `(1 − 0.934710379)² ≈ 0.004263`. The
 next probability dropped to 0.543304. The first replay through minute
 512 matched every resumed trace field, all 41 traffic and 62 bike
 scores, and both final files byte for byte (4,143 and 4,210 bytes).
+
+## Keep the learned blend across a pause
+
+At the next pause there are **three histories** to preserve: the last
+32 answers, the Gaussian class statistics and the evidence for the
+[mixing weight](../README.md#should-we-split-the-difference). The two
+component models learn from the start. The weight learns on questions
+from minute 450. Scoring begins at minute 540. We stop after minute
+570, including any readings from that minute.
+
+We [published the open probabilities and checkpoint hashes](https://github.com/dmoliveira/scikit-learn-in-rust/issues/121#issuecomment-7726188287)
+at **06:40:34 UTC** on 15 December. The 1,333 polls including rejections
+have SHA-256 `bf92dc727495b1c58d7e88192c8b8152326b37d03298146ef2328d7dca182820`.
+
+| State | Open row | Weight updates | Earlier scores | Weight on last 32 | Learned / equal P(change) | Bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| [Traffic](traffic-blend.json) | 379 | 79 | 20 | 0.750334829 | 0.889600395 / 0.926357941 | 5,075 |
+| [Bikes](bikes-blend.json) | 571 | 120 | 30 | 0.921903263 | 0.626159267 / 0.513253257 | 5,089 |
+
+Use the following row numbers in both processes. They count only
+accepted observations, beginning at 1 after the header.
+
+```sh
+cargo xtask streams series --through-minute 570 --output target/before-570
+cargo ml changes target/before-570/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --recent --gaussian --blend-from-row 300 --score-from-row 359 --save target/before-570/traffic.json
+cargo ml changes target/before-570/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --recent --gaussian --blend-from-row 451 --score-from-row 541 --save target/before-570/bikes.json
+```
+
+Look at `latest.recent_weight` and `latest.adaptive` in the two summaries.
+Should the first scored line after restart use the weight before or
+after seeing the new reading? Compare the columns in these traces:
+
+```sh
+cargo xtask streams series --from-minute 571 --output target/after-570
+cargo ml changes target/after-570/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --recent --gaussian --blend-from-row 300 --score-from-row 359 --resume docs/streams/checkpoints/traffic-blend.json --trace target/after-570/traffic-answers.csv
+cargo ml changes target/after-570/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --recent --gaussian --blend-from-row 451 --score-from-row 541 --resume docs/streams/checkpoints/bikes-blend.json --trace target/after-570/bikes-answers.csv
+```
+
+The traffic poll at minute 571 repeated a timestamp. Minute 572 brought
+the answer to row 379: **1,224 → 1,140 vehicles/hour**, measured at
+06:40:58. Score with the earlier weight **0.750335**. The learned
+probability was further from 1 than the equal blend, so it paid more
+loss. The next weight moved down to 0.741544.
+
+The bikes poll at minute 571 had a new timestamp at 06:41:00 but still
+showed **1,046** available. Here the higher probability of a change
+cost more. Its weight of **0.921903** fell to 0.892830 for the next
+question. The first restart through minute 572 reproduced every field
+of the later traces, all 21 traffic and 32 bike scores, and both final
+files byte for byte (5,076 and 5,092 bytes).
