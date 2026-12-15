@@ -77,6 +77,12 @@ false alarms. `cargo xtask streams paired` runs a
 same-build control; pass `--baseline` with the path to an earlier
 `sklearn-bench` release executable to alternate two builds.
 
+For a compact review, run `cargo xtask streams scorecard`. Every row
+compares two methods on the same answers. The last-32 frequency, GaussianNB
+and learned blend start scoring at different times. Use the
+[cutoff guide](docs/streams/README.md#which-readings-count) before comparing
+scores. To inspect each answer, [rebuild the observation studies](docs/streams/README.md#reproduce-the-evidence).
+
 Run `cargo xtask streams verify` to check the archived NYC air temperatures,
 Espoo traffic and Oslo bike totals, reproduce a known change in distribution,
 and check the load measurements offline. `cargo xtask streams --help` lists
@@ -86,6 +92,13 @@ For a local HTML file, use `cargo xtask streams view docs/streams/capture
 `streams preview` directory while longer experiments are running.
 See [sources, settings and limitations](docs/streams/README.md) or
 [step through a forecast](https://dmoliveira.github.io/scikit-learn-in-rust/streams/).
+
+### Bounded ensemble fitting
+
+`cargo run --release --locked -p sklearn-bench --example voting_regressor`
+compares widths 1, 2 and 4 in fresh processes. The thread pool stays at
+four workers. Check both fit time and [peak memory by phase](docs/bounded-folds.md#does-fitting-more-members-at-once-help)
+before deciding how many fits to run together.
 
 ### Opt-in public datasets
 

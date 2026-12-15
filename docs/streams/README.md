@@ -34,6 +34,12 @@ Guesses are local to the page. Changing source or starting over clears them.
 
 ## Pick a question
 
+**Want the numbers first?** Run `cargo xtask streams scorecard` for a
+Markdown table you can paste into an issue. It rebuilds the scores offline
+from the recorded events. Each comparison names both methods, how many
+answers they shared and when scoring began. A negative difference favors
+the first method.
+
 | What would you like to do? | Where to start |
 |---|---|
 | Run a short experiment between edits | [Time a small replay](#iterate-in-seconds) or [profile a single update](online.md) |
@@ -1213,6 +1219,20 @@ original format. Rescale extremely large errors: the stored unit is an
 unsigned 64-bit count of millionths.
 
 ## Reproduce the evidence
+
+For a quick review, run `cargo xtask streams scorecard`. To inspect your
+own recording, append the directory containing `events.jsonl` and its
+manifest or immutable preview. The [Rust reader](../../benchmarks/src/streams/replay/scorecard.rs)
+checks the original forecasts before running the comparisons. It uses the
+same histories of transport changes for all four probability studies. The
+recent predictor has already learned from the first 450 minutes when its
+questions start training the blend.
+
+On a short recording, the scorecard omits experiments whose start time
+has not arrived. After the start, **0 answers and a dash** means the
+experiment has no score yet. For instance, the minute-540 forecasts
+appear in the blend study before either answer is measured. Neither
+question can contribute a zero loss just because it is open.
 
 To rerun the observation studies in one step, use stable Rust and a new output
 directory. The recording is already in the checkout.

@@ -155,24 +155,52 @@ pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report
     let original = super::evaluate(input, TRAIN)?;
     let recent = recent::evaluate(&original, TRAIN)?;
     let gaussian = gaussian::evaluate(&original, TRAIN)?;
+    combine(&original, &recent, &gaussian, from)
+}
+
+pub(super) fn combine(
+    original: &super::Report,
+    recent: &recent::Report,
+    gaussian: &gaussian::Report,
+    from: u32,
+) -> Result<Report> {
     let mut feeds = BTreeMap::new();
     for &feed in original.feeds.keys() {
         let result = assess(
-            recent.predictions(feed),
+            recent.predictions_from(feed, TRAIN),
             gaussian.predictions(feed),
             from,
-            input.minutes,
+            original.minutes,
         )?;
         feeds.insert(feed, result);
     }
     Ok(Report {
-        events_sha256: input.hash.clone(),
-        minutes: input.minutes,
+        events_sha256: original.events_sha256.clone(),
+        minutes: original.minutes,
         train_from_minute: TRAIN,
         from_minute: from,
         alpha: 1.,
         feeds,
     })
+}
+
+impl Report {
+    pub(super) fn scorecard(&self, card: &mut super::Card) -> Result<()> {
+        for (&feed, q) in &self.feeds {
+            let losses = q
+                .scores
+                .as_ref()
+                .map(|s| (s.adaptive, s.equal, s.mean_brier_delta));
+            card.brier(
+                self.from_minute,
+                feed,
+                "Blend: learned vs equal",
+                q.later.scored,
+                losses,
+            )?;
+        }
+        Ok(())
+    }
 }
 
 pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> Result<()> {

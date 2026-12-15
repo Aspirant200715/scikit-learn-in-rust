@@ -196,6 +196,22 @@ pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report
     })
 }
 
+impl Report {
+    pub(super) fn scorecard(&self, card: &mut super::scorecard::Card) -> Result<()> {
+        for (&feed, q) in &self.feeds {
+            let losses = q.scores.as_ref().map(|s| (s.online.mae, s.persistence.mae));
+            card.row(
+                self.from_minute,
+                feed,
+                "MAE",
+                "5 min warning: online vs last",
+                super::scorecard::Pair::means(q.later.comparable, losses),
+            )?;
+        }
+        Ok(())
+    }
+}
+
 pub(in crate::streams) fn run(directory: &Path, from: u32, output: Option<&Path>) -> Result<()> {
     let result = evaluate(&Snapshot::open(directory)?, from)?;
     println!("First measurement 300–390 s after issue · η={RATE} · issues from minute {from}");

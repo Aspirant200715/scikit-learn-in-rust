@@ -148,6 +148,23 @@ fn assess(issues: impl IntoIterator<Item = Issue>, from: u32, minutes: u32) -> R
 }
 
 impl Report {
+    pub(super) fn scorecard(&self, card: &mut super::Card) -> Result<()> {
+        for (&feed, q) in &self.feeds {
+            let losses = q
+                .scores
+                .as_ref()
+                .map(|s| (s.gaussian.brier, s.frequency.brier, s.mean_brier_delta));
+            card.brier(
+                self.from_minute,
+                feed,
+                "GaussianNB vs full",
+                q.later.scored,
+                losses,
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn predictions(&self, feed: Feed) -> impl ExactSizeIterator<Item = (Issue, f64)> {
         self.feeds[&feed]
             .forecasts

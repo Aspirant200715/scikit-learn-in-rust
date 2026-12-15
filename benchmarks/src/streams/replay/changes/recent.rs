@@ -149,9 +149,32 @@ fn assess(issues: impl IntoIterator<Item = Issue>, from: u32, minutes: u32) -> R
 }
 
 impl Report {
-    pub(super) fn predictions(&self, feed: Feed) -> impl ExactSizeIterator<Item = (Issue, f64)> {
-        self.feeds[&feed]
-            .forecasts
+    pub(super) fn scorecard(&self, card: &mut super::Card) -> Result<()> {
+        for (&feed, q) in &self.feeds {
+            let losses = q
+                .scores
+                .as_ref()
+                .map(|s| (s.recent.brier, s.frequency.brier, s.mean_brier_delta));
+            card.brier(
+                self.from_minute,
+                feed,
+                "Last 32 vs full",
+                q.later.scored,
+                losses,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn predictions_from(
+        &self,
+        feed: Feed,
+        from: u32,
+    ) -> impl ExactSizeIterator<Item = (Issue, f64)> {
+        let rows = &self.feeds[&feed].forecasts;
+        // The recent study starts before blend training. Keep its history
+        // but pair only the questions issued from the common cutoff.
+        rows[rows.partition_point(|q| q.issue.issue_minute < from)..]
             .iter()
             .map(|q| (q.issue, q.recent))
     }

@@ -240,6 +240,12 @@ enum Command {
         #[arg(long)]
         timeline: Option<PathBuf>,
     },
+    /// Print a Markdown scorecard of paired losses at the original issue cutoffs.
+    Scorecard {
+        /// Completed capture or immutable preview. Short recordings show fewer studies.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+    },
     /// Rebuild every observation study and CSV from one checked event log, offline.
     Reproduce {
         /// Completed capture or immutable preview extending through minute 450.
@@ -402,6 +408,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             None => soak::waits::run(&output.unwrap(), long, burst),
         },
         Command::Capture { minutes, output } => capture(minutes, &output),
+        Command::Scorecard { directory } => {
+            let input = replay::Snapshot::open(&directory)?;
+            print!("{}", replay::scorecard::render(&input)?);
+            Ok(())
+        }
         Command::Reproduce { directory, output } => reproduce::run(&directory, &output),
         Command::ReproduceCost { directory, output } => reproduce::cost::run(&directory, &output),
         Command::Replay {

@@ -720,7 +720,8 @@ cargo xtask streams bursts --read docs/streams/bursts.json</code></pre>
       <p>Add <code>--gaussian</code> to <code>changes</code>. At row 15, the model gives a change almost no chance. Check the next line of the input. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#what-does-a-confident-mistake-cost">Inspect the cost of this mistake ↗</a></p>
       <details>
         <summary>Can I reproduce the overnight scores from observations alone?</summary>
-        <p>From the repository checkout, one offline command rebuilds the timeline, all eight observation studies and the CSVs. Choose a fresh output directory.</p>
+        <p>Try <code>cargo xtask streams scorecard</code> in the checkout. Compare two forecasts across one row. How many answers did they share? A negative difference favors the first method.</p>
+        <p>To see the individual answers, rebuild the timeline, eight observation studies and the CSVs offline. Choose a fresh output directory.</p>
         <pre><code>cargo xtask streams reproduce --output target/field-notes</code></pre>
         <p>Compare the same traffic question in <code>changes.json</code>, <code>recent.json</code> and <code>gaussian.json</code>. Match the <code>issue_minute</code> field. Each study starts scoring at a different time.</p>
         <p>Download the readings and their clocks. A measurement that arrives after a forecast may have been taken before it. With <code>--issued</code>, the answer must have been measured strictly after the original forecast. Otherwise it counts under <code>nonpositive_lead</code> and the model skips that update.</p>

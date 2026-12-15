@@ -1,6 +1,7 @@
 //! Select on labels already received at the split. A forecast waiting for
 //! its label at that instant may still train the model, but cannot be used
 //! to judge the decision we just made.
+use super::scorecard::{Card, Pair};
 use super::{Errors, FEEDS, Feed, Point, Poll, RATE, Snapshot, errors, evaluate_feed};
 use crate::streams::{bench, write_new};
 use anyhow::{Context, Result, ensure};
@@ -173,7 +174,7 @@ fn assess(
     })
 }
 
-pub(in crate::streams) fn evaluate(input: &Snapshot, prefix_minutes: u32) -> Result<Report> {
+fn split(input: &Snapshot, prefix_minutes: u32) -> Result<Report> {
     let minutes = input.minutes;
     let polls = &input.polls;
     ensure!(
@@ -181,8 +182,12 @@ pub(in crate::streams) fn evaluate(input: &Snapshot, prefix_minutes: u32) -> Res
         "need observations after the prefix"
     );
     let prefix = &polls[..polls.partition_point(|p| p.minute < prefix_minutes)];
-    let last = prefix.last().context("empty prefix")?;
-    let cutoff_ms = last.forecast.map_or(last.received_ms, |f| f.issued_ms);
+    // If all scheduled polls in the prefix were skipped, every issue is
+    // later and the rate falls back to the default. Only the scorecard
+    // displays empty studies; the standalone experiment still requires data.
+    let cutoff_ms = prefix.last().map_or(0, |last| {
+        last.forecast.map_or(last.received_ms, |f| f.issued_ms)
+    });
     let mut feeds = BTreeMap::new();
     for feed in FEEDS {
         feeds.insert(
@@ -198,10 +203,6 @@ pub(in crate::streams) fn evaluate(input: &Snapshot, prefix_minutes: u32) -> Res
             )?,
         );
     }
-    ensure!(
-        feeds.values().any(|q| q.later_targets > 0),
-        "no shared targets issued after the prefix"
-    );
     Ok(Report {
         events_sha256: input.hash.clone(),
         minutes,
@@ -209,6 +210,37 @@ pub(in crate::streams) fn evaluate(input: &Snapshot, prefix_minutes: u32) -> Res
         cutoff_ms,
         feeds,
     })
+}
+
+pub(in crate::streams) fn evaluate(input: &Snapshot, prefix_minutes: u32) -> Result<Report> {
+    ensure!(
+        input
+            .polls
+            .first()
+            .is_some_and(|p| p.minute < prefix_minutes),
+        "empty prefix"
+    );
+    let report = split(input, prefix_minutes)?;
+    ensure!(
+        report.feeds.values().any(|q| q.later_targets > 0),
+        "no shared targets issued after the prefix"
+    );
+    Ok(report)
+}
+
+pub(super) fn scorecard(input: &Snapshot, card: &mut Card) -> Result<()> {
+    for (feed, q) in split(input, PREFIX)?.feeds {
+        let selected = usize::from(q.selected_eta == FAST);
+        let losses = q.later.map(|s| (s.online[selected].mae, s.persistence.mae));
+        card.row(
+            PREFIX,
+            feed,
+            "MAE",
+            &format!("Online η={:.2} vs last", q.selected_eta),
+            Pair::means(q.later_targets, losses),
+        )?;
+    }
+    Ok(())
 }
 
 pub(in crate::streams) fn check_archive(input: &Snapshot, result: &Report) -> Result<()> {

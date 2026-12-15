@@ -1,5 +1,6 @@
 //! Can we predict a change before seeing the answer? Unlike the retrospective
 //! MAE groups, this is a new binary prediction problem with its own learner.
+use super::scorecard::Card;
 use super::{Feed, Observation, RATE, Snapshot, WARMUP, accepted};
 use crate::streams::write_new;
 use anyhow::{Error, Result, ensure};
@@ -361,6 +362,31 @@ pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report
         warmup_updates: WARMUP,
         feeds,
     })
+}
+
+pub(super) fn scorecard(input: &Snapshot, card: &mut Card) -> Result<()> {
+    let original = evaluate(input, FROM)?;
+    for (&feed, q) in &original.feeds {
+        let losses = q
+            .scores
+            .as_ref()
+            .map(|s| (s.online.brier, s.frequency.brier, s.mean_brier_delta));
+        card.brier(FROM, feed, "Logistic SGD vs full", q.later.scored, losses)?;
+    }
+    if input.minutes <= recent::FROM {
+        return Ok(());
+    }
+    let recent = recent::evaluate(&original, recent::FROM)?;
+    recent.scorecard(card)?;
+    if input.minutes <= gaussian::FROM {
+        return Ok(());
+    }
+    let gaussian = gaussian::evaluate(&original, gaussian::FROM)?;
+    gaussian.scorecard(card)?;
+    if input.minutes > blend::FROM {
+        blend::combine(&original, &recent, &gaussian, blend::FROM)?.scorecard(card)?;
+    }
+    Ok(())
 }
 
 pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> Result<()> {

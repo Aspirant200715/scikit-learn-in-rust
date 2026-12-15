@@ -176,6 +176,28 @@ pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report
     })
 }
 
+impl Report {
+    pub(super) fn scorecard(&self, card: &mut super::scorecard::Card) -> Result<()> {
+        for (&feed, q) in &self.feeds {
+            let losses = q
+                .online
+                .as_ref()
+                .map(|s| (s.rolling.mean_score, s.fixed.mean_score, s.mean_score_delta));
+            card.row(
+                self.from_minute,
+                feed,
+                "Interval",
+                "Online: rolling vs fixed",
+                super::scorecard::Pair {
+                    count: q.forecasts.len(),
+                    losses,
+                },
+            )?;
+        }
+        Ok(())
+    }
+}
+
 pub(in crate::streams) fn run(
     dir: &Path,
     from: u32,

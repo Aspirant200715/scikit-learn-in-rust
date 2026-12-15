@@ -18,6 +18,7 @@ pub(super) mod changes;
 pub(super) mod holdout;
 pub(super) mod horizon;
 pub(super) mod intervals;
+pub(super) mod scorecard;
 pub(super) mod sensitivity;
 pub(super) mod traffic;
 

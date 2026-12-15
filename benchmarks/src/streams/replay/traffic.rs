@@ -151,6 +151,20 @@ fn replay(polls: &[Poll], timeline: &[Point], from: u32) -> Result<Vec<Matched>>
     Ok(matched)
 }
 
+pub(super) fn scorecard(input: &Snapshot, card: &mut super::scorecard::Card) -> Result<()> {
+    let feed = Feed::Traffic;
+    let rows = replay(&input.polls, &input.summary(feed).timeline, FROM)?;
+    let total = Block::new(FROM, input.minutes, &rows);
+    let losses = total.scores.map(|s| (s.lookback.mae, s.online.mae));
+    card.row(
+        FROM,
+        feed,
+        "MAE",
+        "Lookback vs original online",
+        super::scorecard::Pair::means(total.targets, losses),
+    )
+}
+
 pub(in crate::streams) fn evaluate(input: &Snapshot, from: u32) -> Result<Report> {
     let minutes = input.minutes;
     ensure!(
