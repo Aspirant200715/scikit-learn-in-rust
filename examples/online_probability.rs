@@ -1,6 +1,7 @@
 //! `cargo run --offline --locked --release --example online_probability`
 //! Compare forecasts with identical decisions, then time scalar and batched
 //! updates. Replay a fixed input buffer so memory does not grow with the run.
+mod online_profile;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::{
     Result, Vector, array,
@@ -10,7 +11,6 @@ use std::{hint::black_box, time::Instant};
 
 const BINS: usize = 20;
 const REPLAYS: usize = 64;
-const REPEATS: usize = 7;
 
 fn confidence_demo() -> Result<()> {
     let actual = array![0, 0, 0, 1, 0, 1, 1, 1];
@@ -38,33 +38,22 @@ fn confidence_demo() -> Result<()> {
 }
 
 fn measure(
-    name: &str,
     once: &BinaryCalibration,
     update: impl Fn(&mut BinaryCalibration) -> Result<()>,
-) -> Result<()> {
-    let mut times = Vec::with_capacity(REPEATS);
-    for trial in 0..=REPEATS {
-        let mut state = BinaryCalibration::new(BINS)?;
-        let start = Instant::now();
-        for _ in 0..REPLAYS {
-            update(black_box(&mut state))?;
-        }
-        let elapsed = start.elapsed();
-        assert_eq!(state.count(), REPLAYS * once.count());
-        assert_eq!(state.brier_score_loss()?, once.brier_score_loss()?);
-        for (bin, mut expected) in state.bins().zip(once.bins()) {
-            expected.count *= REPLAYS;
-            assert_eq!(bin, expected);
-        }
-        if trial > 0 {
-            times.push(elapsed);
-        }
+) -> Result<f64> {
+    let mut state = BinaryCalibration::new(BINS)?;
+    let start = Instant::now();
+    for _ in 0..REPLAYS {
+        update(black_box(&mut state))?;
     }
-    times.sort_unstable();
-    let seconds = times[REPEATS / 2].as_secs_f64();
-    let rate = (REPLAYS * once.count()) as f64 / seconds;
-    println!("{name:<16} {:8.3} ms  {rate:12.0} rows/s", seconds * 1e3);
-    Ok(())
+    let elapsed = start.elapsed();
+    assert_eq!(state.count(), REPLAYS * once.count());
+    assert_eq!(state.brier_score_loss()?, once.brier_score_loss()?);
+    for (bin, mut expected) in state.bins().zip(once.bins()) {
+        expected.count *= REPLAYS;
+        assert_eq!(bin, expected);
+    }
+    Ok(elapsed.as_secs_f64() * 1e9 / state.count() as f64)
 }
 
 fn main() -> Result<()> {
@@ -79,14 +68,23 @@ fn main() -> Result<()> {
     let once = BinaryCalibration::from_batch(&y, &p, BINS)?;
     assert_eq!(once.brier_score_loss()?, brier_score_loss(&y, &p)?);
     println!(
-        "seed 83, {REPLAYS} × {} rows, {BINS} bins, one warm-up then median of {REPEATS}",
+        "seed 83, {REPLAYS} × {} rows, {BINS} bins, one warm-up per path",
         once.count()
     );
-    measure("partial_fit_one", &once, |state| {
+    let one = |state: &mut BinaryCalibration| {
         for (&label, &probability) in y.iter().zip(&p) {
             state.partial_fit_one(label, probability)?;
         }
         Ok(())
-    })?;
-    measure("partial_fit", &once, |state| state.partial_fit(&y, &p))
+    };
+    let batch = |state: &mut BinaryCalibration| state.partial_fit(&y, &p);
+    measure(&once, one)?;
+    measure(&once, batch)?;
+    online_profile::paired("partial_fit_one", "partial_fit", |many| {
+        if many {
+            measure(&once, batch)
+        } else {
+            measure(&once, one)
+        }
+    })
 }
