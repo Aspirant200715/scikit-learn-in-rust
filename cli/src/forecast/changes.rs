@@ -16,6 +16,8 @@ const METHODS: [&str; 3] = ["online", "frequency", "no_change"];
 
 #[cfg(test)]
 mod profile;
+mod recent;
+use recent::Recent;
 
 fn probability(model: &SgdClassifierFit, x: &[f64; 3]) -> sklearn_rust::Result<f64> {
     let mut out = [0.; 2];
@@ -134,6 +136,8 @@ pub(super) struct Changes {
     skipped: Skips,
     later_skipped: Skips,
     scores: [Scores; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recent: Option<Recent>,
 }
 
 impl Changes {
@@ -201,7 +205,7 @@ impl Changes {
         };
         let changed = (status == "answered").then_some(obs.level != q.obs.level);
         if let Some(writer) = trace {
-            writer.serialize((
+            let fields = (
                 q.obs.row,
                 obs.row,
                 q.obs.issued,
@@ -215,7 +219,12 @@ impl Changes {
                 status,
                 changed,
                 eligible && changed.is_some(),
-            ))?;
+            );
+            if let Some(recent) = &self.recent {
+                writer.serialize((fields, recent.at_issue(n)))?;
+            } else {
+                writer.serialize(fields)?;
+            }
         }
         let Some(changed) = changed else {
             return Ok(());
@@ -225,6 +234,9 @@ impl Changes {
             for (scores, p) in self.scores.iter_mut().zip([q.online, q.frequency, 0.]) {
                 scores.record(y, p)?;
             }
+        }
+        if let Some(recent) = &mut self.recent {
+            recent.answer(n, y, eligible, q.online, q.frequency)?;
         }
         if let Some(model) = &mut self.model {
             model.partial_fit_one(&q.features, y).map_err(Error::msg)?;
@@ -269,7 +281,7 @@ impl Changes {
 
 impl Experiment for Changes {
     fn columns(&self) -> &'static [&'static str] {
-        &[
+        const COLUMNS: &[&str] = &[
             "issue_row",
             "answer_row",
             "issued",
@@ -283,10 +295,19 @@ impl Experiment for Changes {
             "status",
             "changed",
             "scored",
-        ]
+            "recent_answers",
+            "recent_changes",
+            "recent_bits",
+            "recent",
+        ];
+        if self.recent.is_some() {
+            COLUMNS
+        } else {
+            &COLUMNS[..13]
+        }
     }
 
-    fn empty(_: &Policy) -> Result<Self> {
+    fn empty(cfg: &Policy) -> Result<Self> {
         Ok(Self {
             model: None,
             pending: None,
@@ -294,6 +315,7 @@ impl Experiment for Changes {
             skipped: Skips::default(),
             later_skipped: Skips::default(),
             scores: [Scores::new()?, Scores::new()?, Scores::new()?],
+            recent: cfg.recent.then(Recent::new).transpose()?,
         })
     }
 
@@ -365,6 +387,13 @@ impl Experiment for Changes {
         for method in &self.scores {
             method.check(scored, positives)?;
         }
+        ensure!(
+            self.recent.is_some() == cfg.recent,
+            "inconsistent recent settings"
+        );
+        if let Some(recent) = &self.recent {
+            recent.check(n, self.positives, scored, positives)?;
+        }
         let zero = &self.scores[2];
         if scored > 0 {
             let bin = zero.probabilities.bins().next().unwrap();
@@ -405,7 +434,7 @@ impl Experiment for Changes {
                 scores[key] = method.report()?;
             }
         }
-        Ok(json!({
+        let mut report = json!({
             "target": cfg.target, "time": cfg.time, "issued": cfg.issued,
             "max_gap": cfg.max_gap, "interval": cfg.interval, "score_from_row": cfg.score_from_row,
             "level_scale": cfg.level_scale, "change_scale": cfg.change_scale,
@@ -424,7 +453,11 @@ impl Experiment for Changes {
                 "issue_row": rows, "issued": q.obs.issued, "current": q.obs.level,
                 "answers": n, "changes": self.positives, "online": q.online, "frequency": q.frequency,
             }
-        }))
+        });
+        if let Some(recent) = &self.recent {
+            recent.extend_report(n, &mut report)?;
+        }
+        Ok(report)
     }
 }
 
@@ -448,6 +481,7 @@ mod tests {
             max_gap: Some(10),
             interval: None,
             bands: false,
+            recent: false,
         };
         let mut state = Changes::empty(&cfg)?;
         for row in 1..=7 {

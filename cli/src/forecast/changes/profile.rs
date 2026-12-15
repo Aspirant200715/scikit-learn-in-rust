@@ -63,6 +63,7 @@ fn profile_transport_probabilities() -> Result<()> {
             max_gap: Some(180000),
             interval: None,
             bands: false,
+            recent: false,
         };
         let rows: Vec<_> = polls
             .iter()

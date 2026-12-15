@@ -98,6 +98,43 @@ to check whether the next reading was still in the future.
   apply to both commands. The classifier keeps one question and three
   five-bin score summaries regardless of the number of input rows.
 
+### What if we only remember 32 answers?
+
+```sh
+cargo ml changes cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180 --recent --trace target/recent.csv
+```
+
+Look at issue 34. There were 30 changes in 33 answers. The full-history
+estimate is `31/35`. The first change has just left the window, so the
+recent estimate is `30/34`. Both include one extra change and one extra
+repeat. The observed change costs the recent estimate `(1 − 30/34)²`.
+The 23 scored answers give Brier **0.05545** for recent versus **0.05535**
+for full history. That's a small difference on a practice sample. See
+[the later, separate test](#how-much-history-should-we-keep).
+
+`recent_bits` stores one bit per answer, newest on the right. A skipped
+question adds no bit. The four extra trace columns describe the history
+**before** the answer. `recent.scores` gives Brier and log loss in nats
+for three predictors, the recent minus full Brier difference, and recent
+average precision (AP). With no changes to rank, AP is `null`. Repeat
+`--recent` when resuming. The model keeps neither a probability log nor
+the original rows.
+
+How can we rank earlier predictions without saving them? When scoring
+starts after at least 32 answers, all probabilities have denominator 34.
+We need just two counts for each of 33 ranks, **528 bytes** of counters
+on a 64-bit build. If scoring starts sooner we use `floor(1156 × p)`,
+computed as integer arithmetic on the fraction. Distinct fractions with
+denominators at most 34 differ by at least `1/(34 × 34)`. This preserves
+ties and strict order, including `1/2 = 2/4` (see `fraction_level_lt` and
+`fraction_level_tie` in [Lean](../../proofs/Streaming.lean)). Only AP
+uses these ranks. The larger counter table takes **18,496 bytes**.
+
+Try `--save` instead of `--trace`. On this file the complete JSON
+checkpoint was **10,402 bytes**, or **3,402** with `--score-from-row 33`.
+The latter scores only the last three answered questions. The size
+difference reflects both the table and the changed score summaries.
+
 ### Replay all three feeds from CSV
 
 What if the next row arrives after a forecast, but the measurement was

@@ -165,6 +165,7 @@
           <tbody id="recent-blocks"></tbody>
         </table>
         <p class="note">The highlighted block contains the selected question. The overall score gives every eligible question the same weight. Short blocks can move a lot with just a few surprises. <a href="recent.json" download>Questions, history and results ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/93">Experiment plan ↗</a></p>
+        <p>Try <code>cargo ml changes --recent</code> on an ordered CSV. Once the history fills, there are only 33 possible probabilities. Two counts per probability suffice for exact recent AP. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#what-if-we-only-remember-32-answers">Try a 36-row example ↗</a></p>
         <pre><code>cargo xtask streams recent</code></pre>
       </details>
       <details id="warning-panel" hidden>

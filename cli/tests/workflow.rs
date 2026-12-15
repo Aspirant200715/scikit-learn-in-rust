@@ -2,6 +2,9 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;
 
+#[path = "workflow/recent.rs"]
+mod recent;
+
 fn run(dir: &Path, args: &[&str], success: bool) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_sklearn-rust"))
         .args(args)

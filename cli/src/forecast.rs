@@ -39,7 +39,16 @@ pub struct Settings {
 }
 
 #[derive(Args)]
-pub struct Ordered {
+pub struct ChangeSettings {
+    #[command(flatten)]
+    series: Ordered,
+    /// Compare with the last 32 eligible answers; include log losses and recent average precision.
+    #[arg(long)]
+    recent: bool,
+}
+
+#[derive(Args)]
+struct Ordered {
     /// Headered CSV in observation order. Only the named columns are used.
     input: PathBuf,
     #[command(flatten)]
@@ -97,6 +106,9 @@ struct Policy {
     #[arg(skip)]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     bands: bool,
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    recent: bool,
 }
 
 impl Policy {
@@ -424,8 +436,9 @@ pub fn run(settings: Settings) -> Result<()> {
     process::<Forecasts>(series)
 }
 
-pub fn changes(series: Ordered) -> Result<()> {
-    process::<changes::Changes>(series)
+pub fn changes(mut settings: ChangeSettings) -> Result<()> {
+    settings.series.policy.recent = settings.recent;
+    process::<changes::Changes>(settings.series)
 }
 
 fn process<S: Experiment>(settings: Ordered) -> Result<()> {

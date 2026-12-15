@@ -101,19 +101,24 @@ impl DiscreteBinaryRanking {
         self.rows
     }
 
+    /// `[negatives, positives]` at each level in ascending order, including
+    /// empty levels. Useful when checking a saved ranking against other scores.
+    pub fn class_counts(&self) -> impl ExactSizeIterator<Item = [usize; 2]> + DoubleEndedIterator {
+        self.levels.iter().copied()
+    }
+
     /// Non-interpolated average precision. Returns zero with no positives
     /// and an error for an empty stream.
     pub fn average_precision_score(&self) -> Result<f64> {
         if self.rows == 0 {
             return Err("cannot score an empty stream");
         }
-        let groups = self.levels.iter().rev().copied();
-        Ok(average_precision_from_counts(groups))
+        Ok(average_precision_from_counts(self.class_counts().rev()))
     }
 
     /// ROC AUC, giving half credit for ties. Both classes must be present.
     pub fn roc_auc_score(&self) -> Result<f64> {
-        roc_auc_from_counts(self.rows, self.levels.iter().copied())
+        roc_auc_from_counts(self.rows, self.class_counts())
     }
 }
 

@@ -68,7 +68,7 @@ enum Action {
     /// Forecast a series in CSV order, scoring each answer before learning it.
     Forecast(forecast::Settings),
     /// Predict the probability that the next numeric reading will change.
-    Changes(forecast::Ordered),
+    Changes(forecast::ChangeSettings),
     /// Show fitted feature order, target, row count and model settings.
     Inspect { checkpoint: PathBuf },
 }

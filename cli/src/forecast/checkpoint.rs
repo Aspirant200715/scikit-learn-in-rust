@@ -198,6 +198,7 @@ fn structurally_invalid_state_fails_even_with_a_fresh_checksum() -> Result<()> {
         max_gap: Some(5),
         interval: None,
         bands: false,
+        recent: false,
     };
     let mut s = Forecasts::default();
     for row in 1..=7 {
