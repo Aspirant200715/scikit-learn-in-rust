@@ -67,6 +67,12 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             "stale stream results: {name}"
         );
     }
+    let blend = replay::changes::blend::evaluate(&input, replay::changes::blend::FROM)?;
+    let saved = serde_json::from_slice(&read_bounded(&root.join("blend.json"), 1024 * 1024)?)?;
+    ensure!(
+        agrees(&serde_json::to_value(blend)?, &saved),
+        "stale probability blend"
+    );
     for (path, result) in [
         (
             root.join("drift.json"),

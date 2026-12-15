@@ -164,6 +164,18 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Learn how much weight to give recent changes versus GaussianNB.
+    Blend {
+        /// A completed capture or immutable preview.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// First issue minute to score. The weight learns from minute 450.
+        #[arg(long, default_value_t = replay::changes::blend::FROM, value_parser = clap::value_parser!(u32).range(450..1440))]
+        from_minute: u32,
+        /// Write the weights at issue, probabilities and paired scores to a new file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Inspect two saved bench reports without rerunning the workloads.
     Compare {
         baseline: PathBuf,
@@ -346,6 +358,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             from_minute,
             output,
         } => replay::changes::gaussian::run(&directory, from_minute, output.as_deref()),
+        Command::Blend {
+            directory,
+            from_minute,
+            output,
+        } => replay::changes::blend::run(&directory, from_minute, output.as_deref()),
         Command::Compare {
             baseline,
             candidate,

@@ -1,5 +1,5 @@
 //! Apply the same eligibility rules and issue-time blocks to each
-//! alternative forecast. Every comparison uses the full-history baseline.
+//! alternative forecast. Compare two probabilities for the same issue.
 use super::{Counts, Issue, Outcome, WARMUP};
 use serde::Serialize;
 
@@ -63,18 +63,14 @@ impl Paired {
 
     /// Record a forecast issued during the evaluation period. Keep the
     /// per-answer loss even when the learner has not finished warming up.
-    pub fn record(&mut self, q: &Issue, p: f64) -> (Option<f64>, bool) {
+    pub fn record(&mut self, q: &Issue, p: f64, baseline: f64) -> (Option<f64>, bool) {
         let c = &mut self.later;
         c.issued += 1;
         match q.outcome {
             Outcome::Pending => c.pending += 1,
             Outcome::Gap => c.gap += 1,
             Outcome::NonpositiveLead => c.nonpositive_lead += 1,
-            Outcome::Answered {
-                changed,
-                frequency_loss,
-                ..
-            } => {
+            Outcome::Answered { changed, .. } => {
                 let loss = (p - f64::from(changed)).powi(2);
                 if q.answers < WARMUP {
                     c.warmup += 1;
@@ -82,8 +78,9 @@ impl Paired {
                 }
                 c.scored += 1;
                 let index = ((q.issue_minute - self.from) / BLOCK) as usize;
-                self.blocks[index].record(changed, loss - frequency_loss);
-                self.total.record(changed, loss - frequency_loss);
+                let delta = loss - (baseline - f64::from(changed)).powi(2);
+                self.blocks[index].record(changed, delta);
+                self.total.record(changed, delta);
                 return (Some(loss), true);
             }
         }

@@ -10,6 +10,7 @@ use sklearn_rust::{
 };
 use std::{collections::BTreeMap, path::Path};
 
+pub(in crate::streams) mod blend;
 pub(in crate::streams) mod gaussian;
 mod paired;
 pub(in crate::streams) mod recent;
@@ -55,7 +56,7 @@ struct Counts {
     scored: usize,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 struct Issue {
     issue_minute: u32,
     issued_ms: i64,

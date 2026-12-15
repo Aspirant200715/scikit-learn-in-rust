@@ -7,11 +7,27 @@ use serde_json::Value;
 use sklearn_rust::array;
 use std::{fs, path::Path};
 
+#[path = "changes/blend.rs"]
+mod blend;
 #[path = "changes/compare.rs"]
 mod compare;
 
 pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool) -> PyResult<()> {
     let report: Value = serde_json::from_slice(&fs::read(path)?).unwrap();
+    let blend_file = path.with_file_name("blend.json");
+    let blend: Option<Value> = if published || blend_file.try_exists()? {
+        let study: Value = serde_json::from_slice(&fs::read(blend_file)?).unwrap();
+        assert_eq!(study["events_sha256"], report["events_sha256"]);
+        assert_eq!(study["minutes"], report["minutes"]);
+        assert_eq!(study["train_from_minute"], 450);
+        assert_eq!(study["alpha"], 1.);
+        if published {
+            assert_eq!(study["from_minute"], 540);
+        }
+        Some(study)
+    } else {
+        None
+    };
     let mut studies = Vec::new();
     for (method, cutoff) in [("recent", 420), ("gaussian", 450)] {
         let file = path.with_file_name(format!("{method}.json"));
@@ -161,6 +177,9 @@ pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool
         scores(py, &result["scores"], &labels, &probs)?;
         for (method, study) in &studies {
             compare::check(py, study, name, &queries, method)?;
+        }
+        if let Some(study) = &blend {
+            blend::check(py, study, name, &studies)?;
         }
     }
     Ok(())

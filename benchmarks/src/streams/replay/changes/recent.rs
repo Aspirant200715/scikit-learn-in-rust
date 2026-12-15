@@ -116,7 +116,7 @@ fn assess(issues: impl IntoIterator<Item = Issue>, from: u32, minutes: u32) -> R
         let recent = (f64::from(recent_changes) + 1.) / (recent_answers + 2) as f64;
         let outcome = issue.answer();
         if issue.issue_minute >= from {
-            let (recent_loss, scored) = paired.record(&issue, recent);
+            let (recent_loss, scored) = paired.record(&issue, recent, issue.frequency);
             forecasts.push(Question {
                 issue,
                 last_answer_ms,
@@ -143,6 +143,15 @@ fn assess(issues: impl IntoIterator<Item = Issue>, from: u32, minutes: u32) -> R
         blocks,
         forecasts,
     })
+}
+
+impl Report {
+    pub(super) fn predictions(&self, feed: Feed) -> impl ExactSizeIterator<Item = (Issue, f64)> {
+        self.feeds[&feed]
+            .forecasts
+            .iter()
+            .map(|q| (q.issue, q.recent))
+    }
 }
 
 pub(in crate::streams) fn evaluate(original: &super::Report, from: u32) -> Result<Report> {

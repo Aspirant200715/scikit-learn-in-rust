@@ -108,7 +108,7 @@ fn assess(issues: impl IntoIterator<Item = Issue>, from: u32, minutes: u32) -> R
         };
         let answer = issue.answer();
         if issue.issue_minute >= from {
-            let (gaussian_loss, scored) = paired.record(&issue, gaussian);
+            let (gaussian_loss, scored) = paired.record(&issue, gaussian, issue.frequency);
             forecasts.push(Question {
                 issue,
                 features,
@@ -145,6 +145,15 @@ fn assess(issues: impl IntoIterator<Item = Issue>, from: u32, minutes: u32) -> R
         blocks,
         forecasts,
     })
+}
+
+impl Report {
+    pub(super) fn predictions(&self, feed: Feed) -> impl ExactSizeIterator<Item = (Issue, f64)> {
+        self.feeds[&feed]
+            .forecasts
+            .iter()
+            .map(|q| (q.issue, q.gaussian))
+    }
 }
 
 pub(in crate::streams) fn evaluate(original: &super::Report, from: u32) -> Result<Report> {
