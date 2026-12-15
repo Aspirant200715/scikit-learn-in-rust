@@ -14,9 +14,11 @@ use sklearn_rust::{
 const BINS: usize = 5;
 const METHODS: [&str; 3] = ["online", "frequency", "no_change"];
 
+mod gaussian;
 #[cfg(test)]
 mod profile;
 mod recent;
+use gaussian::Gaussian;
 use recent::Recent;
 
 fn probability(model: &SgdClassifierFit, x: &[f64; 3]) -> sklearn_rust::Result<f64> {
@@ -47,6 +49,8 @@ struct Question {
     features: [f64; 3],
     online: f64,
     frequency: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gaussian: Option<f64>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -129,7 +133,7 @@ impl Scores {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Changes {
+pub(super) struct Changes<const GAUSSIAN: bool = false> {
     model: Option<SgdClassifierFit>,
     pending: Option<Question>,
     positives: usize,
@@ -138,9 +142,11 @@ pub(super) struct Changes {
     scores: [Scores; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     recent: Option<Recent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gaussian: Option<Gaussian>,
 }
 
-impl Changes {
+impl<const GAUSSIAN: bool> Changes<GAUSSIAN> {
     fn updates(&self) -> usize {
         self.model
             .as_ref()
@@ -220,11 +226,9 @@ impl Changes {
                 changed,
                 eligible && changed.is_some(),
             );
-            if let Some(recent) = &self.recent {
-                writer.serialize((fields, recent.at_issue(n)))?;
-            } else {
-                writer.serialize(fields)?;
-            }
+            // Empty slices contribute no CSV fields, even on skipped rows.
+            let recent = self.recent.as_ref().map(|r| r.at_issue(n));
+            writer.serialize((fields, recent.as_slice(), q.gaussian.as_slice()))?;
         }
         let Some(changed) = changed else {
             return Ok(());
@@ -237,6 +241,9 @@ impl Changes {
         }
         if let Some(recent) = &mut self.recent {
             recent.answer(n, y, eligible, q.online, q.frequency)?;
+        }
+        if let Some(gaussian) = &mut self.gaussian {
+            gaussian.answer(&q, y, eligible)?;
         }
         if let Some(model) = &mut self.model {
             model.partial_fit_one(&q.features, y).map_err(Error::msg)?;
@@ -274,13 +281,18 @@ impl Changes {
             features,
             online,
             frequency,
+            gaussian: self
+                .gaussian
+                .as_mut()
+                .map(|g| g.predict(&features))
+                .transpose()?,
         });
         Ok(())
     }
 }
 
-impl Experiment for Changes {
-    fn columns(&self) -> &'static [&'static str] {
+impl<const GAUSSIAN: bool> Experiment for Changes<GAUSSIAN> {
+    fn columns(&self) -> impl Iterator<Item = &'static str> {
         const COLUMNS: &[&str] = &[
             "issue_row",
             "answer_row",
@@ -300,11 +312,15 @@ impl Experiment for Changes {
             "recent_bits",
             "recent",
         ];
-        if self.recent.is_some() {
-            COLUMNS
+        let count = if self.recent.is_some() {
+            COLUMNS.len()
         } else {
-            &COLUMNS[..13]
-        }
+            13
+        };
+        COLUMNS[..count]
+            .iter()
+            .copied()
+            .chain(GAUSSIAN.then_some("gaussian"))
     }
 
     fn empty(cfg: &Policy) -> Result<Self> {
@@ -316,6 +332,7 @@ impl Experiment for Changes {
             later_skipped: Skips::default(),
             scores: [Scores::new()?, Scores::new()?, Scores::new()?],
             recent: cfg.recent.then(Recent::new).transpose()?,
+            gaussian: GAUSSIAN.then(Gaussian::new).transpose()?,
         })
     }
 
@@ -336,6 +353,12 @@ impl Experiment for Changes {
 
     fn check(&self, cfg: &Policy) -> Result<()> {
         let q = self.pending.as_ref().context("missing change forecast")?;
+        // The optional comparison is present even before its first label.
+        // Its presence and the pending scalar are both covered by the checksum.
+        ensure!(
+            self.gaussian.is_some() == GAUSSIAN && q.gaussian.is_some() == GAUSSIAN,
+            "forecast settings differ from the checkpoint (--gaussian)"
+        );
         let obs = q.obs;
         let n = self.updates();
         ensure!(
@@ -393,6 +416,9 @@ impl Experiment for Changes {
         );
         if let Some(recent) = &self.recent {
             recent.check(n, self.positives, scored, positives)?;
+        }
+        if let Some(gaussian) = &self.gaussian {
+            gaussian.check(q, n, self.positives, &self.scores, self.recent.as_ref())?;
         }
         let zero = &self.scores[2];
         if scored > 0 {
@@ -457,6 +483,10 @@ impl Experiment for Changes {
         if let Some(recent) = &self.recent {
             recent.extend_report(n, &mut report)?;
         }
+        if let Some(gaussian) = &self.gaussian {
+            report["latest"]["gaussian"] = json!(q.gaussian);
+            report["gaussian"] = json!({"scores": gaussian.scores(&self.scores)?});
+        }
         Ok(report)
     }
 }
@@ -483,7 +513,7 @@ mod tests {
             bands: false,
             recent: false,
         };
-        let mut state = Changes::empty(&cfg)?;
+        let mut state = Changes::<false>::empty(&cfg)?;
         for row in 1..=7 {
             let clock = Some(row as i64);
             let obs = Observation {

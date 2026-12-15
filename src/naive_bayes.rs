@@ -117,6 +117,11 @@ impl GaussianNB {
         self.groups.keys().copied().collect()
     }
 
+    /// Number of observations with this label, or zero for an unseen label.
+    pub fn class_count(&self, label: usize) -> usize {
+        self.groups.get(&label).map_or(0, StandardScaler::count)
+    }
+
     fn epsilon(&self) -> f64 {
         (1e-9 * self.all.variances().fold(0., f64::max)).max(f64::MIN_POSITIVE)
     }

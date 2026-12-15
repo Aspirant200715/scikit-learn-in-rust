@@ -2,6 +2,8 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command};
 use tempfile::tempdir;
 
+#[path = "workflow/gaussian.rs"]
+mod gaussian;
 #[path = "workflow/recent.rs"]
 mod recent;
 

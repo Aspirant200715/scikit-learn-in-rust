@@ -45,6 +45,9 @@ pub struct ChangeSettings {
     /// Compare with the last 32 eligible answers; include log losses and recent average precision.
     #[arg(long)]
     recent: bool,
+    /// Compare Gaussian naive Bayes with full history and online SGD on the same questions.
+    #[arg(long)]
+    gaussian: bool,
 }
 
 #[derive(Args)]
@@ -144,7 +147,7 @@ type Trace = Option<Writer<NamedTempFile>>;
 // Both experiments advance on identical checked clocks. Each owns what it
 // must remember between rows, including predictions from before a restart.
 trait Experiment: Serialize + DeserializeOwned + Sized {
-    fn columns(&self) -> &'static [&'static str];
+    fn columns(&self) -> impl Iterator<Item = &'static str>;
     fn empty(cfg: &Policy) -> Result<Self>;
     fn check(&self, cfg: &Policy) -> Result<()>;
     fn latest(&self) -> Option<Observation>;
@@ -323,7 +326,7 @@ impl Forecasts {
 }
 
 impl Experiment for Forecasts {
-    fn columns(&self) -> &'static [&'static str] {
+    fn columns(&self) -> impl Iterator<Item = &'static str> {
         const COLUMNS: &[&str] = &[
             "issue_row",
             "answer_row",
@@ -338,11 +341,12 @@ impl Experiment for Forecasts {
             "persistence_rolling_width",
             "band_scored",
         ];
-        if self.bands.is_some() {
-            COLUMNS
+        let count = if self.bands.is_some() {
+            COLUMNS.len()
         } else {
-            &COLUMNS[..6]
-        }
+            6
+        };
+        COLUMNS[..count].iter().copied()
     }
 
     fn empty(cfg: &Policy) -> Result<Self> {
@@ -420,7 +424,10 @@ impl Experiment for Forecasts {
     }
 }
 
-fn trace(path: &Path, columns: &[&str]) -> Result<Writer<NamedTempFile>> {
+fn trace(
+    path: &Path,
+    columns: impl Iterator<Item = &'static str>,
+) -> Result<Writer<NamedTempFile>> {
     ensure!(!path.try_exists()?, "choose a new trace file");
     let tmp = NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
     let mut writer = Writer::from_writer(tmp);
@@ -438,7 +445,11 @@ pub fn run(settings: Settings) -> Result<()> {
 
 pub fn changes(mut settings: ChangeSettings) -> Result<()> {
     settings.series.policy.recent = settings.recent;
-    process::<changes::Changes>(settings.series)
+    if settings.gaussian {
+        process::<changes::Changes<true>>(settings.series)
+    } else {
+        process::<changes::Changes<false>>(settings.series)
+    }
 }
 
 fn process<S: Experiment>(settings: Ordered) -> Result<()> {

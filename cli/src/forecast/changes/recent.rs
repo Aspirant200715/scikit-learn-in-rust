@@ -45,6 +45,11 @@ impl Recent {
         (n, k, self.bits, (k + 1) as f64 / (n + 2) as f64)
     }
 
+    pub(super) fn baseline_losses(&self) -> [BinaryLogLoss; 2] {
+        let [_, frequency, online] = self.losses;
+        [frequency, online]
+    }
+
     pub(super) fn answer(
         &mut self,
         answers: usize,
