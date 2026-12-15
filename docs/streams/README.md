@@ -310,6 +310,7 @@ cargo xtask streams horizon
 cargo xtask streams intervals
 cargo xtask streams changes
 cargo xtask streams recent
+cargo xtask streams gaussian
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`
@@ -539,7 +540,7 @@ block rankings or treating adjacent readings as independent.
 
 In the lesson, move the slider to inspect the 32 earlier answers. The
 newest answer occupies the lowest bit of `recent_bits`. The [independent
-check](../../benchmarks/tests/stream_reference/changes/recent.rs) instead
+check](../../benchmarks/tests/stream_reference/changes/compare.rs) instead
 slices the complete history at each issue, then compares every bit,
 probability, loss and block, using scikit-learn for the three metrics.
 Once all the scored forecasts have 32 earlier answers, the recent
@@ -548,6 +549,49 @@ We also check AP and ROC AUC using just two counts per rank. This
 tests the score implementation without changing the comparison.
 See `rolling_at_issue` and `recent_change_update` in the
 [Lean checks](../../proofs/Streaming.lean).
+
+### Can a repeated clue make us too confident?
+
+Suppose both outcomes start equally likely. A clue occurs four times as
+often before a change as before a repeat. Now the odds of a change are
+4 to 1: a probability of `4/5 = 80%`. If we count a **copy** as an
+independent clue, the odds become 16 to 1: `16/17 ≈ 94.1%`. No new
+information arrived. If the reading repeats, squared error rises from
+`0.6400` to `0.8858`. Try the ratio slider in the
+[lesson](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#gaussian-panel).
+[`duplicate_likelihood`](../../proofs/Streaming.lean) proves the direction
+of this change for ratios above one and equal priors.
+
+The [GaussianNB comparison](https://github.com/dmoliveira/scikit-learn-in-rust/issues/102)
+uses related inputs: scaled level, magnitude of the last step, and a flag
+that the step was nonzero. We fit a bell curve for each input within
+each class and multiply the densities by the observed class frequency.
+We normalize the two results into probabilities. The flag is binary,
+and the last two clues are related even after separating by outcome.
+This is a reason to **check** confidence. A single recording cannot tell
+us which assumption caused an error.
+
+```sh
+cargo xtask streams gaussian
+cargo xtask reference stream_reference
+```
+
+Train from the start on the same eligible answers as the logistic model.
+Predict 50% before seeing a label and assign all mass to the sole class
+if only one has appeared. Count only questions issued during minutes
+**450–599** with 12 earlier eligible answers and a strictly later target
+measurement. Gaps over three minutes clear the question and the last
+step, keeping the model. A rejected poll contributes no training row.
+
+In [the replay](gaussian.json), each paired difference is Gaussian
+squared error minus full-history squared error. Average over the same
+answered questions for each feed. Report the 30-minute issue blocks,
+log loss in nats with `f64::EPSILON` clipping, and the number of times
+each model gave the true outcome **at most 5%**. Zero and one still
+count as issued for Brier and the confidence check. Use the largest-error
+button to inspect one example after scoring. The [independent replay](../../benchmarks/tests/stream_reference/changes/compare.rs)
+refits on the available prefix for [full-history smoothing](online.md#14-learn-a-class-distribution-one-answer-at-a-time)
+and checks each issue, answer, score and block.
 
 ### How wide should a forecast be?
 
@@ -661,7 +705,7 @@ all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
 [forecast bands](intervals.json), [change probabilities](changes.json),
-[recent histories](recent.json),
+[recent histories](recent.json), [Gaussian change probabilities](gaussian.json),
 [drift windows](drift.json), [repeated draws](drift-seeds.json),
 [delivery schedules](drift-batches.json) and [reset decisions](drift-alarms.json)
 to the saved results (absolute tolerance

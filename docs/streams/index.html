@@ -168,6 +168,44 @@
         <p>Try <code>cargo ml changes --recent</code> on an ordered CSV. Once the history fills, there are only 33 possible probabilities. Two counts per probability suffice for exact recent AP. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#what-if-we-only-remember-32-answers">Try a 36-row example ↗</a></p>
         <pre><code>cargo xtask streams recent</code></pre>
       </details>
+      <details id="gaussian-panel" hidden>
+        <summary>Can the same clue make us too confident?</summary>
+        <p>Start with even odds of a change. Imagine a clue that is four times as likely before a change as before a repeat. What happens if we count the same clue twice, as if the copy were independent?</p>
+        <div class="player">
+          <label for="likelihood">Likelihood ratio</label>
+          <input id="likelihood" type="range" min="1" max="10" value="4">
+          <output id="odds" for="likelihood"></output>
+        </div>
+        <div id="clues">
+          <div>Once<span></span><output for="likelihood"></output></div>
+          <div>Twice<span></span><output for="likelihood"></output></div>
+        </div>
+        <p id="clue-cost" class="note"></p>
+        <p><strong>Now try the recorded questions.</strong> Gaussian naive Bayes estimates how typical each input is before a change or a repeat. It multiplies those likelihoods with each class’s prior. Two inputs here are related: the size of the last change already tells us whether anything changed.</p>
+        <p id="gaussian-scope"></p>
+        <div class="player">
+          <input id="gaussian-index" type="range" aria-label="Gaussian change question" min="1" max="1" value="1">
+          <output id="gaussian-position" for="gaussian-index"></output>
+        </div>
+        <p id="gaussian-question"></p>
+        <p class="note" id="gaussian-input"></p>
+        <button id="gaussian-worst" type="button">Largest Gaussian error</button>
+        <p id="gaussian-answer"></p>
+        <table>
+          <caption id="gaussian-caption"></caption>
+          <thead><tr><th>Model</th><th>Brier</th><th>Log loss</th><th>Confident<br>errors</th></tr></thead>
+          <tbody id="gaussian-scores"></tbody>
+        </table>
+        <p class="note">A confident error means the model gave the actual outcome a chance of 5% or less. Log loss uses natural logarithms and clips probabilities just inside zero and one. Lower is better for all three columns.</p>
+        <p id="gaussian-result"></p>
+        <table>
+          <caption>By issue time · negative Δ favors Gaussian</caption>
+          <thead><tr><th>Minutes</th><th>Changes / scored</th><th>Δ Brier</th></tr></thead>
+          <tbody id="gaussian-blocks"></tbody>
+        </table>
+        <p class="note">Every scored question has equal weight. The button picks an extreme example after scoring. The recording cannot tell us whether related inputs caused its error. <a href="gaussian.json" download>Inputs, questions and answers ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/102">Experiment plan ↗</a></p>
+        <pre><code>cargo xtask streams gaussian</code></pre>
+      </details>
       <details id="warning-panel" hidden>
         <summary>How much time did we have to act?</summary>
         <p>Suppose the next reading was measured 40 seconds after our forecast, then took 25 seconds to arrive. We waited 65 seconds for the answer, but had only 40 seconds of warning.</p>
@@ -617,6 +655,7 @@ cargo xtask streams horizon
 cargo xtask streams intervals
 cargo xtask streams changes
 cargo xtask streams recent
+cargo xtask streams gaussian
 cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
 cargo xtask streams drift
 cargo xtask streams drift --repeat-seeds

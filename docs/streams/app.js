@@ -276,62 +276,98 @@ function changeStudy(study, feed) {
   bins();
 }
 
-function recentStudy(study, feed) {
+function duplicateClue() {
+  const slider = el('likelihood');
+  function show() {
+    const r = +slider.value;
+    text('odds', `${r} : 1`);
+    slider.setAttribute('aria-valuetext', `${r} to one`);
+    const p = [r, r * r].map(odds => odds / (odds + 1));
+    [...el('clues').children].forEach((bar, i) => {
+      bar.querySelector('span').style.width = `${p[i] * 100}%`;
+      bar.querySelector('output').value = `${number(p[i] * 100, 1)}%`;
+    });
+    text('clue-cost', `Chance of change: ${r}/${r + 1} once, ${r * r}/${r * r + 1} twice. If the reading repeats, the squared errors are ${number(p[0] ** 2, 4)} and ${number(p[1] ** 2, 4)}. The copy adds no information.`);
+  }
+  slider.oninput = show;
+  show();
+}
+
+function pairedStudy(study, feed, method) {
   const q = study?.feeds[feed];
-  el('recent-panel').hidden = !q;
+  const id = part => `${method}-${part}`;
+  el(id('panel')).hidden = !q;
   if (!q) return;
   const {forecasts, later, scores, blocks} = q;
-  const slider = el('recent-index'), strip = el('recent-history');
+  const slider = el(id('index'));
+  const recent = method === 'recent', label = recent ? 'Last 32' : 'Gaussian';
   const format = v => v == null ? '—' : number(v, 5);
-  text('recent-scope', `Issues from minute ${study.from_minute}: ${later.scored} of ${later.issued} scored. ${later.gap} gaps, ${later.nonpositive_lead} without warning, ${later.warmup} in warm-up, ${later.pending} pending.`);
-  text('recent-caption', scores ? `${scores.changes} changes in ${later.scored} answers (${number(scores.prevalence * 100, 1)}%)` : 'No scores yet');
-  el('recent-scores').replaceChildren();
-  for (const [key, name] of [['recent','Last 32'], ['frequency','All'], ['online','SGD']]) {
+  text(id('scope'), `Issues from minute ${study.from_minute}: ${later.scored} of ${later.issued} scored. ${later.gap} gaps, ${later.nonpositive_lead} without warning, ${later.warmup} in warm-up, ${later.pending} pending.`);
+  text(id('caption'), scores ? `${scores.changes} changes in ${later.scored} answers (${number(scores.changes / later.scored * 100, 1)}%)` : 'No scores yet');
+  el(id('scores')).replaceChildren();
+  for (const [key, name] of [[method,label], ['frequency','All'], ['online','SGD']]) {
     const m = scores?.[key];
-    row('recent-scores', [name, ...[m?.brier, m?.log_loss, m?.average_precision].map(format)]);
+    row(id('scores'), [name, format(m?.brier), format(m?.log_loss), recent ? format(m?.average_precision) : m?.confident_errors ?? '—']);
   }
-  text('recent-result', scores ? `Mean paired Brier difference, last 32 minus full history: ${format(scores.mean_brier_delta)}.` : 'No eligible answers to compare.');
-  const table = el('recent-blocks');
+  text(id('result'), scores ? `Mean paired Brier difference, ${label} minus full history: ${format(scores.mean_brier_delta)}.` : 'No eligible answers to compare.');
+  const table = el(id('blocks'));
   table.replaceChildren();
   for (const b of blocks) {
-    row('recent-blocks', [`${b.from_minute}–${b.until_minute - 1}`, `${b.changes} / ${b.scored}`, format(b.mean_brier_delta)]);
+    row(id('blocks'), [`${b.from_minute}–${b.until_minute - 1}`, `${b.changes} / ${b.scored}`, format(b.mean_brier_delta)]);
   }
   slider.max = Math.max(1, forecasts.length);
   slider.value = 1;
   slider.disabled = forecasts.length < 2;
   function show() {
     const p = forecasts[+slider.value - 1];
-    text('recent-position', p ? `${slider.value} / ${forecasts.length}` : '—');
-    strip.replaceChildren();
-    strip.hidden = !p;
-    strip.removeAttribute('aria-label');
+    text(id('position'), p ? `${slider.value} / ${forecasts.length}` : '—');
     slider.removeAttribute('aria-valuetext');
-    text('recent-answer', '');
-    if (!p) return text('recent-question', 'No questions issued in this period.');
-    const bits = p.recent_bits.toString(2).padStart(study.window, '0');
-    for (let i = 0; i < bits.length; i++) {
-      const tick = document.createElement('span');
-      if (i < study.window - p.recent_answers) tick.className = 'unknown';
-      else if (bits[i] === '1') tick.className = 'change';
-      strip.append(tick);
+    text(id('answer'), '');
+    if (recent) {
+      const strip = el('recent-history');
+      strip.replaceChildren();
+      strip.hidden = !p;
+      strip.removeAttribute('aria-label');
+      if (p) {
+        const bits = p.recent_bits.toString(2).padStart(study.window, '0');
+        for (let i = 0; i < bits.length; i++) {
+          const tick = document.createElement('span');
+          if (i < study.window - p.recent_answers) tick.className = 'unknown';
+          else if (bits[i] === '1') tick.className = 'change';
+          strip.append(tick);
+        }
+        strip.setAttribute('aria-label', `${p.recent_changes} changes in ${p.recent_answers} earlier answers, oldest first.`);
+      }
+    } else {
+      text('gaussian-input', p ? `Inputs: scaled level ${format(p.features[0])}, size of last step ${format(p.features[1])}, change flag ${p.features[2]}. Trained on ${p.answers} earlier answers.` : '');
     }
-    strip.setAttribute('aria-label', `${p.recent_changes} changes in ${p.recent_answers} earlier answers, oldest first.`);
+    if (!p) return text(id('question'), 'No questions issued in this period.');
     const percent = x => `${number(x * 100, 1)}%`;
-    text('recent-question', `Minute ${p.issue_minute} · issued at ${clock(p.issued_ms)} UTC. Recent: (${p.recent_changes} + 1) / (${p.recent_answers} + 2) = ${percent(p.recent)} chance of change. Full history: (${p.changes} + 1) / (${p.answers} + 2) = ${percent(p.frequency)}. SGD: ${percent(p.online)}.`);
-    slider.setAttribute('aria-valuetext', el('recent-question').textContent);
+    const clue = recent ? `Recent: (${p.recent_changes} + 1) / (${p.recent_answers} + 2) =` : 'Gaussian:';
+    text(id('question'), `Minute ${p.issue_minute} · issued at ${clock(p.issued_ms)} UTC. ${clue} ${percent(p[method])} chance of change. Full history: (${p.changes} + 1) / (${p.answers} + 2) = ${percent(p.frequency)}. SGD: ${percent(p.online)}.`);
+    slider.setAttribute('aria-valuetext', el(id('question')).textContent);
     if (p.status === 'answered') {
       const result = p.changed ? `Changed: ${number(p.current)} → ${number(p.observed)}.` : `Repeated: ${number(p.current)}.`;
-      text('recent-answer', `${result} Measured ${clock(p.event_s * 1000)}, received ${clock(p.received_ms)} UTC. ${p.scored ? `Squared error: recent ${format(p.recent_loss)}, full history ${format(p.frequency_loss)}.` : 'Warm-up only.'}`);
+      const error = `Squared error: ${recent ? 'recent' : 'Gaussian'} ${format(p[method + '_loss'])}, full history ${format(p.frequency_loss)}.`;
+      text(id('answer'), `${result} Measured ${clock(p.event_s * 1000)}, received ${clock(p.received_ms)} UTC. ${p.scored ? error : 'Warm-up only.'}`);
     } else {
-      text('recent-answer', {pending:'Still waiting at the end of the recording.', gap:'Skipped: a gap exceeded three minutes.', nonpositive_lead:'Skipped: no warning before measurement.'}[p.status]);
+      text(id('answer'), {pending:'Still waiting at the end of the recording.', gap:'Skipped: a gap exceeded three minutes.', nonpositive_lead:'Skipped: no warning before measurement.'}[p.status]);
     }
     blocks.forEach((b, i) => table.rows[i].classList.toggle('selected', b.from_minute <= p.issue_minute && p.issue_minute < b.until_minute));
+  }
+  if (!recent) {
+    let worst = -1;
+    forecasts.forEach((p, i) => {
+      if (p.scored && (worst < 0 || p.gaussian_loss > forecasts[worst].gaussian_loss)) worst = i;
+    });
+    el('gaussian-worst').disabled = worst < 0;
+    el('gaussian-worst').onclick = () => { slider.value = worst + 1; show(); };
   }
   slider.oninput = show;
   show();
 }
 
-function replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent) {
+function replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian) {
   const slider = el('target');
   let track, report, timer;
   if (traffic) trafficStudy(traffic);
@@ -395,7 +431,8 @@ function replay(reports, timeline, holdout, traffic, horizon, intervals, changes
     horizonStudy(horizon, report.feed);
     intervalStudy(intervals, report.feed);
     changeStudy(changes, report.feed);
-    recentStudy(recent, report.feed);
+    pairedStudy(recent, report.feed, 'recent');
+    pairedStudy(gaussian, report.feed, 'gaussian');
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
       .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
@@ -689,7 +726,7 @@ function onlineTimings(files) {
     ap:'Average precision', log_loss:'Log loss', levels:'Discrete ranking',
     summary:'Regression checks', repeat:'Regression checks · repeat',
     direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat',
-    gaussian:'GaussianNB loop'
+    gaussian:'GaussianNB loop', likelihood:'GaussianNB score staging'
   };
   const menu = el('timing-group'), kind = el('timing-kind'), slider = el('timing-index');
   const experiments = [];
@@ -839,15 +876,16 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, timings] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, gaussian, timings] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'timings.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'gaussian.json', 'timings.json'
   ].map(load));
   compareSeeds(seeds);
   compareTrials({short, long, heavy, burst});
-  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
+  duplicateClue();
+  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   }), compareLoad(comparison, pacedWindows, optimizedWindows), onlineTimings(timings)];

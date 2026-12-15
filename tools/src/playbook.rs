@@ -387,6 +387,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const bands = await json('intervals.json');
             const changes = await json('changes.json');
             const recent = await json('recent.json');
+            const gaussian = await json('gaussian.json');
             for (const feed of ['weather','traffic','bikes']) {
                 select('feed', feed);
                 el('band-panel').open = true;
@@ -418,7 +419,8 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                     }
                 }
                 if(el('horizon-panel').hidden !== (feed === 'weather') ||
-                   el('recent-panel').hidden !== (feed === 'weather') ||
+                    el('recent-panel').hidden !== (feed === 'weather') ||
+                    el('gaussian-panel').hidden !== (feed === 'weather') ||
                    el('probability-panel').hidden !== (feed === 'weather'))
                     throw Error('wrong transport experiment visibility');
                 if(feed !== 'weather') {
@@ -487,6 +489,50 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                             (p.status === 'pending' && !el('recent-answer').textContent.includes('waiting')) ||
                             document.documentElement.scrollWidth > innerWidth)
                             throw Error('wrong recent strip, score or layout '+feed+' '+i);
+                    }
+                }
+                if(feed !== 'weather') {
+                    el('gaussian-panel').open = true;
+                    for(const r of [1,10,4]) {
+                        move('likelihood',r);
+                        const bars = [...el('clues').children];
+                        if (bars.length !== 2 || bars.some((bar,i) => {
+                            const odds = r ** (i + 1);
+                            return !bar.querySelector('span').clientWidth ||
+                                bar.querySelector('output').value !== (100*odds/(1+odds)).toFixed(1)+'%';
+                        })) throw Error('duplicate clue odds '+r);
+                    }
+                    const {forecasts,blocks,scores} = gaussian.feeds[feed];
+                    const format = x => x == null ? '—' : x.toFixed(5);
+                    if (+el('gaussian-index').max !== Math.max(1,forecasts.length) ||
+                        el('gaussian-blocks').rows.length !== blocks.length ||
+                        el('gaussian-worst').disabled !== !scores ||
+                        !el('clue-cost').textContent.includes('0.6400 and 0.8858'))
+                        throw Error('Gaussian question count or cost '+feed);
+                    for(const [i,key] of ['gaussian','frequency','online'].entries()) {
+                        const m = scores?.[key], cells = el('gaussian-scores').rows[i].cells;
+                        if(cells[1].textContent !== format(m?.brier) || cells[2].textContent !== format(m?.log_loss) ||
+                           cells[3].textContent !== String(m?.confident_errors ?? '—'))
+                            throw Error('wrong Gaussian comparison '+feed+' '+key);
+                    }
+                    const maxError = Math.max(...forecasts.filter(p => p.scored).map(p => p.gaussian_loss));
+                    const worst = forecasts.findIndex(p => p.scored && p.gaussian_loss === maxError);
+                    for(const i of [forecasts.length - 1, 0, worst]) {
+                        const p = forecasts[i];
+                        if (!p) continue;
+                        if(i === worst) el('gaussian-worst').click();
+                        else move('gaussian-index',i+1);
+                        const b = blocks.find(b => b.from_minute <= p.issue_minute && p.issue_minute < b.until_minute);
+                        const selected = el('gaussian-blocks').querySelectorAll('.selected');
+                        const ans = el('gaussian-answer').textContent;
+                        if(+el('gaussian-index').value !== i+1 ||
+                           !el('gaussian-question').textContent.startsWith(`Minute ${p.issue_minute} ·`) ||
+                           !el('gaussian-input').textContent.includes(`scaled level ${format(p.features[0])}`) ||
+                           selected.length !== 1 || selected[0].cells[2].textContent !== format(b.mean_brier_delta) ||
+                           (p.scored && !ans.includes('Gaussian '+format(p.gaussian_loss))) ||
+                           (p.status === 'pending' && !ans.includes('waiting')) ||
+                           document.documentElement.scrollWidth > innerWidth)
+                            throw Error('Gaussian answer, selection or layout '+feed+' '+i);
                     }
                 }
                 if(feed !== 'weather') {
@@ -809,6 +855,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "intervals.json",
         "changes.json",
         "recent.json",
+        "gaussian.json",
         "load-comparison.json",
         "timings.json",
         "drift-batches.json",
@@ -859,7 +906,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         );
     }
     println!(
-        "Verified three replays, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, drift, deliveries, alarms, load, window pairs, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
+        "Verified three replays, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, drift, deliveries, alarms, load, window pairs, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
         downloads.len()
     );
     Ok(())
@@ -1196,6 +1243,7 @@ pub fn live() -> Result<()> {
         "streams/timing-direct.txt",
         "streams/timing-direct-repeat.txt",
         "streams/timing-gaussian.txt",
+        "streams/timing-likelihood.txt",
         "streams/checkpoints/README.md",
         "streams/before.json",
         "streams/after.json",
