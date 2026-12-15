@@ -618,6 +618,41 @@ every likelihood twice to keep the caller’s output intact if a late
 class overflowed. As the number of inputs and classes grows, that work
 can cost as much as the allocations it saves.
 
+### Can we check all scores in one pass?
+
+For up to eight classes we can keep the unnormalized scores in 64 bytes
+on the stack. Only after every score passes the finite check do we touch
+the caller's slice. Larger class sets still use the two passes. A test
+arranges for **only the last score** to overflow, then retries on a
+strided input with ties. It exercises both sides of the cutoff.
+
+Build the same [comparison example](../../examples/online_gaussian/compare.rs)
+in two checkouts, [before](https://github.com/dmoliveira/scikit-learn-in-rust/tree/c625472)
+and [after](https://github.com/dmoliveira/scikit-learn-in-rust/tree/0c8b24b).
+Use the first command in the earlier checkout, the second in the later
+one, replacing the last argument with the first executable's path:
+
+```sh
+cargo build --locked --release --features serde --example online_gaussian
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --features serde --example online_gaussian -- --baseline ../before/target/release/examples/online_gaussian
+```
+
+| [Raw pairs](timing-likelihood.txt) | Before | After | Paired throughput [Q1, Q3] | B/B control [Q1, Q3] | Faster |
+|---|---:|---:|---:|---:|---:|
+| Traffic · 2 labels | 85.03 | 63.85 | 1.334× [1.304, 1.352] | 1.004× [1.001, 1.013] | 8/8 |
+| Seed 73 · 7 labels | 1,341.82 | 754.27 | 1.777× [1.772, 1.783] | 0.998× [0.991, 1.004] | 8/8 |
+| Seed 73 · 9 labels | 1,680.15 | 1,680.62 | 1.003× [0.996, 1.008] | 0.997× [0.995, 1.004] | 4/8 |
+
+Each trial used a new process, excluding launch, setup, 2,048 warm-up
+iterations and serialization. Both paths borrow rows. They agreed on
+every probability bit and on the final checkpoint bytes (616, 10,635
+and 13,288 respectively). The seven-class result passed the
+[rule set before timing](https://github.com/dmoliveira/scikit-learn-in-rust/issues/103):
+median above 1.10×, Q1 above 1×, faster in at least seven pairs, and
+neither other median below 0.97×. We kept it. The nine-class difference
+was within control variation. These timings concern computation on
+prepared rows, not the quality of the forecasts.
+
 ## Independent checks
 
 ```sh
