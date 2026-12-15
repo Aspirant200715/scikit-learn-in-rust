@@ -32,6 +32,41 @@ next guess. All three averages cover only your answered questions. This is
 an open-book exercise; the whole recording is available in the replay.
 Guesses are local to the page. Changing source or starting over clears them.
 
+## Pick a question
+
+| What would you like to do? | Where to start |
+|---|---|
+| Run a short experiment between edits | [Time a small replay](#iterate-in-seconds) or [profile a single update](online.md) |
+| Predict from your own readings | [Start with 36 rows](#try-your-own-csv), then [pause and restart](checkpoints/) |
+| Check a result from the recording | [Rebuild the evidence](#reproduce-the-evidence) and [inspect the source clocks](#what-counts-as-a-forecast) |
+| Test how a model reacts to a surprise | [Reverse one slope](#one-known-change), [delay the answers](#same-weights-different-forecasts) or [reset on an alarm](#is-it-time-to-start-over) |
+| See why a fast update can miss a deadline | [Read one window](#load-and-memory) and [compare two processes](#faster-updates-and-the-scheduler) |
+| Record new observations | [Run a short capture](#run-fresh-experiments) and check [credits and units](#source-credits-and-transformations) |
+
+### Which readings count?
+
+The clock starts at **minute 0**. A minute is a scheduled poll time. It
+might give us a new observation, a repeat timestamp or no usable value.
+The cutoffs below apply to the **issue**, even if the answer arrives
+in a later block. Earlier answers can train the model before scoring starts.
+
+| First issue minute | Question | What to compare |
+|---:|---|---|
+| 54 | [Would your choice of step size hold up?](#iterate-in-seconds) | Absolute error after choosing on minutes 0–53 |
+| 180 | [Does a five-minute lookback help traffic?](#a-five-minute-traffic-feature) | Error with and without the extra input on the same targets |
+| 240 | [Can we give five minutes of warning?](#forecast-far-enough-ahead-to-act) | Error and number of issues with a measurement 300–390 seconds later |
+| 300 | [How wide should a forecast be?](#how-wide-should-a-forecast-be) | Interval score for recent versus fixed error histories |
+| 300 | [Will the reading change?](#can-we-predict-a-change-before-seeing-the-answer) | Logistic SGD versus the change frequency so far |
+| 420 | [Is a short history enough?](#how-much-history-should-we-keep) | Last 32 answers versus the full history |
+| 450 | [Can a repeated clue mislead us?](#can-a-repeated-clue-make-us-too-confident) | GaussianNB versus the full history |
+| 540 | [Should we learn how to mix two predictions?](#should-we-split-the-difference) | Learned weight versus an equal split, both on the final hour |
+
+Use the same feed and the same answered questions for each comparison.
+For example, a lower score from minute 450 than from minute 420 could
+just mean that the questions changed. The [decision exercise](#when-would-you-call-a-change)
+and [half-hour omissions](#could-one-half-hour-change-the-result) revisit
+known answers without changing any predictions.
+
 ## Try your own CSV
 
 Start with [36 traffic observations](../../cli/examples/traffic.csv) from
@@ -1020,6 +1055,13 @@ The [reference check](../../benchmarks/tests/stream_reference/changes/blend.rs)
 refits scikit-learn Ridge on each earlier prefix after checking both
 components against the measurements. To add this separate study to the
 eight-study replay, run `cargo xtask streams blend target/field-notes/capture --output target/field-notes/blend.json`.
+
+**Try the first question.** Find the first `prior_updates` count under
+each feed in `blend.json`. Why is it positive when the score still has
+no answers? It counts the earlier questions used to fit the weight. Check
+that the forecast lies between the two probabilities, then score it twice:
+`p²` if the value repeats, `(1 − p)²` if it changes. Which answer would
+favor learning? Now check the `changed` field.
 
 ### How wide should a forecast be?
 
