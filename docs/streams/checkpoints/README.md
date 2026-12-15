@@ -21,6 +21,19 @@ observations still waiting for answers. The two transportation files
 use the separate offline warning experiment. Weather uses the original
 three-tick rule.
 
+To reproduce the original states, export the same prefix. The final
+minute is inclusive. `target/first/sources.json` will show the hash
+above under `prefix_events_sha256` even when using the full archive.
+
+```sh
+cargo xtask streams series docs/streams/capture --through-minute 240 --output target/first
+cargo ml forecast target/first/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 161 --save target/first/traffic.json
+cargo ml forecast target/first/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 241 --save target/first/bikes.json
+cargo ml forecast target/first/weather.csv --target air_temperature_c --level-scale 50 --change-scale 1 --time measured_ms --issued issued_ms --interval 360000 --steps 3 --save target/first/weather.json
+```
+
+Sources for all checkpoints on this page:
+
 - NOAA / NOS / CO-OPS, The Battery station 8518750. [Preliminary air temperature data](https://tidesandcurrents.noaa.gov/disclaimers.html), US public domain, supplied as is.
 - Source: Fintraffic / [digitraffic.fi](https://www.digitraffic.fi/en/terms-of-service/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Five-minute flow at Espoo station 20002, sensor 5116.
 - Oslo City Bike, [Norwegian Licence for Open Government Data 2.0](https://data.norge.no/nlod/no/2.0). Available bikes summed across installed stations.
@@ -72,6 +85,8 @@ The 2,735-byte file has SHA-256 `871c23c84cc001a3881e4d2f13a1d230afa43cf3fd81c36
 | 53 → 56 | 36 | 15.194321 | 0.492827 | 0.346144 |
 
 ```sh
+cargo xtask streams series docs/streams/capture --through-minute 318 --output target/before-bands
+cargo ml forecast target/before-bands/weather.csv --target air_temperature_c --level-scale 50 --change-scale 1 --time measured_ms --issued issued_ms --interval 360000 --steps 3 --bands --score-from-row 51 --save target/before-bands/weather-bands.json
 cargo xtask streams series docs/streams/capture --from-minute 319 --output target/after-bands
 cargo ml forecast target/after-bands/weather.csv --target air_temperature_c --level-scale 50 --change-scale 1 --time measured_ms --issued issued_ms --interval 360000 --steps 3 --bands --score-from-row 51 --resume docs/streams/checkpoints/weather-bands.json --trace target/weather-bands.csv
 ```

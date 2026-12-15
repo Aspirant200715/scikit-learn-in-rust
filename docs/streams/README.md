@@ -136,6 +136,22 @@ regenerates the four published files byte for byte. The CLI test runs
 the three commands with traces and checks every update against the
 recorded answer, issued predictions and aggregate errors.
 
+To reconstruct a [checkpoint](checkpoints/README.md) or export a slice,
+specify **inclusive, zero-based scheduled minutes**. Some minutes yield
+no new reading. An empty slice for a feed contains just its CSV header.
+
+```sh
+cargo xtask streams series docs/streams/capture --through-minute 240 --output target/first-four-hours
+cargo xtask streams series docs/streams/capture --from-minute 241 --through-minute 318 --output target/next-78-minutes
+```
+
+In each `sources.json`, `minutes`, `partial` and `events_sha256` describe
+the input archive. With an upper endpoint, `prefix_events_sha256` covers
+the **original bytes of every poll** from minute zero through that
+endpoint, even for a slice starting later. `prefix_polls` counts failed
+and rejected polls too. Each CSV has its own hash and count of earlier
+accepted observations. Use that count to recover the global data row.
+
 ### Ask for minutes of warning instead of rows
 
 An irregular stream may deliver five rows in less than five minutes.

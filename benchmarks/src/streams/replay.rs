@@ -273,11 +273,11 @@ fn accepted(feed: Feed, polls: &[Poll]) -> impl Iterator<Item = Observation> {
 }
 
 pub(super) fn evaluate(dir: &Path) -> Result<Vec<Summary>> {
-    let (meta, polls) = load(dir)?;
+    let (meta, polls) = load(dir, &events(dir)?)?;
     summarize(meta.minutes, &polls)
 }
 
-fn load(dir: &Path) -> Result<(Manifest, Vec<Poll>)> {
+fn load(dir: &Path, bytes: &[u8]) -> Result<(Manifest, Vec<Poll>)> {
     let meta: Manifest = serde_json::from_slice(&read_bounded(&dir.join("manifest.json"), 8192)?)?;
     ensure!(
         meta.version == 1
@@ -290,17 +290,21 @@ fn load(dir: &Path) -> Result<(Manifest, Vec<Poll>)> {
             && meta.polls <= meta.minutes as usize * FEEDS.len(),
         "invalid stream manifest"
     );
-    let bytes = events(dir)?;
-    ensure!(digest(&bytes) == meta.sha256, "event log SHA-256 mismatch");
-    let polls = parse(&bytes, meta.start_ms, meta.end_ms, meta.minutes, meta.polls)?;
+    ensure!(digest(bytes) == meta.sha256, "event log SHA-256 mismatch");
+    let polls = parse(bytes, meta.start_ms, meta.end_ms, meta.minutes, meta.polls)?;
     ensure!(polls.len() == meta.polls, "incomplete capture");
     Ok((meta, polls))
 }
 
 // Accept a preview only for development, never as the public archive.
 pub(super) fn development_input(dir: &Path) -> Result<(String, u32, Vec<Poll>)> {
+    checked_input(dir, &events(dir)?)
+}
+
+// The CSV exporter hashes a prefix of exactly the bytes checked here.
+pub(super) fn checked_input(dir: &Path, bytes: &[u8]) -> Result<(String, u32, Vec<Poll>)> {
     if dir.join("manifest.json").try_exists()? {
-        let (meta, polls) = load(dir)?;
+        let (meta, polls) = load(dir, bytes)?;
         return Ok((meta.sha256, meta.minutes, polls));
     }
     #[derive(Deserialize)]
@@ -310,13 +314,12 @@ pub(super) fn development_input(dir: &Path) -> Result<(String, u32, Vec<Poll>)> 
         polls: usize,
     }
     let meta: Snapshot = serde_json::from_slice(&read_bounded(&dir.join("preview.json"), 8192)?)?;
-    let bytes = events(dir)?;
     ensure!(
-        meta.partial && meta.events_sha256 == digest(&bytes),
+        meta.partial && meta.events_sha256 == digest(bytes),
         "invalid preview or SHA-256 mismatch"
     );
     let polls = parse(
-        &bytes,
+        bytes,
         1,
         i64::MAX,
         MAX_MINUTES,
