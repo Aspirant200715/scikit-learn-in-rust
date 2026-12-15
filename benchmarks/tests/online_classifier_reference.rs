@@ -4,7 +4,7 @@
 use numpy::{IntoPyArray, PyReadonlyArrayDyn, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::{
-    Axis, Labels, Matrix, array,
+    Axis, Labels, Matrix, Vector, array,
     linear_model::{SGDClassifier, SgdClassifierFit, SgdLoss, SgdOptions, SgdPenalty, SgdRate},
 };
 
@@ -21,9 +21,13 @@ fn check_next(model: &Bound<'_, PyAny>, fit: &SgdClassifierFit, next: &Matrix) -
         .extract()?;
     assert_eq!(fit.classes(), classes);
     assert_eq!(fit.predict_one(row).unwrap(), label);
+    let mut probabilities = Vector::from_elem(classes.len(), f64::NAN);
+    fit.predict_proba_one_into(row, probabilities.as_slice_mut().unwrap())
+        .unwrap();
+    assert_eq!(probabilities, fit.predict_proba_one(row).unwrap());
     for (method, actual) in [
         ("decision_function", fit.decision_function_one(row).unwrap()),
-        ("predict_proba", fit.predict_proba_one(row).unwrap()),
+        ("predict_proba", probabilities),
     ] {
         // The binary decision function is 1-D; all other outputs are 2-D.
         let values = model

@@ -643,6 +643,7 @@ impl SgdClassifierFit {
     /// Return one probability per class in [`classes`](Self::classes) order
     /// for log loss or modified Huber. Multiclass probabilities normalize
     /// the one-vs-rest estimates, falling back to uniform if all are zero.
+    /// To reuse a buffer, see [`predict_proba_one_into`](Self::predict_proba_one_into).
     pub fn predict_proba_one<'a>(&self, row: impl Into<ArrayView1<'a, f64>>) -> Result<Vector> {
         let mut scores = self.scores_one(row.into())?;
         let probabilities = self.probability_link()?;
@@ -652,6 +653,31 @@ impl SgdClassifierFit {
         let mut out = Vector::from_iter(scores.map(|v| probabilities(v)[1]));
         Self::normalize(out.view_mut());
         Ok(out)
+    }
+
+    /// Compute the same probabilities as [`predict_proba_one`](Self::predict_proba_one)
+    /// without allocating. The input may be a slice or a strided row. `out` must
+    /// have one slot per class in sorted [`classes`](Self::classes) order.
+    /// Errors leave `out` untouched.
+    pub fn predict_proba_one_into<'a>(
+        &self,
+        row: impl Into<ArrayView1<'a, f64>>,
+        out: &mut [f64],
+    ) -> Result<()> {
+        if out.len() != self.classes.len() {
+            return Err("expected one output per class");
+        }
+        let mut scores = self.scores_one(row.into())?;
+        let probabilities = self.probability_link()?;
+        if scores.len() == 1 {
+            out.copy_from_slice(&probabilities(scores.next().unwrap()));
+        } else {
+            for (p, score) in out.iter_mut().zip(scores) {
+                *p = probabilities(score)[1];
+            }
+            Self::normalize(out.into());
+        }
+        Ok(())
     }
 
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
