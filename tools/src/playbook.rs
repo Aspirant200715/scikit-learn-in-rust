@@ -367,6 +367,12 @@ fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
         if(initial.length !== core.length || !core.every(file=>initial.some(r=>r.name.endsWith('/streams/'+file))) ||
            el('target').disabled || el('scores').rows.length !== 3 || !el('trace').querySelector('path'))
             throw Error('unexpected first replay requests: '+initial.map(r=>r.name));
+        el('try-forecast').click();
+        el('practice-repeat').click();
+        await frame();
+        if(!el('practice').open || el('practice-scores').rows.length!==3 || fetched().length!==3)
+            throw Error('practice should use the three core files');
+        el('practice-close').click();
         const original = window.fetch;
         let attempts = 0, resume, recent;
         window.fetch = async (path, ...args) => {
@@ -677,6 +683,57 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                     }
                 }
                 const rows = data[feed];
+                const dialog = el('practice'), entry = el('practice-input');
+                const guesses = el('practice-scores');
+                el('try-forecast').click();
+                if(!dialog.open || document.activeElement !== entry || guesses.rows.length)
+                    throw Error('practice did not start fresh for '+feed);
+                for(const invalid of ['', '100001']) {
+                    entry.value = invalid;
+                    el('practice-form').requestSubmit();
+                    if(entry.validity.valid || !el('practice-result').hidden || guesses.rows.length)
+                        throw Error('invalid forecast scored');
+                }
+                entry.value='';
+                const totals = [0,0,0];
+                let i = Math.floor(rows.length/2);
+                for(let turn=1;turn<=3;turn++) {
+                    const p = rows[i];
+                    if(!el('practice-question').textContent.includes(stamp(p.issued_ms)) ||
+                       !el('practice-result').hidden || el('practice-answer').textContent ||
+                       guesses.rows.length || entry.value) throw Error('wrong question or answer already shown');
+                    const history = el('practice-history').textContent.split(' → ').map(v=>Number(v.replaceAll(',','')));
+                    if(history.length!==5 || history.some((v,j)=>Math.abs(v-rows[i-4+j].persistence)>.0001))
+                        throw Error('unexpected clues '+feed);
+                    const guess = turn===1 ? p.persistence : p.persistence + .25;
+                    if(turn===1) el('practice-repeat').click();
+                    else {
+                        entry.value=guess;
+                        el('practice-form').requestSubmit();
+                    }
+                    el('practice-repeat').click();
+                    if(guesses.rows.length!==3 || el('practice-result').hidden ||
+                       !el('practice-count').textContent.startsWith(turn+' answered') ||
+                       !el('practice-answer').textContent.includes(clock(p.received_ms)) ||
+                       !el('practice-answer').textContent.includes(seconds(p.event_s*1000 - p.issued_ms)) ||
+                       dialog.scrollWidth>dialog.clientWidth || dialog.getBoundingClientRect().right>innerWidth)
+                        throw Error('wrong practice reveal or overflow '+feed);
+                    for(const [j, y] of [guess, p.online, p.persistence].entries()) {
+                        const miss=Math.abs(y-p.observed);
+                        totals[j]+=miss;
+                        const cells=guesses.rows[j].cells;
+                        if([y,miss,totals[j]/turn].some((v,k)=>
+                            Math.abs(v-Number(cells[k+1].textContent.replaceAll(',','')))>.005001))
+                            throw Error('practice score '+feed);
+                    }
+                    i=rows.findIndex(q=>q.issued_ms>=p.received_ms);
+                    if(i<0) throw Error('need more archive questions '+feed);
+                    el('practice-next').click();
+                }
+                el('practice-reset').click();
+                if(!el('practice-question').textContent.startsWith('Question 1 ') || entry.value || guesses.rows.length)
+                    throw Error('practice reset');
+                el('practice-close').click();
                 const split = holdout.feeds[feed];
                 const picked = el('holdout').querySelector('tr.selected');
                 const rate = split.rates.indexOf(split.selected_eta);

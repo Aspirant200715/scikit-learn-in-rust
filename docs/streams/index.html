@@ -32,6 +32,36 @@
       <div class="tag">01 / Public observations · archived replay</div>
       <h2 id="replay-title">Make a prediction. <em>Then</em> look.</h2>
       <p>At each step the orange forecast was already on record before the target time. Drag the slider to see when the answer arrived. This page reads saved results and never contacts the sensors.</p>
+      <button type="button" id="try-forecast" aria-haspopup="dialog" disabled>Try a forecast →</button>
+      <dialog id="practice" aria-labelledby="practice-title">
+        <div class="controls">
+          <span class="tag" id="practice-source"></span>
+          <button id="practice-close" type="button" class="secondary">Close</button>
+        </div>
+        <h3 id="practice-title">What would <em>you</em> predict?</h3>
+        <p id="practice-question" aria-live="polite"></p>
+        <p class="note">Latest readings at up to five scored forecast times, oldest first:</p>
+        <p id="practice-history"></p>
+        <form id="practice-form" autocomplete="off">
+          <label><span id="practice-label">Your forecast</span>
+            <input id="practice-input" type="number" step="any" required autofocus>
+          </label>
+          <button type="submit">Reveal</button>
+          <button type="button" id="practice-repeat" class="secondary">Use last reading</button>
+        </form>
+        <p id="practice-answer" role="status"></p>
+        <div id="practice-result" hidden>
+          <table>
+            <caption id="practice-count"></caption>
+            <thead><tr><th>Method</th><th>Guess</th><th>Miss</th><th>MAE</th></tr></thead>
+            <tbody id="practice-scores"></tbody>
+          </table>
+          <p class="note">Miss is this absolute error. MAE is the average of the misses on the questions you answered. Lower is better.</p>
+          <button id="practice-next" type="button">Next forecast →</button>
+        </div>
+        <p class="note">Open-book practice from the middle of the archive. Each new question starts after the previous answer arrives. Change source in the replay to start over. Your guesses stay on this page.</p>
+        <button type="button" id="practice-reset" class="secondary">Start over</button>
+      </dialog>
       <div class="panel">
         <div class="controls">
           <label>Source

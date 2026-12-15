@@ -1,7 +1,7 @@
 'use strict';
 
-// All forecasts, matched targets and experiment windows are computed by Rust.
-// The browser only selects, formats and plots rows from the checked archive.
+// Rust computes the archived forecasts, matched targets and experiment windows.
+// Practice scores for a reader's own guesses live only on this page.
 const el = id => document.getElementById(id);
 const text = (id, value) => { el(id).textContent = value; };
 const number = (x, digits = 0) => x.toLocaleString('en-US', {
@@ -445,8 +445,80 @@ function holdoutStudy(panel, holdout, report) {
   groups();
 }
 
+function practice(pause) {
+  const dialog = el('practice'), form = el('practice-form'), input = el('practice-input');
+  const result = el('practice-result'), next = el('practice-next');
+  let rows, report, index, count, totals;
+  const display = x => number(x, report.feed === 'weather' ? 3 : 2);
+  function ask() {
+    const p = rows[index];
+    const horizon = report.feed === 'weather' ? 'three six-minute ticks ahead' : 'the next accepted reading';
+    text('practice-question', `Question ${count + 1} · ${stamp(p.issued_ms)} UTC. Predict ${horizon}. Last reading: ${display(p.persistence)} ${report.unit}.`);
+    const history = rows.slice(Math.max(0, index - 4), index + 1);
+    text('practice-history', history.map(r => display(r.persistence)).join(' → '));
+    text('practice-answer', '');
+    el('practice-scores').replaceChildren();
+    result.hidden = true;
+    form.hidden = false;
+    input.value = '';
+    if (dialog.open) input.focus();
+  }
+  function reset() {
+    count = 0;
+    totals = [0, 0, 0];
+    index = Math.floor(rows.length / 2);
+    if (rows.length) ask();
+  }
+  function reveal(guess) {
+    if (!dialog.open || form.hidden || !Number.isFinite(guess)) return;
+    const p = rows[index];
+    form.hidden = true;
+    count++;
+    text('practice-answer', `Observed ${display(p.observed)} ${report.unit}, measured ${seconds(p.event_s * 1000 - p.issued_ms)} after issue. Answer received at ${clock(p.received_ms)} UTC.`);
+    text('practice-count', `${count} answered · ${report.unit}`);
+    for (const [i, value] of [guess, p.online, p.persistence].entries()) {
+      const miss = Math.abs(value - p.observed);
+      totals[i] += miss;
+      row('practice-scores', [['You', 'Online', 'Last'][i], display(value), display(miss), display(totals[i] / count)], i === 0);
+    }
+    // Later weather questions may already have been issued while this one
+    // was in flight. Never show the reader an answer from their future.
+    do { index++; } while (index < rows.length && rows[index].issued_ms < p.received_ms);
+    next.hidden = index === rows.length;
+    result.hidden = false;
+    if (next.hidden) el('practice-answer').append(' End of this recording.');
+    (next.hidden ? el('practice-reset') : next).focus();
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (input.reportValidity()) reveal(input.valueAsNumber);
+  };
+  el('practice-repeat').onclick = () => {
+    if (!form.hidden) reveal(rows[index].persistence);
+  };
+  next.onclick = () => { if (!result.hidden && index < rows.length) ask(); };
+  el('practice-reset').onclick = reset;
+  el('practice-close').onclick = () => dialog.close();
+  el('try-forecast').onclick = () => {
+    pause();
+    dialog.showModal();
+    if (!form.hidden) input.focus();
+  };
+  return (track, source) => {
+    if (dialog.open) dialog.close();
+    rows = track;
+    report = source;
+    el('try-forecast').disabled = !rows.length;
+    text('practice-source', el('feed').selectedOptions[0].textContent);
+    text('practice-label', `Your forecast · ${report.unit}`);
+    [input.min, input.max] = {weather:[-90,65], traffic:[0,20000], bikes:[0,100000]}[report.feed];
+    reset();
+  };
+}
+
 function replay(reports, timeline) {
   const slider = el('target');
+  const preparePractice = practice(pause);
   let track, report, timer;
   function render() {
     if (!track.length) {
@@ -483,6 +555,7 @@ function replay(reports, timeline) {
     pause();
     report = reports.find(r => r.feed === el('feed').value);
     track = timeline[report.feed];
+    preparePractice(track, report);
     slider.max = Math.max(1, track.length);
     slider.value = 1;
     el('play').disabled = slider.disabled = track.length < 2;

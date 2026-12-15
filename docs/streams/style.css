@@ -37,6 +37,19 @@ li::marker{color:var(--orange)}
 .note,footer{font-size:15px;color:var(--muted)}
 .panel{padding:clamp(14px,3vw,30px);border:1px solid var(--line);background:var(--card);border-radius:14px;margin:26px 0}
 .panel p{max-width:none;margin-bottom:0}
+#practice{width:min(94%,620px);max-width:none;max-height:92dvh;padding:clamp(14px,3vw,28px);color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:14px;overscroll-behavior:contain}
+#practice::backdrop{background:var(--bg)}
+#practice .controls{justify-content:space-between;margin-bottom:20px}
+#practice .tag{margin:0}
+#practice .secondary{background:transparent;border-color:#53656d;color:var(--mint)}
+#practice .secondary:hover{border-color:var(--mint)}
+#practice-history{font:16px/1.7 var(--mono);color:var(--mint)}
+#practice-form:not([hidden]){display:flex;align-items:end;flex-wrap:wrap;gap:10px}
+#practice-input{cursor:text;font:16px/1.6 var(--mono);width:100%;min-width:0;max-width:190px;padding:9px;border:1px solid #53656d;border-radius:6px;background:var(--bg)}
+#practice-answer:not(:empty){color:var(--text);border-left:2px solid var(--orange);padding-left:12px}
+#practice table{table-layout:fixed}
+#practice td,#practice th{overflow-wrap:anywhere}
+#practice th:first-child{width:23%}
 .controls{gap:12px}
 select,button,input,summary{cursor:pointer;font:inherit;color:var(--text)}
 button,select{border:1px solid #44545b;background:var(--bg);border-radius:6px;padding:9px 14px;font-size:16px}

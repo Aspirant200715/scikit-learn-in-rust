@@ -18,6 +18,20 @@ you approach them. If one file is unavailable, use **Retry** there; the
 replay stays usable. A shared window log is fetched just once per page.
 To work without a connection, use `cargo xtask streams view` below.
 
+**Try a forecast** before looking at the answer. Pick a source and enter
+your own estimate, or choose **Use last reading**. The clues are the last
+readings known at up to five scored issue times, including the current one.
+For each guess, compare your absolute miss to the two baselines. Can you
+lower your average miss by predicting small changes instead of repeating
+the latest reading?
+
+Practice starts halfway through the scored rows. Each new issue must be
+at or after the previous answer's arrival. That skips overlapping weather
+questions: otherwise you would know a future temperature when making your
+next guess. All three averages cover only your answered questions. This is
+an open-book exercise; the whole recording is available in the replay.
+Guesses are local to the page. Changing source or starting over clears them.
+
 ## Try your own CSV
 
 Start with [36 traffic observations](../../cli/examples/traffic.csv) from
