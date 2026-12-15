@@ -9,7 +9,10 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sklearn_bench::online::RATE;
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    path::Path,
+};
 
 pub(super) mod holdout;
 pub(super) mod horizon;
@@ -147,7 +150,7 @@ pub(super) fn evaluate_feed(
     let (mut lead, mut age, mut fetch) = (vec![], vec![], vec![]);
     let (mut predict, mut update) = (vec![], vec![]);
     let mut timeline = vec![];
-    let mut issued_minutes = vec![];
+    let mut pending = VecDeque::with_capacity(feed.horizon());
     let (mut absolute, mut squares) = ([0.; 3], [0.; 3]);
     let mut peak = 0;
     for poll in polls.iter().filter(|p| p.feed == feed) {
@@ -169,17 +172,21 @@ pub(super) fn evaluate_feed(
             predict.extend(pred.predict_ns);
             update.extend(pred.update_ns);
         }
+        // Mirror the live queue, including discarded questions and warm-up
+        // labels. Keep only the clocks for the one or three pending issues.
+        if step.reset {
+            pending.clear();
+        }
         if let Some(score) = step.scored {
-            // Only accepted readings advance the delay. After a gap there
-            // must be a fresh full horizon before another score is possible.
-            let issue = issued_minutes
-                .len()
-                .checked_sub(feed.horizon())
-                .context("missing issue minute")?;
+            let &(minute, issued) = pending.front().context("missing issue minute")?;
+            ensure!(
+                pending.len() == feed.horizon() && issued == score.issued_ms,
+                "wrong issue clock for {feed:?}"
+            );
             let reading = poll.reading.unwrap();
             let [online, frozen, persistence] = score.predictions;
             timeline.push(Point {
-                issue_minute: issued_minutes[issue],
+                issue_minute: minute,
                 event_s: reading.event_s,
                 issued_ms: score.issued_ms,
                 received_ms: poll.received_ms,
@@ -194,8 +201,11 @@ pub(super) fn evaluate_feed(
                 squares[i] += e * e;
             }
         }
-        if step.forecast.is_some() {
-            issued_minutes.push(poll.minute);
+        if let Some(pred) = step.forecast {
+            if pending.len() == feed.horizon() {
+                pending.pop_front();
+            }
+            pending.push_back((poll.minute, pred.issued_ms));
         }
     }
     let scored = lead.len();
@@ -440,6 +450,14 @@ mod tests {
         assert_eq!(bikes.update_ns.as_ref().unwrap().p50, 456);
         assert_eq!(bikes.lead_ms.as_ref().unwrap().p50, 57500);
         assert_eq!(bikes.errors["persistence"].mae, 6.5);
+        assert_eq!(
+            bikes
+                .timeline
+                .iter()
+                .map(|p| p.issue_minute)
+                .collect::<Vec<_>>(),
+            [12, 13, 14, 17]
+        );
         let first = &bikes.timeline[0];
         assert_eq!(
             (first.observed, first.frozen, first.online),
