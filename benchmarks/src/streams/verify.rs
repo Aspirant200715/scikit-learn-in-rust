@@ -109,6 +109,13 @@ pub(super) fn archive(root: &Path) -> Result<()> {
                 replay::changes::recent::FROM,
             )?)?,
         ),
+        (
+            root.join("gaussian.json"),
+            serde_json::to_value(replay::changes::gaussian::evaluate(
+                &capture,
+                replay::changes::gaussian::FROM,
+            )?)?,
+        ),
     ] {
         let saved = serde_json::from_slice(&read_bounded(&path, 1024 * 1024)?)?;
         ensure!(
@@ -132,7 +139,7 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     super::sparse::archive(root)?;
     super::timings::verify(root)?;
     println!(
-        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, change classification and recent histories, drift by seed, delivery and reset policy, three load reports, matched windows, wait policies, bursts, dense and sparse optimization studies and online timing pairs"
+        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, change classification, recent histories and Gaussian likelihoods, drift by seed, delivery and reset policy, three load reports, matched windows, wait policies, bursts, dense and sparse optimization studies and online timing pairs"
     );
     Ok(())
 }

@@ -7,26 +7,31 @@ use serde_json::Value;
 use sklearn_rust::array;
 use std::{fs, path::Path};
 
-#[path = "changes/recent.rs"]
-mod recent;
+#[path = "changes/compare.rs"]
+mod compare;
 
 pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool) -> PyResult<()> {
     let report: Value = serde_json::from_slice(&fs::read(path)?).unwrap();
-    let file = path.with_file_name("recent.json");
-    let recent: Option<Value> = if published || file.try_exists()? {
-        Some(serde_json::from_slice(&fs::read(file)?).unwrap())
-    } else {
-        None
-    };
-    if let Some(r) = &recent {
+    let mut studies = Vec::new();
+    for (method, cutoff) in [("recent", 420), ("gaussian", 450)] {
+        let file = path.with_file_name(format!("{method}.json"));
+        if !published && !file.try_exists()? {
+            continue;
+        }
+        let r: Value = serde_json::from_slice(&fs::read(file)?).unwrap();
         assert_eq!(r["events_sha256"], report["events_sha256"]);
         assert_eq!(r["minutes"], report["minutes"]);
-        assert_eq!(r["window"], 32);
+        if method == "recent" {
+            assert_eq!(r["window"], 32);
+        } else {
+            assert_eq!(r["confident_error_threshold"], 0.05);
+        }
         assert_eq!(r["eta"], 0.05);
         assert_eq!(r["warmup_updates"], 12);
         if published {
-            assert_eq!(r["from_minute"], 420);
+            assert_eq!(r["from_minute"], cutoff);
         }
+        studies.push((method, r));
     }
     let from = report["from_minute"].as_u64().unwrap() as u32;
     if published {
@@ -70,8 +75,9 @@ pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool
                 (r.value / scale).min(1.),
                 (delta / speed).min(1.),
                 if delta == 0. { 0. } else { 1. }
-            ]]
-            .into_pyarray(py);
+            ]];
+            let features = std::array::from_fn(|j| input[[0, j]]);
+            let input = input.into_pyarray(py);
             let online = if answers == 0 {
                 0.5
             } else {
@@ -89,10 +95,11 @@ pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool
                 _ => ("answered", 4),
             };
             let later = poll.minute >= from;
-            queries.push(recent::Query {
+            queries.push(compare::Query {
                 minute: poll.minute,
                 issued,
                 current: r.value,
+                features,
                 online,
                 status,
                 next: rows
@@ -152,8 +159,8 @@ pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool
             assert_eq!(result["later"][k], n);
         }
         scores(py, &result["scores"], &labels, &probs)?;
-        if let Some(study) = &recent {
-            recent::check(py, study, name, &queries)?;
+        for (method, study) in &studies {
+            compare::check(py, study, name, &queries, method)?;
         }
     }
     Ok(())

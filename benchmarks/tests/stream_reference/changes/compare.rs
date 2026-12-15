@@ -1,19 +1,49 @@
-//! Use all earlier eligible answers in the reference stream, then take a
-//! fresh slice for each issue. The production code instead shifts a word.
+//! Keep all earlier training examples. Slice the last 32 answers or refit
+//! GaussianNB from scratch. Neither predictor sees the next reading.
 use super::{PyDict, PyResult, Python, ToPyArray, Value, close};
 use pyo3::prelude::*;
-use sklearn_rust::metrics::native::DiscreteBinaryRanking;
+use sklearn_rust::{Matrix, metrics::native::DiscreteBinaryRanking};
 
 pub(super) struct Query {
     pub minute: u32,
     pub issued: i64,
     pub current: f64,
+    pub features: [f64; 3],
     pub online: f64,
     pub status: &'static str,
     pub next: Option<(i64, i64, f64)>,
 }
 
-pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]) -> PyResult<()> {
+fn gaussian(py: Python<'_>, xs: &[[f64; 3]], ys: &[i64], query: &[f64; 3]) -> PyResult<f64> {
+    if ys.is_empty() {
+        return Ok(0.5);
+    }
+    // With no variation in the training inputs scikit-learn's smoothing
+    // is zero. The Rust variance floor is common to all classes, so the
+    // only information at the training point is the empirical prior.
+    if xs.iter().all(|x| x == &xs[0]) || ys.iter().all(|y| y == &ys[0]) {
+        return Ok(ys.iter().sum::<i64>() as f64 / ys.len() as f64);
+    }
+    let train = Matrix::from_shape_fn((xs.len(), 3), |(i, j)| xs[i][j]);
+    let probe = Matrix::from_shape_fn((1, 3), |(_, j)| query[j]);
+    let model = py
+        .import("sklearn.naive_bayes")?
+        .getattr("GaussianNB")?
+        .call0()?;
+    model.call_method1("fit", (train.to_pyarray(py), ys.to_pyarray(py)))?;
+    model
+        .call_method1("predict_proba", (probe.to_pyarray(py),))?
+        .get_item((0, 1))?
+        .extract()
+}
+
+pub(super) fn check(
+    py: Python<'_>,
+    study: &Value,
+    name: &str,
+    queries: &[Query],
+    method: &str,
+) -> PyResult<()> {
     let result = &study["feeds"][name];
     let mut saved = result["forecasts"].as_array().unwrap().iter();
     let from = study["from_minute"].as_u64().unwrap() as u32;
@@ -21,6 +51,8 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
     let mut counts = [0; 5];
     let mut scored = vec![];
     let mut levels = DiscreteBinaryRanking::new(33).unwrap();
+    let recent = method == "recent";
+    let mut inputs = vec![];
     let mut past = Vec::<i64>::new();
     let mut last = None;
     for q in queries {
@@ -29,7 +61,12 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
             let sample = &past[past.len().saturating_sub(32)..];
             let frequency =
                 |ys: &[i64]| (1 + ys.iter().sum::<i64>()) as f64 / (ys.len() + 2) as f64;
-            let p = [frequency(sample), frequency(&past), q.online];
+            let forecast = if recent {
+                frequency(sample)
+            } else {
+                gaussian(py, &inputs, &past, &q.features)?
+            };
+            let p = [forecast, frequency(&past), q.online];
             let bucket = match q.status {
                 "pending" => 0,
                 "gap" => 1,
@@ -43,21 +80,29 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
             assert_eq!(row["issue_minute"], q.minute);
             assert_eq!(row["issued_ms"], q.issued);
             assert_eq!(row["current"], q.current);
-            assert_eq!(row["last_answer_ms"].as_i64(), last);
+            assert!(last.is_none_or(|at| at <= q.issued));
             assert_eq!(row["answers"], past.len());
             assert_eq!(row["changes"], past.iter().sum::<i64>());
-            assert_eq!(row["recent_answers"], sample.len());
-            let bits: u64 = sample
-                .iter()
-                .rev()
-                .enumerate()
-                .map(|(i, &y)| (y as u64) << i)
-                .sum();
-            assert_eq!(row["recent_bits"], bits);
-            assert_eq!(row["recent_changes"], sample.iter().sum::<i64>());
+            if recent {
+                assert_eq!(row["last_answer_ms"].as_i64(), last);
+                assert_eq!(row["recent_answers"], sample.len());
+                let bits: u64 = sample
+                    .iter()
+                    .rev()
+                    .enumerate()
+                    .map(|(i, &y)| (y as u64) << i)
+                    .sum();
+                assert_eq!(row["recent_bits"], bits);
+                assert_eq!(row["recent_changes"], sample.iter().sum::<i64>());
+            } else {
+                assert_eq!(row["features"].as_array().unwrap().len(), 3);
+                for (j, feature) in q.features.into_iter().enumerate() {
+                    close(row["features"][j].as_f64().unwrap(), feature);
+                }
+            }
             assert_eq!(row["status"], q.status);
             assert_eq!(row["scored"], bucket == 4);
-            for (key, probability) in ["recent", "frequency", "online"].into_iter().zip(p) {
+            for (key, probability) in [method, "frequency", "online"].into_iter().zip(p) {
                 close(row[key].as_f64().unwrap(), probability);
             }
             if let Some((event_s, receipt, y)) = answer {
@@ -67,26 +112,24 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
                 assert_eq!(row["observed"], y);
                 assert_eq!(row["changed"], changed == 1);
                 let losses = p.map(|x| (x - changed as f64).powi(2));
-                for (key, value) in ["recent_loss", "frequency_loss", "online_loss"]
-                    .into_iter()
-                    .zip(losses)
-                {
-                    close(row[key].as_f64().unwrap(), value);
+                for (key, value) in [method, "frequency", "online"].into_iter().zip(losses) {
+                    close(row[format!("{key}_loss")].as_f64().unwrap(), value);
                 }
                 if bucket == 4 {
                     // The denominator is constant only after 32 answers.
                     // Never round an earlier probability to a nearby level.
-                    if sample.len() == 32 {
+                    if recent && sample.len() == 32 {
                         let level = sample.iter().sum::<i64>() as usize;
                         levels.partial_fit_one(changed as usize, level).unwrap();
                     }
                     scored.push((q.minute, changed, p, losses[0] - losses[1]));
                 }
             } else {
-                assert!(row["recent_loss"].is_null());
+                assert!(row[format!("{method}_loss")].is_null());
             }
         }
         if let Some((_, receipt, y)) = answer {
+            inputs.push(q.features);
             past.push(i64::from(q.current != y));
             last = Some(receipt);
         }
@@ -129,17 +172,19 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
     let changes = y.iter().sum::<i64>();
     assert_eq!(scores["changes"], changes);
     let y = y.to_pyarray(py);
-    close(
-        scores["prevalence"].as_f64().unwrap(),
-        y.call_method0("mean")?.extract()?,
-    );
+    if recent {
+        close(
+            scores["prevalence"].as_f64().unwrap(),
+            y.call_method0("mean")?.extract()?,
+        );
+    }
     let metrics = py.import("sklearn.metrics")?;
     let labels = PyDict::new(py);
     labels.set_item("labels", vec![0, 1])?;
     let positive = PyDict::new(py);
     positive.set_item("pos_label", 1)?;
     let mut brier = [0.; 3];
-    for (i, key) in ["recent", "frequency", "online"].into_iter().enumerate() {
+    for (i, key) in [method, "frequency", "online"].into_iter().enumerate() {
         let p = scored
             .iter()
             .map(|r| r.2[i])
@@ -154,6 +199,17 @@ pub(super) fn check(py: Python<'_>, study: &Value, name: &str, queries: &[Query]
             .extract()?;
         close(m["brier"].as_f64().unwrap(), brier[i]);
         close(m["log_loss"].as_f64().unwrap(), loss);
+        if !recent {
+            let mistakes = scored
+                .iter()
+                .filter(|s| match s.1 {
+                    1 => s.2[i] <= 0.05,
+                    _ => s.2[i] >= 0.95,
+                })
+                .count();
+            assert_eq!(m["confident_errors"], mistakes);
+            continue;
+        }
         // Check the histogram against the original, unrounded probabilities.
         // The extra AUC check is a consistency test, not a selection rule.
         if key == "recent" && levels.count() == scored.len() {

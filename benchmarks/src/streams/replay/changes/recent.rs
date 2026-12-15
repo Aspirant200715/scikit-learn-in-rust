@@ -1,7 +1,10 @@
 //! Replay the original one-step questions in issue order. The additional
 //! predictor needs one bit per answer. Retain the scored rows separately
 //! for the offline ranking metric, issue blocks and teaching archive.
-use super::{Counts, Feed, Issue, Outcome, RATE, WARMUP};
+use super::{
+    Counts, Feed, Issue, Outcome, RATE, WARMUP,
+    paired::{Block, Paired},
+};
 use crate::streams::write_new;
 use anyhow::{Error, Result, ensure};
 use serde::Serialize;
@@ -12,7 +15,6 @@ use sklearn_rust::{
 use std::{collections::BTreeMap, path::Path};
 
 pub(in crate::streams) const FROM: u32 = 420;
-const BLOCK: u32 = 30;
 const WINDOW: usize = u32::BITS as usize;
 
 #[derive(Serialize)]
@@ -49,15 +51,6 @@ struct Question {
 }
 
 #[derive(Serialize)]
-struct Block {
-    from_minute: u32,
-    until_minute: u32,
-    scored: usize,
-    changes: usize,
-    mean_brier_delta: Option<f64>,
-}
-
-#[derive(Serialize)]
 struct Scores {
     changes: usize,
     prevalence: f64,
@@ -72,29 +65,6 @@ struct Metrics {
     brier: f64,
     log_loss: f64,
     average_precision: Option<f64>,
-}
-
-fn block(questions: &[Question], from: u32, until: u32) -> Block {
-    let (mut scored, mut changes, mut delta) = (0, 0, 0.);
-    for q in questions.iter().filter(|q| q.scored) {
-        if let Outcome::Answered {
-            changed,
-            frequency_loss,
-            ..
-        } = q.issue.outcome
-        {
-            scored += 1;
-            changes += usize::from(changed);
-            delta += q.recent_loss.unwrap() - frequency_loss;
-        }
-    }
-    Block {
-        from_minute: from,
-        until_minute: until,
-        scored,
-        changes,
-        mean_brier_delta: (scored > 0).then(|| delta / scored as f64),
-    }
 }
 
 fn scores(questions: &[Question], all: &Block) -> Result<Option<Scores>> {
@@ -132,7 +102,7 @@ fn scores(questions: &[Question], all: &Block) -> Result<Option<Scores>> {
 
 fn assess(issues: Vec<Issue>, from: u32, minutes: u32) -> Result<Comparison> {
     let mut forecasts = vec![];
-    let mut later = Counts::default();
+    let mut paired = Paired::new(from, minutes);
     let mut last_answer_ms = None;
     let mut history = 0_u32;
     for issue in issues {
@@ -144,33 +114,12 @@ fn assess(issues: Vec<Issue>, from: u32, minutes: u32) -> Result<Comparison> {
         let recent_bits = history;
         let recent_changes = recent_bits.count_ones();
         let recent = (f64::from(recent_changes) + 1.) / (recent_answers + 2) as f64;
-        let include = issue.issue_minute >= from;
-        let mut scored = false;
-        let mut recent_loss = None;
-        let prior = last_answer_ms;
-        match issue.outcome {
-            Outcome::Pending => later.pending += usize::from(include),
-            Outcome::Gap => later.gap += usize::from(include),
-            Outcome::NonpositiveLead => later.nonpositive_lead += usize::from(include),
-            Outcome::Answered {
-                changed,
-                received_ms,
-                ..
-            } => {
-                recent_loss = Some((recent - f64::from(changed)).powi(2));
-                scored = include && issue.answers >= WARMUP;
-                later.warmup += usize::from(include && !scored);
-                later.scored += usize::from(scored);
-                // A shift drops the oldest bit once full. A gap or a late
-                // measurement contributes no bit, even a zero.
-                history = (history << 1) | u32::from(changed);
-                last_answer_ms = Some(received_ms);
-            }
-        }
-        if include {
+        let outcome = issue.answer();
+        if issue.issue_minute >= from {
+            let (recent_loss, scored) = paired.record(&issue, recent);
             forecasts.push(Question {
                 issue,
-                last_answer_ms: prior,
+                last_answer_ms,
                 recent_answers,
                 recent_bits,
                 recent_changes,
@@ -179,19 +128,15 @@ fn assess(issues: Vec<Issue>, from: u32, minutes: u32) -> Result<Comparison> {
                 scored,
             });
         }
+        if let Some((changed, received_ms)) = outcome {
+            // A shift drops the oldest bit once full. A gap or a late
+            // measurement contributes no bit, even a zero.
+            history = (history << 1) | u32::from(changed);
+            last_answer_ms = Some(received_ms);
+        }
     }
-    later.issued = forecasts.len();
-    let all = block(&forecasts, from, minutes);
+    let (later, all, blocks) = paired.finish();
     let scores = scores(&forecasts, &all)?;
-    let blocks = (from..minutes)
-        .step_by(BLOCK as usize)
-        .map(|start| {
-            let end = (start + BLOCK).min(minutes);
-            let a = forecasts.partition_point(|q| q.issue.issue_minute < start);
-            let b = forecasts.partition_point(|q| q.issue.issue_minute < end);
-            block(&forecasts[a..b], start, end)
-        })
-        .collect();
     Ok(Comparison {
         later,
         scores,

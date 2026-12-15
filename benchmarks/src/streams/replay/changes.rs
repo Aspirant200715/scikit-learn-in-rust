@@ -10,6 +10,8 @@ use sklearn_rust::{
 };
 use std::{collections::BTreeMap, path::Path};
 
+pub(in crate::streams) mod gaussian;
+mod paired;
 pub(in crate::streams) mod recent;
 
 pub(in crate::streams) const FROM: u32 = 300;
@@ -48,6 +50,10 @@ struct Issue {
     issue_minute: u32,
     issued_ms: i64,
     current: f64,
+    // Reuse the original inputs for alternative classifiers. An answer
+    // never supplies features for the question that it resolves.
+    #[serde(skip)]
+    features: [f64; 3],
     answers: usize,
     changes: usize,
     online: f64,
@@ -70,6 +76,19 @@ enum Outcome {
         online_loss: f64,
         frequency_loss: f64,
     },
+}
+
+impl Issue {
+    fn answer(&self) -> Option<(bool, i64)> {
+        match self.outcome {
+            Outcome::Answered {
+                changed,
+                received_ms,
+                ..
+            } => Some((changed, received_ms)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -158,7 +177,7 @@ fn classifier() -> SGDClassifier {
 
 fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Result<Comparison> {
     let mut model: Option<SgdClassifierFit> = None;
-    let mut pending: Option<(Observation, [f64; 3], Issue)> = None;
+    let mut pending: Option<(Observation, Issue)> = None;
     let mut forecasts = vec![];
     let mut later = Counts::default();
     let (mut updates, mut changes) = (0, 0);
@@ -169,7 +188,7 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
     for row in input {
         let r = row.reading;
         let mut change = 0.;
-        if let Some((prev, x, mut issue)) = pending.take() {
+        if let Some((prev, mut issue)) = pending.take() {
             let include = issue.issue_minute >= from;
             let contiguous = feed.contiguous(r.event_s - prev.reading.event_s);
             if contiguous {
@@ -206,11 +225,12 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
                 }
                 // Train even on a question issued before the score cutoff.
                 if let Some(fit) = &mut model {
-                    fit.partial_fit_one(&x, y).map_err(Error::msg)?;
+                    fit.partial_fit_one(&issue.features, y)
+                        .map_err(Error::msg)?;
                 } else {
                     model = Some(
                         classifier()
-                            .partial_fit_one(&x, y, &[0, 1])
+                            .partial_fit_one(&issue.features, y, &[0, 1])
                             .map_err(Error::msg)?,
                     );
                 }
@@ -235,15 +255,16 @@ fn replay(feed: Feed, input: impl Iterator<Item = Observation>, from: u32) -> Re
             issue_minute: row.minute,
             issued_ms: row.issued_ms,
             current: r.value,
+            features: x,
             answers: updates,
             changes,
             online: p,
             frequency: (changes + 1) as f64 / (updates + 2) as f64,
             outcome: Outcome::Pending,
         };
-        pending = Some((row, x, issue));
+        pending = Some((row, issue));
     }
-    if let Some((_, _, issue)) = pending
+    if let Some((_, issue)) = pending
         && issue.issue_minute >= from
     {
         later.pending = 1;
