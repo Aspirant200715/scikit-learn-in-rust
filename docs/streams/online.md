@@ -21,6 +21,7 @@ SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --examp
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_ap
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_log_loss
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_levels
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_thresholds
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_summary
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --features serde --example online_gaussian
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_errors
@@ -562,6 +563,50 @@ returned the same AP and AUC on each input: 0.059925 and 0.543251 at 33
 levels, 0.077761 and 0.542595 at 256. The two inputs use different
 random scores. These timings say nothing about which predictor is better.
 [All ranking pairs](timing-levels.txt).
+
+### How many false alarms come with one more hit?
+
+Continue the three-question example above:
+
+```rust
+for t in scores.confusion_matrix_at_thresholds() {
+    println!("At least {}: {} hits, {} false alarms, {} missed changes",
+             t.level, t.true_positives, t.false_positives, t.false_negatives);
+}
+```
+
+At level 23 we get one hit, no false alarms and one missed change. At
+level 8 both tied scores enter. We gain the second hit **and** a false
+alarm. The iterator visits observed thresholds in descending order. It
+keeps only a few running counts beyond the existing table, taking
+`O(levels)` time and no additional allocation. For the [live-data
+exercise](README.md#when-would-you-call-a-change), remember that the
+slider uses a strict cutoff while the iterator includes the current level.
+
+The [benchmark](../../examples/online_thresholds.rs) starts with the
+same 65,536 integer scores and labels as the ranking test above. A copies
+the pairs, sorts once and scans groups of equal scores. B allocates a
+fresh ranking, records each answer and scans its levels. Both paths
+materialize the same output vector. Each timing covers 16 complete
+tables. We check every level and all four counts after stopping the timer.
+
+| Observed levels | Sort + scan A (ns/row) | Count + scan B (ns/row) | Paired throughput [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| 33 | 5.36 | 0.65 | 8.278× [7.797, 8.681] | 1.007× [0.968, 1.032] |
+| 256 | 7.42 | 0.55 | 13.374× [12.200, 13.651] | 1.002× [0.993, 1.037] |
+
+Counting was faster in 16/16 [comparison pairs](timing-thresholds.txt).
+Each input contained 3,179 positives. The count table is small because
+the scores were already integers with few possible values. Rounding
+arbitrary probabilities to fit this table could create ties and change
+which decisions are possible.
+
+The [reference](../../benchmarks/tests/online_levels_reference.rs)
+compares every threshold with scikit-learn on 20 prefixes after merging
+and reloading counts. The [transport check](../../benchmarks/tests/stream_reference/changes/compare.rs)
+uses the unrounded probabilities. The [Rust tests](../../tests/online_levels.rs)
+also count the four outcomes directly in all 1,296 four-row streams over
+three levels and two classes.
 
 ## 13. Can a perfect prediction overflow a score?
 

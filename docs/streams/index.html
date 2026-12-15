@@ -239,8 +239,25 @@
           <tbody id="recent-blocks"></tbody>
         </table>
         <p class="note">The highlighted block contains the selected question. The overall score gives every eligible question the same weight. Short blocks can move a lot with just a few surprises. <a href="recent.json" download>Questions, history and results ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/93">Experiment plan ↗</a></p>
+        <h3 id="thresholds">When would you call a change?</h3>
+        <p>Keep the last-32 probabilities. Imagine a false alarm costs one point and missing a change costs three. Predict a change only when its probability is <strong>above</strong> your cutoff. A tie counts as a forecast of no change.</p>
+        <div class="player">
+          <input id="alert-cut" type="range" min="0" max="100" value="50" aria-label="Decision cutoff, percent">
+          <output id="alert-position" for="alert-cut"></output>
+        </div>
+        <table>
+          <caption id="alert-caption"></caption>
+          <thead><tr><th>Actual</th><th>No alert</th><th>Alert</th></tr></thead>
+          <tbody id="alert-matrix"></tbody>
+        </table>
+        <p id="alert-answer" aria-live="polite"></p>
+        <div class="controls">
+          <button type="button" id="alert-half">Try 50%</button>
+          <button type="button" id="alert-quarter">Try 25%</button>
+        </div>
+        <p class="note">Why 25%? If you trust the forecast <code>p</code>, the expected cost of an alert is <code>1 − p</code>. Silence costs <code>3p</code>. At 25% they tie. Try both cutoffs on bikes. This exercise uses known answers; it cannot tell us which cutoff will work best tomorrow. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/124">How ties are counted ↗</a></p>
         <p>Try <code>cargo ml changes --recent</code> on an ordered CSV. Once the history fills, there are only 33 possible probabilities. Two counts per probability suffice for exact recent AP. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#what-if-we-only-remember-32-answers">Try a 36-row example ↗</a></p>
-        <pre><code>cargo xtask streams recent</code></pre>
+        <pre><code>cargo xtask streams recent --thresholds</code></pre>
       </details>
       <details id="gaussian-panel" hidden>
         <summary>Can the same clue make us too confident?</summary>

@@ -325,6 +325,34 @@ function duplicateClue() {
   show();
 }
 
+function decisions(forecasts) {
+  const slider = el('alert-cut'), scored = forecasts.filter(p => p.scored);
+  function show() {
+    const cut = +slider.value;
+    let tn = 0, fp = 0, fn = 0, tp = 0, ties = 0;
+    for (const p of scored) {
+      const gap = 100 * (p.recent_changes + 1) - cut * (p.recent_answers + 2);
+      if (gap === 0) ties++;
+      if (p.changed) {
+        if (gap > 0) tp++; else fn++;
+      } else if (gap > 0) fp++; else tn++;
+    }
+    text('alert-position', `${cut}%`);
+    slider.setAttribute('aria-valuetext', `Alert above ${cut}%`);
+    text('alert-caption', `${scored.length} answers · ${ties} at exactly ${cut}%`);
+    el('alert-matrix').replaceChildren();
+    row('alert-matrix', ['Repeat', tn, fp]);
+    row('alert-matrix', ['Change', fn, tp]);
+    text('alert-answer', scored.length
+      ? `${fp} false alarms + 3 × ${fn} missed changes = ${fp + 3 * fn} points. ${tn + tp} correct calls.`
+      : 'No scored answers yet.');
+  }
+  slider.oninput = show;
+  el('alert-half').onclick = () => { slider.value = 50; show(); };
+  el('alert-quarter').onclick = () => { slider.value = 25; show(); };
+  show();
+}
+
 function pairedStudy(study, feed, method) {
   const q = study?.feeds[feed];
   const id = part => `${method}-${part}`;
@@ -333,6 +361,7 @@ function pairedStudy(study, feed, method) {
   const {forecasts, later, scores, blocks} = q;
   const slider = el(id('index'));
   const recent = method === 'recent', label = recent ? 'Last 32' : 'Gaussian';
+  if (recent) decisions(forecasts);
   const format = v => v == null ? '—' : number(v, 5);
   text(id('scope'), `Issues from minute ${study.from_minute}: ${later.scored} of ${later.issued} scored. ${later.gap} gaps, ${later.nonpositive_lead} without warning, ${later.warmup} in warm-up, ${later.pending} pending.`);
   text(id('caption'), scores ? `${scores.changes} changes in ${later.scored} answers (${number(scores.changes / later.scored * 100, 1)}%)` : 'No scores yet');
@@ -997,7 +1026,7 @@ function csvScale(original, selected) {
 function onlineTimings(files) {
   const names = {
     buffer:'Probability buffer', transport:'Transport loop', rank:'Rolling rank',
-    ap:'Average precision', log_loss:'Log loss', levels:'Discrete ranking',
+    ap:'Average precision', log_loss:'Log loss', levels:'Discrete ranking', thresholds:'Decision thresholds',
     summary:'Regression checks', repeat:'Regression checks · repeat',
     direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat',
     gaussian:'GaussianNB loop', likelihood:'GaussianNB score staging',

@@ -618,6 +618,22 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                     if(+el('recent-index').max !== Math.max(1, forecasts.length) ||
                        el('recent-blocks').rows.length !== blocks.length)
                         throw Error('wrong recent history or block count '+feed);
+                    const eligible = forecasts.filter(p=>p.scored);
+                    for (let cut=0; cut<=100; cut++) {
+                        if (cut===25 || cut===50) el(cut===25?'alert-quarter':'alert-half').click();
+                        else move('alert-cut',cut);
+                        const counts = [0,0,0,0];
+                        for (const p of eligible) counts[2*Number(p.changed)+Number(p.recent>cut/100)]++;
+                        const ties = eligible.filter(p=>p.recent===cut/100).length;
+                        const cells = [...el('alert-matrix').querySelectorAll('td')];
+                        if (el('alert-position').value!==cut+'%' || cells.length!==4 ||
+                            counts.some((n,i)=>+cells[i].textContent!==n) ||
+                            !el('alert-caption').textContent.includes(`· ${ties} at exactly ${cut}%`) ||
+                            (eligible.length && !el('alert-answer').textContent.includes(`= ${counts[1]+3*counts[2]} points`)) ||
+                            document.documentElement.scrollWidth>innerWidth)
+                            throw Error('wrong decision table '+feed+' '+cut);
+                    }
+                    el('alert-half').click();
                     for(const [i,key] of ['recent','frequency','online'].entries()) {
                         const m = scores?.[key];
                         const cells = el('recent-scores').rows[i].cells;
@@ -1557,6 +1573,7 @@ pub fn live() -> Result<()> {
         "streams/timing-fields.txt",
         "streams/timing-errors.txt",
         "streams/timing-indexed.txt",
+        "streams/timing-thresholds.txt",
         "streams/checkpoints/README.md",
         "streams/before.json",
         "streams/after.json",

@@ -673,6 +673,38 @@ theorem level_count_merge (xs ys : List (Nat × Bool)) (level : Nat) (label : Bo
       levelCount xs level label + levelCount ys level label := by
   simp [levelCount, List.countP_append]
 
+-- Lowering the inclusive threshold by one admits exactly the tied block,
+-- separately for true positives (label = true) and false positives.
+def admitted (rows : List (Nat × Bool)) (cut : Nat) (label : Bool) :=
+  rows.countP (fun row => decide (cut ≤ row.1) && row.2 == label)
+
+theorem threshold_step (rows : List (Nat × Bool)) (cut : Nat) (label : Bool) :
+    admitted rows cut label = admitted rows (cut+1) label + levelCount rows cut label := by
+  unfold admitted levelCount
+  induction rows with
+  | nil => simp
+  | cons row rows ih =>
+    obtain ⟨score, y⟩ := row
+    by_cases a : y = label
+    · by_cases b : score = cut
+      · simp [a, b] at * <;> omega
+      · by_cases c : cut < score
+        · simp [a, b, Nat.le_of_lt c, Nat.succ_le_of_lt c] <;> omega
+        · have lt : score < cut := by omega
+          simp [a, b, Nat.not_le_of_gt lt, Nat.not_le_of_gt (Nat.lt_succ_of_lt lt)] <;> omega
+    · simp [a] <;> omega
+
+-- A false alarm costs one, a missed change costs `price`. Compare expected
+-- costs using the forecast n/d as the change probability. Ties keep silence.
+theorem alert_cost (n d price : Nat) (valid : n ≤ d) :
+    d - n < price * n ↔ d < (price + 1) * n := by
+  rw [Nat.add_mul, Nat.one_mul]
+  omega
+
+theorem recent_alert_cuts (k : Nat) :
+    (34 < 2 * (k+1) ↔ 17 ≤ k) ∧ (34 < 4 * (k+1) ↔ 8 ≤ k) ∧
+    (34 = 2 * (k+1) ↔ k = 16) ∧ (34 ≠ 4 * (k+1)) := by omega
+
 -- Scan levels from low to high. Each positive beats all negatives
 -- already seen and gets half credit for each negative at its level.
 -- Counts and credits here are exact; multiply by two to handle ties.

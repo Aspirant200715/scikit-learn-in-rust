@@ -157,6 +157,9 @@ enum Command {
         /// First issue minute to score. Keep earlier answers in both histories.
         #[arg(long, default_value_t = replay::changes::recent::FROM, value_parser = clap::value_parser!(u32).range(0..1440))]
         from_minute: u32,
+        /// Print confusion counts at each observed recent probability and two decision costs.
+        #[arg(long)]
+        thresholds: bool,
         /// Write the probabilities, outcomes and half-hour blocks to a new JSON file.
         #[arg(long)]
         output: Option<PathBuf>,
@@ -363,8 +366,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         Command::Recent {
             directory,
             from_minute,
+            thresholds,
             output,
-        } => replay::changes::recent::run(&directory, from_minute, output.as_deref()),
+        } => replay::changes::recent::run(&directory, from_minute, thresholds, output.as_deref()),
         Command::Gaussian {
             directory,
             from_minute,

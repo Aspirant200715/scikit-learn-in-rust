@@ -17,6 +17,30 @@ fn compare(
     let metrics = py.import("sklearn.metrics")?;
     let y = actual.to_pyarray(py);
     let s = scores.to_pyarray(py);
+    let matrices = metrics.call_method1("confusion_matrix_at_thresholds", (&y, &s))?;
+    let column = |i: usize| {
+        matrices
+            .get_item(i)?
+            .call_method0("tolist")?
+            .extract::<Vec<f64>>()
+    };
+    let (tn, fp, missed, tp, levels) = (column(0)?, column(1)?, column(2)?, column(3)?, column(4)?);
+    let mut rows = state.confusion_matrix_at_thresholds();
+    for (i, level) in levels.into_iter().enumerate() {
+        let row = rows.next().unwrap();
+        assert_eq!(
+            [
+                row.level,
+                row.true_negatives,
+                row.false_positives,
+                row.false_negatives,
+                row.true_positives
+            ]
+            .map(|v| v as f64),
+            [level, tn[i], fp[i], missed[i], tp[i]]
+        );
+    }
+    assert!(rows.next().is_none());
     let reference = || -> PyResult<(f64, f64)> {
         let ap = metrics.call_method1("average_precision_score", (&y, &s))?;
         let auc = metrics.call_method1("roc_auc_score", (&y, &s))?;

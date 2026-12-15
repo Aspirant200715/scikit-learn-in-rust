@@ -213,6 +213,28 @@ pub(super) fn check(
         // Check the histogram against the original, unrounded probabilities.
         // The extra AUC check is a consistency test, not a selection rule.
         if key == "recent" && levels.count() == scored.len() {
+            let thresholds = metrics.call_method1("confusion_matrix_at_thresholds", (&y, &p))?;
+            let mut native = levels.confusion_matrix_at_thresholds();
+            for j in 0..thresholds.get_item(4)?.len()? {
+                let row = native.next().unwrap();
+                let probability: f64 = thresholds.get_item(4)?.get_item(j)?.extract()?;
+                close((row.level + 1) as f64 / 34., probability);
+                for (k, value) in [
+                    row.true_negatives,
+                    row.false_positives,
+                    row.false_negatives,
+                    row.true_positives,
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    assert_eq!(
+                        value as f64,
+                        thresholds.get_item(k)?.get_item(j)?.extract::<f64>()?
+                    );
+                }
+            }
+            assert!(native.next().is_none());
             close(
                 levels.average_precision_score().unwrap(),
                 m["average_precision"].as_f64().unwrap_or(0.),

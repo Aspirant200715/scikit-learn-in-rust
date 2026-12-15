@@ -858,6 +858,39 @@ To test a restart with an answer still in flight, try the
 [two saved histories at minute 480](checkpoints/#keep-a-32-answer-history-across-a-pause).
 The first new row resolves a forecast from the earlier process.
 
+### When would you call a change?
+
+Suppose a false alarm costs one point and missing a change costs three.
+If you trust a probability `p`, an alert costs `1 − p` on average.
+Silence costs `3p`. At `p = 1/4` those costs are equal. We break ties
+by staying silent. The [decision exercise](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#thresholds)
+asks how this rule would have worked on the existing last-32 forecasts.
+
+```sh
+cargo xtask streams recent --thresholds
+```
+
+Read a line as **at least** the probability in the first column. `TN`
+counts correctly predicted repeats, `FP` false alarms, `FN` missed changes
+and `TP` correctly predicted changes. The last line **above** the slider
+cutoff gives your four counts. If no such line exists, you never raise
+an alert. Every tie enters together, so eight identical probabilities
+cannot give you eight different operating points.
+
+For 32 previous answers and `k` changes, `p = (k + 1) / 34`. You need
+at least 17 changes for **above 50%**: 16 would be a tie. For **above
+25%**, eight suffice. A quarter cannot occur exactly on this grid.
+See `threshold_step`, `alert_cost` and `recent_alert_cuts` in
+[Lean](../../proofs/Streaming.lean).
+
+Try the bikes. [Through minute 512](https://github.com/dmoliveira/scikit-learn-in-rust/issues/124),
+the 50% cutoff raised no alerts and missed 32 changes in 92 answers.
+At 25% it raised 40 false alarms and missed eight changes. **Fewer
+calls were correct** (44 instead of 60), yet the cost fell from 96
+to 64. The forecasts, Brier score and training path stayed the same.
+We chose the example after seeing the data. The costs are illustrative;
+the lowest cost on this recording need not carry over to a new one.
+
 ### Can a repeated clue make us too confident?
 
 Suppose both outcomes start equally likely. A clue occurs four times as

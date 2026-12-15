@@ -6,11 +6,14 @@ use super::{
     paired::{Block, Paired},
 };
 use crate::streams::write_new;
-use anyhow::{Error, Result, ensure};
+use anyhow::{Context, Error, Result, ensure};
 use serde::Serialize;
 use sklearn_rust::{
     Labels, Vector,
-    metrics::native::{average_precision_score, binary_log_loss, brier_score_loss},
+    metrics::native::{
+        BinaryThreshold, DiscreteBinaryRanking, average_precision_score, binary_log_loss,
+        brier_score_loss,
+    },
 };
 use std::{collections::BTreeMap, path::Path};
 
@@ -174,7 +177,74 @@ pub(in crate::streams) fn evaluate(original: &super::Report, from: u32) -> Resul
     })
 }
 
-pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> Result<()> {
+// At full history the common denominator is 34. Shorter histories can
+// occur with --from-minute 0. Use the same exact encoding as the CSV
+// learner: distinct fractions differ by at least 1 / 34².
+fn thresholds(q: &Comparison) -> Result<Vec<(usize, usize, BinaryThreshold)>> {
+    let scored = || q.forecasts.iter().filter(|p| p.scored);
+    let full = scored().all(|p| p.recent_answers == WINDOW);
+    let levels = if full {
+        WINDOW + 1
+    } else {
+        (WINDOW + 2).pow(2)
+    };
+    let mut ranking = DiscreteBinaryRanking::new(levels).map_err(Error::msg)?;
+    let mut fractions = vec![(0, 0); levels];
+    for p in scored() {
+        let (changed, _) = p.issue.answer().context("missing scored answer")?;
+        let hits = p.recent_changes as usize;
+        let (n, d) = (hits + 1, p.recent_answers + 2);
+        let level = if full { hits } else { levels * n / d };
+        fractions[level] = (n, d);
+        ranking
+            .partial_fit_one(usize::from(changed), level)
+            .map_err(Error::msg)?;
+    }
+    Ok(ranking
+        .confusion_matrix_at_thresholds()
+        .map(|point| {
+            let (n, d) = fractions[point.level];
+            (n, d, point)
+        })
+        .collect())
+}
+
+fn print_thresholds(q: &Comparison, changes: usize) -> Result<()> {
+    let mut actions = [(2, 0, changes), (4, 0, changes)];
+    println!("Predict change at or above each observed probability:");
+    println!("P(change)    TN    FP    FN    TP");
+    for (n, d, point) in thresholds(q)? {
+        println!(
+            "{n:>3}/{d:<3}   {:>4}  {:>4}  {:>4}  {:>4}",
+            point.true_negatives,
+            point.false_positives,
+            point.false_negatives,
+            point.true_positives
+        );
+        // The last inclusive row strictly above a cutoff contains all
+        // qualifying questions. If none qualifies, all changes are missed.
+        for (cut, fp, missed) in &mut actions {
+            if n * *cut > d {
+                *fp = point.false_positives;
+                *missed = point.false_negatives;
+            }
+        }
+    }
+    for (cut, fp, missed) in actions {
+        println!(
+            "p > 1/{cut}: {fp} false alarms, {missed} missed changes · cost FP + 3×FN = {}",
+            fp + 3 * missed
+        );
+    }
+    Ok(())
+}
+
+pub(in crate::streams) fn run(
+    dir: &Path,
+    from: u32,
+    show_thresholds: bool,
+    output: Option<&Path>,
+) -> Result<()> {
     let original = super::evaluate(&super::Snapshot::open(dir)?, from)?;
     let report = evaluate(&original, from)?;
     println!(
@@ -221,6 +291,9 @@ pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> R
                 show(m.average_precision)
             );
         }
+        if show_thresholds {
+            print_thresholds(q, s.changes)?;
+        }
     }
     if let Some(file) = output {
         write_new(file, &report)?;
@@ -248,6 +321,24 @@ mod tests {
         let minutes = rows.last().unwrap().minute + 1;
         let run = super::super::replay(Feed::Bikes, rows.into_iter(), 0)?;
         assess(run.forecasts, from, minutes)
+    }
+
+    #[test]
+    fn tied_probabilities_span_short_and_full_histories() -> Result<()> {
+        // Alternate repeats and changes. After 12, 14, ..., 32 answers
+        // p = 1/2; after 33 the oldest repeat is no longer in the window.
+        let rows = (0..=34).map(|i| row(i, f64::from(i / 2))).collect();
+        let q = study(rows, 0)?;
+        let table = thresholds(&q)?;
+        assert_eq!(q.later.scored, 22);
+        assert_eq!(table.len(), 11);
+        let (n, d, first) = table[0];
+        assert_eq!(2 * n, d);
+        assert_eq!((first.false_positives, first.true_positives), (11, 1));
+        assert_eq!((first.true_negatives, first.false_negatives), (0, 10));
+        let (_, _, last) = table.last().unwrap();
+        assert_eq!((last.false_positives, last.true_positives), (11, 11));
+        Ok(())
     }
 
     #[test]

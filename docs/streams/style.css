@@ -106,6 +106,9 @@ div[data-study]:not([data-study=ready]){min-height:20rem}
 #recent-history span{height:4px;background:var(--orange);border-radius:1px}
 #recent-history .change{height:100%;background:var(--mint)}
 #recent-history .unknown{background:var(--line)}
+#recent-panel .player,#recent-panel .controls{max-width:700px}
+#alert-matrix tr:first-child td:last-child,#alert-matrix tr:last-child td:first-of-type{color:var(--orange)}
+#alert-matrix tr:first-child td:first-of-type,#alert-matrix tr:last-child td:last-child{color:var(--mint)}
 @media(prefers-reduced-motion:no-preference){#recent-history span:last-child{animation:grow .25s ease-out}}
 #gaussian-panel .player,#clues,#blend-panel .player,#blend-plot{max-width:700px}
 #blend-scores{font-variant-numeric:tabular-nums}
