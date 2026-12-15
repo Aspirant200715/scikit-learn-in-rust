@@ -35,3 +35,15 @@ running 1 test
 test skewed_forecasts_and_uniform_edge_ties_at_every_shard_boundary ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+
+cargo xtask reference online_classifier_restart_reference
+running 1 test
+test ordered_predictions_after_each_classifier_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+
+cargo xtask reference online_probability_reference
+running 1 test
+test skewed_forecasts_and_uniform_edge_ties_after_restarts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s

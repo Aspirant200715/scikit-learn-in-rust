@@ -207,6 +207,14 @@ impl BinaryCalibration {
         Ok(self.loss.mean(self.rows))
     }
 
+    /// Exact `[negatives, positives]` in the same order as [`Self::bins`].
+    /// This avoids recovering integer counts from rounded fractions.
+    pub fn class_counts(&self) -> impl ExactSizeIterator<Item = [usize; 2]> {
+        self.bins
+            .iter()
+            .map(|bin| [bin.count - bin.positives, bin.positives])
+    }
+
     /// All bins in ascending probability order, including empty bins.
     pub fn bins(&self) -> impl ExactSizeIterator<Item = ReliabilityBin> {
         self.bins.iter().map(|bin| ReliabilityBin {

@@ -202,6 +202,48 @@ trial reproduced the count, Brier score and all 20 bin summaries.
 | Scalar → batch | 5.84 | 3.97 | 1.458 [1.440, 1.469] | 8/8 |
 | Batch → batch | 3.93 | 3.92 | 0.995 [0.984, 1.004] | 3/8 |
 
+## 7. What survives a restart?
+
+```sh
+cargo run --locked --release --features serde --example online_classifier_restart
+cargo run --locked --release --features serde --example online_calibration_restart
+```
+
+Try keeping only the most likely label. It cannot tell you which class
+weights to update or how large the next learning step should be. In the
+first example, class 73 arrives twice before either of the other classes.
+Declare all three at the start. `SgdClassifierFit` stores the sorted
+vocabulary, settings and separate solver states: each last iterate,
+average, count, stop reason and clock. A previous full fit can have
+different stopping epochs per class. Recording its row count lets the
+reader check the clock differences even after later online updates.
+
+On 15 December 2026, reloading before each of five predictions gave a
+maximum probability difference of **zero** against uninterrupted Rust.
+The JSON took 750–893 bytes without averaging. With averaging starting
+on row 3, the last three snapshots also held the mean and took
+1,202, 1,201 and 1,208 bytes.
+
+One saved probability average also loses information. `BinaryCalibration`
+retains the unbinned squared-error sum, each bin’s observation and positive
+counts and its probability sum, including floating-point corrections.
+`class_counts()` returns exact negative and positive counts per bin,
+even if the observed fraction has rounded. The checked reader rebuilds
+the boundaries and rejects impossible counts, probability support or
+loss bounds. Many histories share the same aggregates.
+
+| Bins | Empty JSON bytes | After 1,000 rows | After 100,000 rows |
+|---:|---:|---:|---:|
+| 1 | 128 | 203 | 199 |
+| 10 | 767 | 1,149 | 1,196 |
+| 100 | 7,157 | 10,073 | 10,759 |
+
+Longer histories can change how many digits it takes to print a number.
+The number of stored sums depends only on the bin count. For a lossless
+JSON round trip use `serde_json` with `float_roundtrip`. Preserve the
+future update and merge order. For a complete example with an unanswered
+prediction, see the [CSV exercise](README.md#will-the-next-reading-change).
+
 ## Independent checks
 
 ```sh
@@ -213,6 +255,8 @@ cargo test --locked --features serde --test online_class_updates --test online_r
 cargo xtask reference online_class_updates_reference
 cargo xtask reference online_rebase_reference
 cargo xtask reference online_probability_reference
+cargo test --locked --features serde --test online_classifier_restart --test online_calibration_restart
+cargo xtask reference online_classifier_restart_reference
 ```
 
 The [recorded checks](../reliability/runs/online-2026-12-15.txt) use
@@ -228,6 +272,11 @@ The remaining checks compare ordered classifier updates at 42 boundaries
 across six streams with a weighted batch in the middle. Four held-out
 probes at each of eight scaler updates agree with a frozen scikit-learn
 regression, using both implementations’ transformed coordinates. For the
-probability check, compare three 503-row streams after 6, 57, 60 and 503
-answers. Use 10, 7 and 49 bins, including empty bins, exact boundaries
-and the representable values directly on either side.
+probability restart check, compare three 503-row streams after 2, 6, 57,
+60 and 503 answers. Use 10, 7 and 49 bins, including empty bins, exact
+boundaries and the representable values directly on either side. All 15
+restored scores, populated bins and class counts agreed with scikit-learn
+and NumPy. The classifier restart check compares 16 ordered updates in
+two- and three-class streams against an uninterrupted weighted classifier.
+Predicted labels and class order agreed exactly; absolute differences in
+the margins and probabilities were below `1e-12`.

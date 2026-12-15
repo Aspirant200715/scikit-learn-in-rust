@@ -691,6 +691,16 @@
           "status": "passed",
           "test": "borrowed_updates_around_a_weighted_batch",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference online_classifier_restart_reference",
+          "date": "2026-12-15",
+          "options": "Two eight-row streams with two and three classes, fixed class weights, log loss and inverse scaling. Reload after each update. Compare class order, learning clock, predicted label, margins and probabilities with uninterrupted scikit-learn.",
+          "report": "docs/reliability/runs/online-2026-12-15.txt",
+          "samples": 16,
+          "status": "passed",
+          "test": "ordered_predictions_after_each_classifier_restart",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "linear_model",
@@ -699,8 +709,10 @@
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/online_classifier_reference.rs",
         "benchmarks/tests/online_class_updates_reference.rs",
+        "benchmarks/tests/online_classifier_restart_reference.rs",
         "tests/online_classifier.rs",
-        "tests/online_class_updates.rs"
+        "tests/online_class_updates.rs",
+        "tests/online_classifier_restart.rs"
       ],
       "theorems": [
         {

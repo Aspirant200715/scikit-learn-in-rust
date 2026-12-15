@@ -3118,8 +3118,10 @@
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/online_classifier_reference.rs",
         "benchmarks/tests/online_class_updates_reference.rs",
+        "benchmarks/tests/online_classifier_restart_reference.rs",
         "tests/online_classifier.rs",
-        "tests/online_class_updates.rs"
+        "tests/online_class_updates.rs",
+        "tests/online_classifier_restart.rs"
       ],
       "theorems": [
         {
@@ -3167,6 +3169,16 @@
           "samples": 54,
           "options": "Six nine-row streams, two and three classes. Six strided singleton updates around a weighted three-row batch. Compare class order, clocks, coefficients and intercepts at 42 boundaries for log loss with and without intercept, plus modified Huber with intercept.",
           "command": "cargo xtask reference online_class_updates_reference",
+          "report": "docs/reliability/runs/online-2026-12-15.txt"
+        },
+        {
+          "test": "ordered_predictions_after_each_classifier_restart",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 16,
+          "options": "Two eight-row streams with two and three classes, fixed class weights, log loss and inverse scaling. Reload after each update. Compare class order, learning clock, predicted label, margins and probabilities with uninterrupted scikit-learn.",
+          "command": "cargo xtask reference online_classifier_restart_reference",
           "report": "docs/reliability/runs/online-2026-12-15.txt"
         }
       ],

@@ -52,11 +52,23 @@ fn compare<'py>(
     let np = py.import("numpy")?;
     let ids = np.call_method1("searchsorted", (edges, &p))?;
     let counts: Vec<usize> = np
-        .call_method1("bincount", (ids,))?
+        .call_method1("bincount", (&ids,))?
         .call_method0("tolist")?
         .extract()?;
     assert_eq!(counts.len(), bins); // every prefix includes p = 1
     assert!(counts.contains(&0));
+    let positive_counts: Vec<usize> = np
+        .call_method1("bincount", (ids, &y))?
+        .call_method0("tolist")?
+        .extract::<Vec<f64>>()?
+        .into_iter()
+        .map(|n| n as usize)
+        .collect();
+    for ([neg, pos], (&count, expected)) in
+        state.class_counts().zip(counts.iter().zip(positive_counts))
+    {
+        assert_eq!([neg, pos], [count - expected, expected]);
+    }
     let mut j = 0;
     for (bin, count) in state.bins().zip(counts) {
         assert_eq!(bin.count, count);
