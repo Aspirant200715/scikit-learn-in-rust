@@ -1140,13 +1140,26 @@
           "case": "scale"
         }
       ],
+      "checks": [
+        {
+          "command": "cargo xtask reference preprocessing_reference",
+          "date": "2026-12-15",
+          "options": "Tiny 4x3 matrix with one constant column, default scaling, two held-out rows.",
+          "report": "docs/reliability/runs/preprocessing-reference-2026-12-15.txt",
+          "samples": 4,
+          "status": "passed",
+          "test": "standard_scaler_constant_column_matches_sklearn",
+          "version": "Rust 1.100.0 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
       "module": "preprocessing",
       "name": "StandardScaler",
       "source": [
         "src/preprocessing.rs"
       ],
       "tests": [
-        "tests/checkpoints.rs"
+        "tests/checkpoints.rs",
+        "benchmarks/tests/preprocessing_reference.rs"
       ],
       "theorems": [
         {
