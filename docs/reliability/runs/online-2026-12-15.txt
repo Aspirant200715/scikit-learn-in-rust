@@ -136,3 +136,11 @@ test ordinary_prefixes_match_sklearn ... ok
 test roots_and_means_are_rounded_after_the_reduction ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+After switching to indexed heaps above 8,192 errors (#118):
+target/release/sklearn-bench reference online_rank_reference
+running 2 tests
+test every_full_window_matches_numpy_including_after_restart ... ok
+test large_ranks_match_raw_sorted_slices_across_wrap_and_restart ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s

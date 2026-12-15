@@ -362,7 +362,7 @@ recent.partial_fit_one(20.)?; // evicts 1
 assert_eq!(recent.value(), Some(19.));
 ```
 
-The queue stores receipt order. A second vector stores the same errors
+The queue stores receipt order. For windows up to 8,192 errors, a second vector stores the same errors
 in sorted order. When full, find the positions of the outgoing and
 incoming values and shift just the part between them. This costs O(W)
 time in the worst case, O(1) per query and O(W) space. Windows range
@@ -391,6 +391,65 @@ before timing. B took less time in all eight pairs of each configuration.
 The comparison assumes one query **per update**. If a report needs
 only one rank at the end of a long stream, a ring and a single selection
 avoid the work of maintaining any index.
+
+### What happens at 65,536 errors?
+
+An error replacing the smallest value with the largest can move almost
+the whole sorted array. For larger windows the [new index](../../src/metrics/rolling_error_rank/heaps.rs)
+keeps two heaps. Think of rank 3 among five errors: put **1, 2, 2** on
+the left and **2, 5** on the right. The largest on the left gives the
+answer, even though 2 appears on both sides. If 1 expires and 9 arrives,
+exchange it with the smallest on the right. Now the two groups contain
+**2, 2, 2** and **5, 9**. The third error is still 2.
+
+Each reading has a ring slot. An inverse map locates its heap position
+on expiry, so we repair at most one path per heap. No expired entries
+accumulate. Updates take O(log W) worst case and a rank query takes
+O(1). The [Lean statement](../../proofs/Streaming.lean) `partition_rank`
+assumes the two groups partition the live window, with the first group
+of size k. It proves that its maximum is at rank k even with ties.
+
+At `W = 65,536`, zero-based slot numbers and heap positions still fit in
+16 bits. With an eight-byte error per slot the three buffers reserve
+**768 KiB**, down from **1 MiB** with the sorted copy. Restoring the
+heaps from chronological values costs O(W log W). We timed updates
+and queries only.
+
+| W · errors | Sorted ns | Current ns | Paired throughput [Q1, Q3] | Control [Q1, Q3] | Faster |
+|---|---:|---:|---:|---:|---:|
+| 19 · continuous | 30.08 | 29.92 | 1.005× [0.967, 1.035] | 0.996× [0.970, 1.020] | 4/8 |
+| 19 · tied | 28.96 | 28.76 | 1.012× [0.986, 1.027] | 1.010× [0.982, 1.023] | 5/8 |
+| 4,095 · continuous | 141.52 | 142.23 | 1.005× [0.992, 1.009] | 1.009× [1.002, 1.023] | 5/8 |
+| 4,095 · tied | 140.10 | 139.74 | 1.002× [0.989, 1.020] | 1.004× [0.988, 1.017] | 4/8 |
+| 16,384 · continuous | 476.75 | 33.33 | 15.199× [14.009, 15.629] | 1.013× [0.997, 1.030] | 8/8 |
+| 16,384 · tied | 469.62 | 24.96 | 18.759× [18.582, 18.925] | 1.012× [0.998, 1.026] | 8/8 |
+| 65,536 · continuous | 2,574.00 | 37.01 | 69.996× [67.821, 71.418] | 1.040× [1.017, 1.372] | 8/8 |
+| 65,536 · tied | 2,468.22 | 28.85 | 85.479× [83.811, 88.150] | 0.991× [0.951, 1.015] | 8/8 |
+
+We kept the change under the [prespecified rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/118).
+The four smaller cases still use sorted arrays and were close to the
+controls. The 65,536 continuous control varied widely, but all eight
+control medians stayed within 5% of one. The large gains apply to this
+update-and-query loop. The 19-error weather bands still use sorted arrays.
+
+To compare builds, compile the [same client](../../examples/online_rank/compare.rs)
+at [A](https://github.com/dmoliveira/scikit-learn-in-rust/tree/cbc5252)
+and [B](https://github.com/dmoliveira/scikit-learn-in-rust/tree/31b57db)
+in separate checkouts:
+
+```sh
+cargo build --locked --release --features serde --example online_rank
+# In B, with A checked out beside it:
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --features serde --example online_rank -- --baseline ../A/target/release/examples/online_rank
+```
+
+Each process restores a full window, warms a clone for 2,048 replacements,
+then measures 65,536 replacements at the two smaller widths, 32,768 at
+16,384 and 8,192 at 65,536. Select `ceil(0.9 W)` each time, with seed 116
+and either uniform draws or `floor(8 × draw)`. All **344,064** selected
+values matched bit for bit in the separate correctness runs. All 256
+timed processes reproduced their expected checkpoint bytes.
+[Every pair and control](timing-indexed.txt).
 
 ## 10. Rank questions even if no probability exceeds 50%
 
@@ -829,7 +888,9 @@ The row classifier check also compares the reused output with the
 owned vector and scikit-learn, for both log loss and modified Huber.
 The rank check independently builds and sorts **43,480** complete
 sliding windows with NumPy 2.3.5, including endpoint ranks, ties and
-restarts. Every selected value agreed exactly.
+restarts. For windows of 8,193, 16,384 and 65,536 errors, we also
+checked three ranks at eight boundaries on two input streams, including
+a restart after wraparound. All 144 additional ranks agreed exactly.
 
 Average precision agreed with scikit-learn to absolute error below
 `1e-12` on 11 rankings, including both signs of zero, reversed scores,

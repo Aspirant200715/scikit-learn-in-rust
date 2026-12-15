@@ -213,6 +213,7 @@ fn suite(root: &Path) -> Result<Vec<Recording>> {
         ("varying", 3),
         ("fields", 4),
         ("errors", 3),
+        ("indexed", 8),
     ] {
         let recording = read(&root.join(format!("timing-{name}.txt")))?;
         ensure!(
