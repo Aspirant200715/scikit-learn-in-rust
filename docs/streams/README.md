@@ -164,6 +164,81 @@ well. The checkpoint includes the model, open question, settings and
 score summaries. It never needs to store the earlier observations.
 Repeat the same flags on resume and supply only new rows with their header.
 
+### Does a larger file need a larger checkpoint?
+
+Read the [recorded measurements](csv-scale.json), or run the same
+[scaling exercise](https://github.com/dmoliveira/scikit-learn-in-rust/issues/109)
+on a local release build:
+
+```sh
+cargo xtask streams csv-scale
+cargo build --locked --release -p sklearn-cli --bin sklearn-rust
+cargo xtask streams csv-scale --cli target/release/sklearn-rust --quick
+cargo xtask streams csv-scale --cli target/release/sklearn-rust --output target/local-csv.json
+cargo xtask streams csv-scale --read target/local-csv.json
+```
+
+The quick check uses 8,192 rows. The full exercise repeats the 36
+[practice levels](../../cli/examples/traffic.csv) from Fintraffic /
+[digitraffic.fi](https://www.digitraffic.fi/en/terms-of-service/)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). We replaced
+the timestamps with a synthetic clock. Repetition helps check processing
+costs, but makes this unsuitable for estimating accuracy on new data.
+
+For zero-based row `i`, measure at `i + 3 × floor(i / 4096)`. Issue at
+the same tick, except at `i mod 4096 = 2047`, when the next measurement
+has already happened by issue time. Both commands use scales 6,000 and
+120, a maximum gap of two ticks, and start scoring at one-based row 33.
+In `n` blocks of 4,096 rows, `n` issues have zero lead and `n − 1`
+cross a gap. One stays open. That leaves **4,094 updates per block**;
+exclude 12 warm-up and 20 training-only answers once per file. See
+[`csv_tick` and `csv_eligibility`](../../proofs/Streaming.lean).
+
+For each size, Rust writes the entire CSV and two files split after
+`rows / 2 + 1`, using bounded buffers in a temporary directory. It runs
+`forecast --bands`, then `changes --recent --gaussian`. Time each new
+process from launch through exit, including parsing, scoring, learning,
+summary output and saving the checkpoint. Report the median of three
+trials. Generation and result checks are outside the clock. A fourth
+process measures resident memory with a 5 ms sleep between samples.
+The peak includes process overhead; even a real spike can go unsampled.
+We leave the peak blank when there are no positive samples.
+
+Each job must reproduce the entire summary and exact final state, even
+when restarted from the split with only the second file. A separate
+[integer calculation](../../benchmarks/src/streams/csv_scale/workload.rs)
+checks the clocks, persistence MAE, coverage of both last-reading bands
+and the Brier score of the last-32 predictor. For that score each error
+is a multiple of `1/34`, so we can sum squared integer numerators and
+divide once at the end.
+
+#### Results · 15 December 2026
+
+| Command | Rows | Median ms | Rows/s | Peak MiB | RSS samples | Saved bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Forecast | 32,768 | 14.66 | 2,235,738 | 2.94 | 3 | 3,291 |
+| Changes | 32,768 | 17.78 | 1,842,771 | 3.20 | 3 | 4,983 |
+| Forecast | 262,144 | 69.03 | 3,797,482 | 2.83 | 11 | 3,314 |
+| Changes | 262,144 | 92.98 | 2,819,272 | 3.20 | 16 | 5,019 |
+| Forecast | 2,097,152 | 508.31 | 4,125,764 | 3.02 | 84 | 3,358 |
+| Changes | 2,097,152 | 679.17 | 3,087,793 | 3.22 | 111 | 5,118 |
+
+The largest input was **39,139,908 bytes**. Both commands trained
+2,096,128 times and scored 2,096,096 answers. At the split, row
+1,048,577 had just arrived after a gap. Its open question was answered
+by the first row in the next file. All six restarted runs reproduced
+the uninterrupted summaries and final checkpoint bytes. The number
+of stored counters stays fixed here, but their decimal representations
+can grow.
+
+We used [this CLI](https://github.com/dmoliveira/scikit-learn-in-rust/tree/cf89f5f)
+and [runner](https://github.com/dmoliveira/scikit-learn-in-rust/tree/1bd108e)
+on an Apple M5 Pro with macOS 26.4.1 and Rust 1.100.1, release, one
+Rayon thread. The files were freshly written and likely cached. Startup
+weighs more on short inputs. Three memory samples on the shortest file
+are especially easy to overinterpret. These processes do different work
+from the [paced load test](#load-and-memory), including no per-call clocks.
+
 ### Replay all three feeds from CSV
 
 What if the next row arrives after a forecast, but the measurement was

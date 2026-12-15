@@ -768,6 +768,25 @@ function simultaneous(data) {
   return render;
 }
 
+function csvScale({trials}) {
+  const mode = el('csv-mode');
+  function show() {
+    el('csv-costs').replaceChildren();
+    for (const trial of trials) {
+      const run = trial[mode.value];
+      const median = run.wall_ns.toSorted((a, b) => a - b)[1];
+      row('csv-costs', [number(trial.rows), number(trial.rows * 1e9 / median),
+        run.peak_bytes == null ? '—' : mib(run.peak_bytes), number(run.checkpoint_bytes)]);
+    }
+    const last = trials.at(-1), run = last[mode.value];
+    const times = run.wall_ns.map(ns => number(ns / 1e6, 2)).join(', ');
+    text('csv-trials', `Largest file: ${mib(last.csv_bytes)} MiB. Wall times: ${times} ms. The separate memory run collected ${number(run.rss_samples)} samples.`);
+    text('csv-pause', `We paused after row ${number(last.pause)} with one open question. Processing the rest gave ${number(run.summary.scored)} scores in total and the exact same final bytes as reading the entire file at once.`);
+  }
+  mode.onchange = show;
+  show();
+}
+
 function onlineTimings(files) {
   const names = {
     buffer:'Probability buffer', transport:'Transport loop', rank:'Rolling rank',
@@ -925,13 +944,14 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, gaussian, timings, together, endpoints] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, gaussian, timings, together, endpoints, csv] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'gaussian.json', 'timings.json', 'together/comparison.json', 'endpoints.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'gaussian.json', 'timings.json', 'together/comparison.json', 'endpoints.json', 'csv-scale.json'
   ].map(load));
   compareSeeds(seeds);
+  csvScale(csv);
   compareTrials({short, long, heavy, burst});
   duplicateClue();
   const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian, endpoints), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({

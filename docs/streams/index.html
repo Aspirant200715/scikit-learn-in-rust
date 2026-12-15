@@ -623,6 +623,26 @@ cargo ml forecast target/next/traffic.csv --target vehicles_per_hour --level-sca
 cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301 --resume docs/streams/checkpoints/bikes-changes.json --trace target/bike-changes.csv</code></pre>
         <p class="note">Use <code>--save</code> on your own stream to pause between files. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/streams/checkpoints">Check the saved states and their sources ↗</a></p>
       </details>
+      <details id="csv-panel">
+        <summary>What happens when the CSV grows 64 times larger?</summary>
+        <p>We repeated the 36 practice levels on an artificial clock with gaps. This tests the cost of reading, learning, scoring and saving. The repeated pattern makes it unsuitable for estimating future accuracy.</p>
+        <p>Choose the level forecast with bands, or the change classifier with both the 32-answer history and GaussianNB.</p>
+        <label>Command
+          <select id="csv-mode">
+            <option value="forecast">forecast</option>
+            <option value="changes">changes</option>
+          </select>
+        </label>
+        <table>
+          <caption>Median of three processes · peak sampled memory in a separate run</caption>
+          <thead><tr><th>Rows</th><th>Rows/s</th><th>RSS<br>MiB</th><th>Saved<br>bytes</th></tr></thead>
+          <tbody id="csv-costs"></tbody>
+        </table>
+        <p id="csv-trials"></p>
+        <p id="csv-pause"></p>
+        <p class="note">RSS includes the rest of the process. Sampling can miss short spikes. The saved state includes the model, scores and unanswered question. Compare its size with the input size. <a href="csv-scale.json" download>Measurements and checksums ↓</a></p>
+        <pre><code>cargo xtask streams csv-scale</code></pre>
+      </details>
       <p>Want a quick experiment? Save a baseline on the first 54 minutes, then double the learning rate. Does faster recovery also improve traffic and bike forecasts?</p>
       <pre><code>cargo xtask streams bench --output target/before.json
 cargo xtask streams bench --eta 0.1 --compare target/before.json</code></pre>

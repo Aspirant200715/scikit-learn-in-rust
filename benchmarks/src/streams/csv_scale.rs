@@ -188,8 +188,6 @@ fn measure(cli: &Path, dir: &Path, rows: usize, mode: Mode) -> Result<Measuremen
         full == Output::load(dir, &key)?,
         "{name} changed in memory run"
     );
-    workload::check(&full.report, rows, forecast)?;
-
     let split = format!("{name}-split");
     let resumed = format!("{name}-resumed");
     ensure!(
@@ -270,38 +268,21 @@ impl Measurement {
                 && self.checkpoint_sha256 == self.resumed_sha256,
             "inconsistent resumed checkpoint"
         );
-        // The archived sizes are whole 4096-row periods. There is no gap
-        // before row 1 and no answer to the final issue.
-        let n = rows / 4096;
-        let updates = rows - 2 * n;
         let s = &self.summary;
         ensure!(
-            s["rows"] == rows
-                && s["latest"]["issue_row"] == rows
-                && s["pending"] == 1
-                && s["discarded"] == n - 1
-                && s["nonpositive_lead"] == n
-                && s["updates"] == updates
-                && s["warmup"] == 12
-                && s["training_only"] == 20
-                && s["score_from_row"] == 33
-                && s["scored"] == updates - 32,
-            "unexpected CSV answer counts"
+            s["latest"]["issue_row"] == rows
+                && s["time"] == "t"
+                && s["issued"] == "issued"
+                && s["target"] == "flow"
+                && s["max_gap"] == 2
+                && s["level_scale"] == 6000.
+                && s["change_scale"] == 120.
+                && s["eta"] == 0.05,
+            "unexpected CSV policy or pending issue"
         );
-        match mode {
-            Mode::Forecast => ensure!(
-                s["bands"]["scored"] == s["scored"]
-                    && s["scores"]["persistence"]["mae"].is_number(),
-                "missing forecast or band scores"
-            ),
-            Mode::Changes => ensure!(
-                s["recent"]["scores"]["recent"]["brier"].is_number()
-                    && s["gaussian"]["scores"]["gaussian"]["brier"].is_number()
-                    && s["scores"]["changes"] == s["gaussian"]["scores"]["changes"],
-                "missing or inconsistent probability scores"
-            ),
-        }
-        Ok(())
+        // The same integer checks apply to a new measurement and to the
+        // recorded summaries. Neither requires re-running an estimator.
+        workload::check(s, rows, matches!(mode, Mode::Forecast))
     }
 
     fn display(&self, mode: Mode, rows: usize) {
@@ -352,7 +333,29 @@ impl Study {
 }
 
 pub(super) fn archive(root: &Path) -> Result<()> {
-    Study::load(&root.join("csv-scale.json"))?.check(&SIZES)
+    let study = Study::load(&root.join("csv-scale.json"))?;
+    study.check(&SIZES)?;
+    // Pin the exact generated inputs without materializing the large CSVs in CI.
+    for (t, (bytes, hash)) in study.trials.iter().zip([
+        (
+            492_994,
+            "41f3dc1988837d4683bb48fbdd8bb24f7f4e5ecae7f76c1c9757de7c152abb74",
+        ),
+        (
+            4_423_725,
+            "1fa327b196dee1aabdb410a5c74d19bd04fa527130db50d5ece154950c69fa59",
+        ),
+        (
+            39_139_908,
+            "6bb756d1bbabda3705f4949f1a165455ce6d60ec8dfdf252dc3d5d5c9c82e5b4",
+        ),
+    ]) {
+        ensure!(
+            t.csv_bytes == bytes && t.csv_sha256 == hash,
+            "unexpected archived scaling input"
+        );
+    }
+    Ok(())
 }
 
 pub(super) fn run(args: Settings) -> Result<()> {
@@ -383,5 +386,18 @@ pub(super) fn run(args: Settings) -> Result<()> {
         t.forecast.display(Mode::Forecast, t.rows);
         t.changes.display(Mode::Changes, t.rows);
     }
+    Ok(())
+}
+
+#[test]
+fn archived_csv_check_detects_changed_scores_and_restart_bytes() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/streams");
+    archive(&root)?;
+    let mut report = Study::load(&root.join("csv-scale.json"))?;
+    let t = &mut report.trials[0];
+    t.changes.summary["recent"]["scores"]["recent"]["brier"] = 0.into();
+    assert!(t.changes.check(t.rows, Mode::Changes).is_err());
+    t.forecast.resumed_sha256 = t.changes.checkpoint_sha256.clone();
+    assert!(t.forecast.check(t.rows, Mode::Forecast).is_err());
     Ok(())
 }
