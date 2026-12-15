@@ -1,0 +1,19 @@
+Rust 1.100.1 • scikit-learn 1.10.0 • CPython 3.12.16 • macOS arm64 • 2026-12-15
+
+cargo xtask reference online_classifier_reference
+running 1 test
+test averaged_binary_and_multiclass_predictions_before_each_update ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.77s
+
+cargo xtask reference online_scaler_reference
+running 1 test
+test transform_before_each_update_through_a_level_shift ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+
+cargo xtask reference online_scores_reference
+running 1 test
+test imbalanced_stream_with_changing_sparse_labels ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.20s

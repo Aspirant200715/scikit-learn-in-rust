@@ -4,6 +4,7 @@
 //! allocation. Both paths read the same prebuilt one-row matrices. Training,
 //! input construction and correctness checks are outside the timer. These
 //! local measurements cover single requests, not batched throughput or updates.
+mod online_profile;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::{
     Axis, Labels, Matrix, Result,
@@ -12,7 +13,6 @@ use sklearn_rust::{
 use std::{hint::black_box, time::Instant};
 
 const WIDTH: usize = 32;
-const REPEATS: usize = 9;
 
 fn ns_per_row(rows: &[Matrix], predict: impl Fn(&Matrix) -> Result<usize>) -> Result<f64> {
     let start = Instant::now();
@@ -56,24 +56,14 @@ fn trial(seed: u64, classes: usize) -> Result<()> {
         assert_eq!(matrix(row)?, expected);
     }
 
-    let mut times = [[0.; REPEATS]; 2];
-    for round in 0..REPEATS {
-        for path in [round % 2, 1 - round % 2] {
-            times[path][round] = if path == 0 {
-                ns_per_row(&rows, borrowed)?
-            } else {
-                ns_per_row(&rows, matrix)?
-            };
+    println!("seed {seed}, {classes} classes, {} × {WIDTH}", rows.len());
+    online_profile::paired("predict", "predict_one", |one| {
+        if one {
+            ns_per_row(&rows, borrowed)
+        } else {
+            ns_per_row(&rows, matrix)
         }
-    }
-    let [one, batch] = times.map(|mut samples| {
-        samples.sort_unstable_by(f64::total_cmp);
-        samples[REPEATS / 2]
-    });
-    println!(
-        "seed {seed}, {classes} classes: predict_one {one:.1} ns, predict(1×{WIDTH}) {batch:.1} ns"
-    );
-    Ok(())
+    })
 }
 
 fn main() -> Result<()> {

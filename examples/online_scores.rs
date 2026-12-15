@@ -2,34 +2,23 @@
 //! update throughput on the same ordered stream. Inputs and batches are
 //! prepared up front; the singleton path includes constructing two arrays
 //! per row. Each trial starts empty and checks exact counts after timing.
+mod online_profile;
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::{Axis, Labels, Result, array, metrics::native::ClassificationStats};
 use std::{hint::black_box, time::Instant};
 
 const BATCH: usize = 256;
-const REPEATS: usize = 7;
 
 fn measure(
-    name: &str,
     expected: &ClassificationStats,
     update: impl Fn(&mut ClassificationStats) -> Result<()>,
-) -> Result<()> {
-    let mut times = Vec::with_capacity(REPEATS);
-    for trial in 0..=REPEATS {
-        let mut stats = ClassificationStats::default();
-        let start = Instant::now();
-        update(black_box(&mut stats))?;
-        let elapsed = start.elapsed();
-        assert_eq!(&stats, expected);
-        if trial > 0 {
-            times.push(elapsed);
-        }
-    }
-    times.sort_unstable();
-    let seconds = times[REPEATS / 2].as_secs_f64();
-    let rate = expected.count() as f64 / seconds;
-    println!("{name:<20} {:8.3} ms  {rate:12.0} rows/s", seconds * 1e3);
-    Ok(())
+) -> Result<f64> {
+    let mut stats = ClassificationStats::default();
+    let start = Instant::now();
+    update(black_box(&mut stats))?;
+    let elapsed = start.elapsed();
+    assert_eq!(&stats, expected);
+    Ok(elapsed.as_secs_f64() * 1e9 / expected.count() as f64)
 }
 
 fn main() -> Result<()> {
@@ -47,7 +36,7 @@ fn main() -> Result<()> {
         .collect();
     let whole = ClassificationStats::from_batch(&actual, &predicted)?;
     println!(
-        "{} rows, batches of {BATCH}, seed 79, one warm-up then median of {REPEATS}",
+        "{} rows, batches of {BATCH}, seed 79, one warm-up per path",
         whole.count()
     );
     println!(
@@ -55,22 +44,39 @@ fn main() -> Result<()> {
         whole.macro_f1()?,
         whole.weighted_f1()?
     );
-    measure("singleton arrays", &whole, |stats| {
+    let singleton = |stats: &mut ClassificationStats| {
         for (&a, &p) in actual.iter().zip(&predicted) {
             stats.partial_fit(&array![a], &array![p])?;
         }
         Ok(())
-    })?;
-    measure("partial_fit_one", &whole, |stats| {
+    };
+    let scalar = |stats: &mut ClassificationStats| {
         for (&a, &p) in actual.iter().zip(&predicted) {
             stats.partial_fit_one(a, p)?;
         }
         Ok(())
-    })?;
-    measure("prebuilt batches", &whole, |stats| {
+    };
+    let batch = |stats: &mut ClassificationStats| {
         for (a, p) in &batches {
             stats.partial_fit(a, p)?;
         }
         Ok(())
+    };
+    measure(&whole, singleton)?;
+    measure(&whole, scalar)?;
+    measure(&whole, batch)?;
+    online_profile::paired("singleton arrays", "scalar", |one| {
+        if one {
+            measure(&whole, scalar)
+        } else {
+            measure(&whole, singleton)
+        }
+    })?;
+    online_profile::paired("scalar", "prebuilt batches", |many| {
+        if many {
+            measure(&whole, batch)
+        } else {
+            measure(&whole, scalar)
+        }
     })
 }

@@ -2,8 +2,8 @@
   "inventory_count": 207,
   "imported_count": 54,
   "unknown_count": 153,
-  "untested_count": 6,
-  "passed_count": 48,
+  "untested_count": 5,
+  "passed_count": 49,
   "failed_count": 0,
   "estimators": [
     {
@@ -3115,7 +3115,9 @@
         "src/linear_model/stochastic.rs"
       ],
       "tests": [
-        "benchmarks/tests/solver_reference.rs"
+        "benchmarks/tests/solver_reference.rs",
+        "benchmarks/tests/online_classifier_reference.rs",
+        "tests/online_classifier.rs"
       ],
       "theorems": [
         {
@@ -3144,6 +3146,16 @@
           "options": "Binary and three-class log loss; 1/6/1-row batches, shuffled and ordered, seed 173. Check margins and learning clock after each batch.",
           "command": "cargo xtask reference solver_reference",
           "report": "docs/reliability/runs/sgd-2026-12-14.txt"
+        },
+        {
+          "test": "averaged_binary_and_multiclass_predictions_before_each_update",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 28,
+          "options": "28 borrowed-row predictions: two and three classes, log loss and modified Huber, average from sample two. Compare labels, margins and probabilities against a fresh ordered scikit-learn prefix before each update.",
+          "command": "cargo xtask reference online_classifier_reference",
+          "report": "docs/reliability/runs/online-2026-12-15.txt"
         }
       ],
       "benchmarks": [
@@ -7560,13 +7572,15 @@
       "name": "StandardScaler",
       "implementation": "core",
       "python": true,
-      "status": "untested",
+      "status": "passed",
       "imported": true,
       "source": [
         "src/preprocessing.rs"
       ],
       "tests": [
-        "tests/checkpoints.rs"
+        "tests/checkpoints.rs",
+        "tests/online_scaler.rs",
+        "benchmarks/tests/online_scaler_reference.rs"
       ],
       "theorems": [
         {
@@ -7575,7 +7589,18 @@
           "scope": "Centered cross-products decompose across a split with fixed centers."
         }
       ],
-      "checks": [],
+      "checks": [
+        {
+          "test": "transform_before_each_update_through_a_level_shift",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 11,
+          "options": "Two warm-up rows and nine subsequent three-feature observations through a level shift. Compare the transform before every update, then the new count, mean, variance and scale. Nonconstant features only.",
+          "command": "cargo xtask reference online_scaler_reference",
+          "report": "docs/reliability/runs/online-2026-12-15.txt"
+        }
+      ],
       "benchmarks": [
         {
           "case": "scale",

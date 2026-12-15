@@ -3,12 +3,12 @@
 //! Transform with past observations, then learn the raw row. Adapting the
 //! scaler also changes the coordinates of a downstream model: freeze the
 //! scaler after warm-up or adjust the weights and intercept to the new units.
+mod online_profile;
 use sklearn_rust::{Matrix, Result, preprocessing::StandardScaler};
 use std::{hint::black_box, time::Instant};
 
 const ROWS: usize = 8192;
 const WIDTH: usize = 8;
-const REPEATS: usize = 8;
 
 fn replay(
     seed: &StandardScaler,
@@ -66,30 +66,17 @@ fn main() -> Result<()> {
     replay(&seed, &stream, true, |i, z| {
         assert_eq!(z.row(0), expected.row(i))
     })?;
-    let mut times = [[0.; REPEATS]; 2];
-    for round in 0..REPEATS {
-        for path in [round % 2, 1 - round % 2] {
-            let (ns, state) = replay(&seed, &stream, path == 1, |_, z| {
-                black_box(z);
-            })?;
-            times[path][round] = ns;
-            assert_eq!(state.count(), reference.count());
-            assert_eq!(state.mean(), reference.mean());
-            assert_eq!(state.variance(), reference.variance());
-        }
-    }
     println!(
-        "{ROWS} × {WIDTH}, {} Rayon thread(s), {REPEATS} alternating repeats; all outputs and final moments agree",
+        "{ROWS} × {WIDTH}, {} Rayon thread(s), transform + update",
         rayon::current_num_threads()
     );
-    for (label, mut ns) in ["prebuilt singleton", "borrowed row"]
-        .into_iter()
-        .zip(times)
-    {
-        ns.sort_unstable_by(f64::total_cmp);
-        let mid = REPEATS / 2;
-        let median = (ns[mid - 1] + ns[mid]) / 2.;
-        println!("{label}: {median:.1} ns/row median (transform + update)");
-    }
-    Ok(())
+    online_profile::paired("prebuilt singleton", "borrowed", |one| {
+        let (ns, state) = replay(&seed, &stream, one, |_, z| {
+            black_box(z);
+        })?;
+        assert_eq!(state.count(), reference.count());
+        assert_eq!(state.mean(), reference.mean());
+        assert_eq!(state.variance(), reference.variance());
+        Ok(ns)
+    })
 }

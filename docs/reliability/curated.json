@@ -671,12 +671,24 @@
           "status": "passed",
           "test": "sgd_mixed_singletons_and_shuffled_batches",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference online_classifier_reference",
+          "date": "2026-12-15",
+          "options": "28 borrowed-row predictions: two and three classes, log loss and modified Huber, average from sample two. Compare labels, margins and probabilities against a fresh ordered scikit-learn prefix before each update.",
+          "report": "docs/reliability/runs/online-2026-12-15.txt",
+          "samples": 28,
+          "status": "passed",
+          "test": "averaged_binary_and_multiclass_predictions_before_each_update",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "linear_model",
       "name": "SGDClassifier",
       "tests": [
-        "benchmarks/tests/solver_reference.rs"
+        "benchmarks/tests/solver_reference.rs",
+        "benchmarks/tests/online_classifier_reference.rs",
+        "tests/online_classifier.rs"
       ],
       "theorems": [
         {
@@ -1305,13 +1317,27 @@
           "case": "scale"
         }
       ],
+      "checks": [
+        {
+          "command": "cargo xtask reference online_scaler_reference",
+          "date": "2026-12-15",
+          "options": "Two warm-up rows and nine subsequent three-feature observations through a level shift. Compare the transform before every update, then the new count, mean, variance and scale. Nonconstant features only.",
+          "report": "docs/reliability/runs/online-2026-12-15.txt",
+          "samples": 11,
+          "status": "passed",
+          "test": "transform_before_each_update_through_a_level_shift",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ],
       "module": "preprocessing",
       "name": "StandardScaler",
       "source": [
         "src/preprocessing.rs"
       ],
       "tests": [
-        "tests/checkpoints.rs"
+        "tests/checkpoints.rs",
+        "tests/online_scaler.rs",
+        "benchmarks/tests/online_scaler_reference.rs"
       ],
       "theorems": [
         {
