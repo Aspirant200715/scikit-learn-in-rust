@@ -1,5 +1,5 @@
-//! Keep all earlier training examples. Slice the last 32 answers or refit
-//! GaussianNB from scratch. Neither predictor sees the next reading.
+//! Compare SGDClassifier with the last 32 answers and with GaussianNB
+//! refitted from scratch. No predictor sees the next reading.
 use super::{PyDict, PyResult, Python, ToPyArray, Value, close};
 use pyo3::prelude::*;
 use sklearn_rust::{Matrix, metrics::native::DiscreteBinaryRanking};

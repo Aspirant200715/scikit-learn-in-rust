@@ -1,5 +1,5 @@
-//! Explicitly filter the independently fitted predictions and ask scikit-learn
-//! for three separate MAEs, without using the benchmark's prefix/suffix sums.
+//! Filter the fixed SGDRegressor and persistence forecasts for each omission.
+//! Ask scikit-learn for three MAEs without using the benchmark's running sums.
 use super::close;
 use numpy::ToPyArray;
 use pyo3::prelude::*;

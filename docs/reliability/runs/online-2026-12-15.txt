@@ -144,3 +144,10 @@ test every_full_window_matches_numpy_including_after_restart ... ok
 test large_ranks_match_raw_sorted_slices_across_wrap_and_restart ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+
+With descending tied confusion matrices at all observed levels (#124):
+target/release/sklearn-bench reference online_levels_reference
+running 1 test
+test tied_and_skewed_prefixes_after_restarts_and_merges ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.19s

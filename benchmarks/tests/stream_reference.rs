@@ -1,6 +1,10 @@
 #![cfg(feature = "reference")]
 
-//! Compare forecasts before each update with scikit-learn's independent solver.
+//! Check predictions before each update against scikit-learn. SGDRegressor
+//! learns after the target arrives. For transport changes, `changes` runs
+//! SGDClassifier in arrival order, refits GaussianNB on past answers, then
+//! fits a one-column Ridge model to mix the recent frequency with the
+//! Gaussian probability. All checks use the original issue clocks.
 use numpy::IntoPyArray;
 use pyo3::{prelude::*, types::PyDict};
 use serde::Deserialize;

@@ -707,7 +707,9 @@
       "name": "SGDClassifier",
       "tests": [
         "benchmarks/tests/solver_reference.rs",
+        "benchmarks/tests/stream_reference.rs",
         "benchmarks/tests/stream_reference/changes.rs",
+        "benchmarks/tests/stream_reference/changes/compare.rs",
         "benchmarks/tests/online_classifier_reference.rs",
         "benchmarks/tests/online_class_updates_reference.rs",
         "benchmarks/tests/online_classifier_restart_reference.rs",
@@ -740,6 +742,16 @@
           "name": "fraction_level_tie",
           "path": "proofs/Streaming.lean",
           "scope": "Equal smoothed frequencies map to the same integer level, even when one forecast had fewer earlier answers."
+        },
+        {
+          "name": "threshold_step",
+          "path": "proofs/Streaming.lean",
+          "scope": "Lowering an inclusive discrete threshold by one admits exactly that tied group, separately for each actual label."
+        },
+        {
+          "name": "alert_cost",
+          "path": "proofs/Streaming.lean",
+          "scope": "Given a forecast probability, compare the expected cost of a false alarm with the cost of missing a change. A tie stays silent."
         },
         {
           "name": "brier_group",
@@ -837,9 +849,12 @@
         "benchmarks/tests/alarm_replay.rs",
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/stream_reference.rs",
+        "benchmarks/tests/stream_reference/delivery.rs",
         "benchmarks/tests/stream_reference/horizon.rs",
         "benchmarks/tests/stream_reference/intervals.rs",
+        "benchmarks/tests/stream_reference/sensitivity.rs",
         "benchmarks/tests/stream_reference/sparse.rs",
+        "benchmarks/tests/stream_reference/traffic.rs",
         "tests/checkpoints.rs",
         "tests/stochastic.rs"
       ],
@@ -880,6 +895,16 @@
           "scope": "Errors on unchanged and changed readings together account for the full absolute error."
         },
         {
+          "name": "omission_total",
+          "path": "proofs/Streaming.lean",
+          "scope": "With forecasts fixed, omitting a block of issues subtracts exactly its paired loss sum from the total."
+        },
+        {
+          "name": "omission_reversal",
+          "path": "proofs/Streaming.lean",
+          "scope": "For positive denominators, omitting a block strictly reverses the score ordering only if its margin exceeds the total in the same direction."
+        },
+        {
           "name": "warning_counts",
           "path": "proofs/Streaming.lean",
           "scope": "Requiring more warning cannot increase the number of qualifying forecasts. Using a later arrival time instead of measurement can overstate that count."
@@ -918,6 +943,11 @@
           "name": "rolling_at_issue",
           "path": "proofs/Streaming.lean",
           "scope": "Any rank computed from the retained suffix of answers available at issuance is independent of future labels."
+        },
+        {
+          "name": "partition_rank",
+          "path": "proofs/Streaming.lean",
+          "scope": "A retained item with k−1 items on its lower side and all others on its upper side has rank k, allowing ties."
         },
         {
           "name": "band_history_bounds",
@@ -1264,6 +1294,8 @@
       "tests": [
         "tests/online_gaussian.rs",
         "benchmarks/tests/online_gaussian_reference.rs",
+        "benchmarks/tests/stream_reference.rs",
+        "benchmarks/tests/stream_reference/changes/blend.rs",
         "benchmarks/tests/stream_reference/changes/compare.rs"
       ],
       "theorems": [
@@ -1281,6 +1313,21 @@
           "name": "common_sensor_likelihood",
           "path": "proofs/Streaming.lean",
           "scope": "Multiplying both class weights by the same positive likelihood preserves their ordering and normalized probabilities."
+        },
+        {
+          "name": "equal_blend",
+          "path": "proofs/Streaming.lean",
+          "scope": "Averaging the Gaussian and frequency probabilities before scoring saves one quarter of their squared disagreement compared with averaging their Brier losses."
+        },
+        {
+          "name": "blend_minimum",
+          "path": "proofs/Streaming.lean",
+          "scope": "For the Gaussian and frequency mixture, the clipped coefficient minimizes the regularized quadratic on past answers within the allowed range."
+        },
+        {
+          "name": "blend_resume",
+          "path": "proofs/Streaming.lean",
+          "scope": "Two ordered segments of the mixture training data contribute the same sums as one segment, with the penalty included only once."
         }
       ],
       "checks": [

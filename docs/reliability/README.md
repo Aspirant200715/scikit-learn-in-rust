@@ -43,3 +43,9 @@ fixtures at that date; regenerating the index does not rerun them.
 Record a fresh dated log and update the associated mappings to publish
 new outcomes. See [coverage](../coverage.md) for option boundaries and
 [scaling](../scaling.md) for how to read the memory measurements.
+
+For the streaming experiments, start with the [one-row checks](runs/online-2026-12-15.txt)
+and the [benchmark notes](../streams/online.md). Some checks cover metrics
+or order statistics rather than an estimator, so they appear in the log
+without adding an import to the dashboard. The [field guide](../streams/README.md#which-readings-count)
+explains when the different forecast comparisons start.

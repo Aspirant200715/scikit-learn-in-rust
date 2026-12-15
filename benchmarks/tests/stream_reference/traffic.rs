@@ -1,4 +1,4 @@
-//! Extend the independent reference with a third feature. Search the whole
+//! Extend the SGDRegressor reference with a third feature. Search the whole
 //! contiguous segment; the native implementation keeps a short time queue.
 use super::{Example, Observation, Reference, close};
 use pyo3::prelude::*;

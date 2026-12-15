@@ -1,6 +1,6 @@
-//! After checking both component histories against the original readings,
-//! join the questions by their recorded clock. Fit scikit-learn Ridge from
-//! scratch for each prediction instead of using the Rust running sums.
+//! Join the checked GaussianNB and recent-frequency forecasts by their
+//! recorded issue clock. Refit scikit-learn Ridge for each prediction
+//! instead of using the Rust running sums.
 use super::{PyDict, Value, close};
 use numpy::ToPyArray;
 use pyo3::prelude::*;

@@ -1,5 +1,5 @@
-//! Independently construct the list of group endpoints. Ask scikit-learn
-//! for one vector of predictions before releasing each group of labels.
+//! Independently construct the group endpoints. Ask scikit-learn's
+//! SGDRegressor for predictions before releasing each group of labels.
 use super::{Matrix, Reference, Signal, Vector, close};
 use numpy::{IntoPyArray, PyReadonlyArray1};
 use pyo3::prelude::*;
