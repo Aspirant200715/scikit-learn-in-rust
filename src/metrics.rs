@@ -1,5 +1,6 @@
 //! Pairwise kernels, classification and regression scores. `native` is available in both configurations.
 //! `full` also retains the original FerroLearn metric signatures at module level.
+mod average_precision;
 mod binary_calibration;
 mod classification_stats;
 pub(crate) mod deviance;
@@ -12,6 +13,7 @@ pub use ferrolearn_metrics::*;
 pub use native::*;
 
 pub mod native {
+    pub use super::average_precision::average_precision_score;
     pub use super::binary_calibration::{BinaryCalibration, ReliabilityBin, brier_score_loss};
     pub use super::classification_stats::ClassificationStats;
     pub use super::deviance::{
