@@ -768,7 +768,8 @@ function onlineTimings(files) {
     ap:'Average precision', log_loss:'Log loss', levels:'Discrete ranking',
     summary:'Regression checks', repeat:'Regression checks · repeat',
     direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat',
-    gaussian:'GaussianNB loop', likelihood:'GaussianNB score staging'
+    gaussian:'GaussianNB loop', likelihood:'GaussianNB score staging',
+    constant:'GaussianNB constant sensors'
   };
   const menu = el('timing-group'), kind = el('timing-kind'), slider = el('timing-index');
   const experiments = [];

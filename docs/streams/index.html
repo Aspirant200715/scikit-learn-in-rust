@@ -181,6 +181,7 @@
           <div>Twice<span></span><output for="likelihood"></output></div>
         </div>
         <p id="clue-cost" class="note"></p>
+        <p>What if the clue has a likelihood ratio of exactly 1? Set the slider to 1. Neither class gains ground. A sensor that always read zero during training is one example. If it suddenly reads 10,000, the two likelihoods may both be tiny. In floating-point arithmetic, adding the same huge penalty can erase the useful clues. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/online.md#when-can-a-sensor-erase-a-prediction">See the Rust example ↗</a></p>
         <p><strong>Now try the recorded questions.</strong> Gaussian naive Bayes estimates how typical each input is before a change or a repeat. It multiplies those likelihoods with each class’s prior. Two inputs here are related: the size of the last change already tells us whether anything changed.</p>
         <p id="gaussian-scope"></p>
         <div class="player">
@@ -575,6 +576,7 @@ cargo xtask streams bursts --read docs/streams/bursts.json</code></pre>
       <pre><code>cargo ml forecast cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180</code></pre>
       <p class="note">Steps count rows, not minutes. Add <code>--trace target/answers.csv</code> to see every answer. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#try-your-own-csv">Walk through the CSV ↗</a></p>
       <p>Try <code>changes</code> in place of <code>forecast</code>. Both the classifier and the running fraction predicted a change every time they were scored. Why did one have a lower Brier score? <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#will-the-next-reading-change">Work through row 13 ↗</a></p>
+      <p>Add <code>--gaussian</code> to <code>changes</code>. At row 15, the model gives a change almost no chance. Check the next line of the input. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#what-does-a-confident-mistake-cost">Inspect the cost of this mistake ↗</a></p>
       <details>
         <summary>Can I reproduce the overnight scores from observations alone?</summary>
         <p>Download the readings and their clocks. A measurement that arrives after a forecast may have been taken before it. With <code>--issued</code>, the answer must have been measured strictly after the original forecast. Otherwise it counts under <code>nonpositive_lead</code> and the model skips that update.</p>

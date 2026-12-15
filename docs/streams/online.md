@@ -653,6 +653,54 @@ neither other median below 0.97×. We kept it. The nine-class difference
 was within control variation. These timings concern computation on
 prepared rows, not the quality of the forecasts.
 
+### When can a sensor erase a prediction?
+
+Train on four identical readings and labels 0, 1, 1, 1. The two classes
+have the same mean and smoothed variance. A new reading is equally
+likely under either class, so the probability of class 1 should still
+be **3/4**. Try it with a reading that differs from every training row:
+
+```sh
+cargo run --locked --example gaussian_offset
+```
+
+With the variance floor near `2.23 × 10⁻³⁰⁸`, a reading of 0.1 after
+training on zeros contributes a log penalty of about `−2.25 × 10³⁰⁵`
+to both classes. At that magnitude, adding `ln(3)` makes no difference
+in `f64`. Even subtracting the largest score before exponentiation
+cannot recover information that is already gone.
+
+| Probe · probability of class 1 | [Earlier](https://github.com/dmoliveira/scikit-learn-in-rust/tree/9bcc8b9) | [Corrected](https://github.com/dmoliveira/scikit-learn-in-rust/tree/117934d) |
+|---|---:|---:|
+| Identical training inputs · query 0.1 | 0.500000000 | 0.750000000 |
+| Varying sensor at 0.25 · constant sensor at 0 | 0.624447919 | 0.624447919 |
+| Same signal · second sensor at 10,000 | 0.999664650 | 0.624447919 |
+| Same signal · second sensor at 100,000,000 | 0.500000000 | 0.624447919 |
+
+Cancel the common factor **before** summing log likelihoods. The
+[identity](../../proofs/Streaming.lean) `common_sensor_likelihood` checks
+that `ca/(ca+cb) = a/(a+b)` for a positive common factor and positive
+total. A sensor that is constant only within a class can still distinguish
+classes. We check the class means and scatters too, since squaring tiny
+differences can round to zero. The input and full distance must still be
+finite. A later change in a training column makes it informative again.
+
+How much did this cost? We compared the same staged scorer from the
+preceding table against the fix, using the same workloads and new trials.
+Each of the **77,824 probability vectors** and three final checkpoints
+agreed byte for byte on these varying inputs.
+
+| [Raw pairs](timing-constant.txt) | Earlier ns | Corrected ns | Throughput [Q1, Q3] | B/B control [Q1, Q3] | Faster |
+|---|---:|---:|---:|---:|---:|
+| Traffic · 2 labels | 106.03 | 110.31 | 0.942× [0.886, 0.967] | 1.013× [0.994, 1.051] | 1/8 |
+| Seed 73 · 7 labels | 1,288.69 | 1,409.10 | 0.911× [0.886, 0.944] | 1.012× [1.001, 1.035] | 0/8 |
+| Seed 73 · 9 labels | 2,486.74 | 2,648.51 | 0.933× [0.926, 0.964] | 0.990× [0.957, 1.018] | 0/8 |
+
+The fix cost throughput in 23 of 24 pairs. The same binary took different
+times here and in the preceding experiment. Compare the builds within each
+pair. These workloads measure the cost of checking for constant inputs;
+the offset example separately checks that cancellation works.
+
 ## Independent checks
 
 ```sh
@@ -735,3 +783,8 @@ variance over **all** earlier rows, floored at the smallest positive
 normal `f64`. Scikit-learn’s `partial_fit` computes the smoothing term
 on the incoming batch, which has zero variance for a singleton. Fresh
 prefix fits compare the same smoothing rule on these nonconstant data.
+For the constant-sensor check, we fitted the reference on the informative
+column alone. After each of three restarts, both Rust paths matched the
+four probes at five offsets through `10¹²` within `1e-12`. With no varying
+column, scikit-learn's smoothing would be zero, so we used the empirical
+prior as the reference for that case.

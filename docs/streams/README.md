@@ -135,6 +135,35 @@ checkpoint was **10,402 bytes**, or **3,402** with `--score-from-row 33`.
 The latter scores only the last three answered questions. The size
 difference reflects both the table and the changed score summaries.
 
+### What does a confident mistake cost?
+
+```sh
+cargo ml changes cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180 --gaussian --trace target/gaussian.csv
+```
+
+Look for `issue_row` 15. After 12 changes in 14 answers, the running
+fraction predicted `13/16 = 0.8125`. Gaussian naive Bayes gave a change
+only `4.84 × 10⁻⁹`. The reading fell from 120 to 108. That cost GaussianNB
+nearly one unit of Brier loss and `−ln(4.84 × 10⁻⁹) ≈ 19.15` nats of log
+loss **on one question**. The model only learns this label afterwards.
+
+| Practice file · 23 scored | Brier | Log loss (nats) | Confident errors |
+|---|---:|---:|---:|
+| GaussianNB | 0.56522 | 10.27682 | 13 |
+| Full history | 0.05535 | 0.24415 | 0 |
+| Online logistic SGD | 0.13608 | 0.45667 | 0 |
+
+`gaussian.scores` compares all three probabilities on the same questions.
+A confident error means assigning at most 5% to the observed outcome.
+The 36 readings are for practice. Try the [later transport comparison](#can-a-repeated-clue-make-us-too-confident)
+to see how the same methods behave on different data.
+
+Replace `--trace target/gaussian.csv` with `--save target/gaussian.json`.
+This example saved **4,098 bytes**, or **11,551** with `--recent` as
+well. The checkpoint includes the model, open question, settings and
+score summaries. It never needs to store the earlier observations.
+Repeat the same flags on resume and supply only new rows with their header.
+
 ### Replay all three feeds from CSV
 
 What if the next row arrives after a forecast, but the measurement was
@@ -724,9 +753,10 @@ shift and credits, and uses system fonts. No web server or network is needed.
 The file contains observation and timing data; keep it with your recording.
 An unscored feed shows warm-up counts instead of a zero error.
 
-The load verifier checks all three window log digests, ordered quantiles, deadlines,
+The load verifier checks window log digests, ordered quantiles, deadlines,
 elapsed time, throughput, totals, peaks and sample-weighted RMSE. It also
-[bounds pooled ranks](#can-the-window-summaries-rule-out-a-reported-percentile).
+[bounds pooled ranks](#can-the-window-summaries-rule-out-a-reported-percentile)
+and reconstructs both [simultaneous comparisons](#do-identical-programs-meet-the-same-deadlines).
 The archive check runs in the Rust benchmark tests.
 
 ```sh
@@ -1053,6 +1083,50 @@ and `common_window_span` and `paired_deadline_delta` in
 [Lean](../../proofs/Streaming.lean). These are descriptive comparisons:
 adjacent windows can be affected by the same pause.
 
+### Do identical programs meet the same deadlines?
+
+If one copy wakes just a few milliseconds later, it can miss a deadline
+even when both models make the same prediction. Try this offline:
+
+```sh
+cargo xtask streams together --read docs/streams/together --expect-pair docs/streams/borrowed-paired.json
+# Optional two-minute exercise: run your own build three times side by side.
+cargo xtask streams together --record target/three-clocks --output target/three-clocks.json
+```
+
+The [two-hour study](https://github.com/dmoliveira/scikit-learn-in-rust/issues/106)
+uses the [two binaries from the short benchmark](../../benchmarks/fixtures/README.md#fifth-iteration-borrow-the-input-row-too).
+Worker [A](together/a/windows.jsonl) prepares a matrix and vector.
+[B](together/b/windows.jsonl) borrows a row and uses a scalar label.
+[C](together/c/windows.jsonl) is a second process running B's executable.
+We assigned the roles before launch. For a fresh comparison pass
+`--baseline PATH_A --candidate PATH_B --window-seconds 300` when recording.
+Use local release executables of `sklearn-bench` that support `streams soak`.
+On the original host we also used `--expect-pair` to require the exact
+binary hashes from the earlier benchmark. A rebuild may have different bytes.
+
+Each worker offers 1,000 rows/s, in groups of 20. All 24 windows per
+process are saved. The [comparison](together/comparison.json) uses
+**windows 2–23** for all three, giving each worker 6,600,000 offers.
+The first and last windows are always excluded from matching. The start
+times must be within two seconds and the end times within one second of
+each process's schedule. All three windows must overlap.
+
+Count every late completion and dropped offer. Compare the **total**
+misses B minus A. Put C minus B alongside it. If only B has an extra
+group of 20 drops, B minus A increases by 20 and C minus B decreases by
+20. The two changes share B, so they cannot serve as independent trials.
+See `three_way_overlap` and `shared_candidate_totals` in
+[Lean](../../proofs/Streaming.lean). The [interactive chart](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#together-panel)
+also shows the paired p99 changes and their bin bounds.
+
+Collection, longer load runs and builds shared this machine. A late row
+updates the model; a dropped row does not advance the synthetic stream.
+After different drop counts, two workers can be at different examples
+even in the same second. `--read` checks every window against its own
+completed prefix. Memory figures use all windows, including the two
+excluded from matching. A flat median alone cannot rule out a leak.
+
 ### Is waiting the bottleneck?
 
 The [short scheduling experiment](https://github.com/dmoliveira/scikit-learn-in-rust/issues/58)
@@ -1318,6 +1392,8 @@ cargo xtask streams traffic target/streams/preview --output target/streams/previ
 cargo xtask streams horizon target/streams/preview --output target/streams/preview/horizon.json
 cargo xtask streams intervals target/streams/preview --output target/streams/preview/intervals.json
 cargo xtask streams changes target/streams/preview --output target/streams/preview/changes.json
+cargo xtask streams recent target/streams/preview --output target/streams/preview/recent.json
+cargo xtask streams gaussian target/streams/preview --output target/streams/preview/gaussian.json
 SKLEARN_STREAM_PREVIEW=target/streams/preview cargo xtask reference stream_reference
 ```
 
@@ -1331,7 +1407,9 @@ observations. The optional `holdout` and `traffic` commands need targets
 issued from minutes 54 and 180 respectively. `horizon` starts at minute
 240 and can report pending forecasts before any are resolved. `intervals`
 and `changes` start at minute 300. The former needs 19 answers per feed
-for calibration; the latter needs 12 earlier labels. Earlier
+for calibration; the latter needs 12 earlier labels. `recent` needs
+minute 420 and `gaussian` needs minute 450. Leave out studies whose
+first issue minute the preview has not yet reached. Earlier
 `--from-minute` cutoffs are for development only. The reference check tests
 each file when present. Only a completed run supplies final manifests and pooled
 percentiles.
