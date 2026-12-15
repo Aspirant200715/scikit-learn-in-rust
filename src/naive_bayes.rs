@@ -134,7 +134,8 @@ impl GaussianNB {
         self.groups.get(&label).map_or(0, StandardScaler::count)
     }
 
-    fn scoring(&self) -> (f64, Option<impl Fn(usize) -> bool>) {
+    #[inline]
+    fn smoothing(&self) -> (f64, bool) {
         // All columns share a count, so only divide the largest scatter.
         let scatter = self.all.scatter();
         let mut has_zero = false;
@@ -143,21 +144,23 @@ impl GaussianNB {
             largest.max(s)
         });
         let epsilon = (1e-9 * (largest / self.count() as f64)).max(f64::MIN_POSITIVE);
-        let constant = has_zero.then(|| {
-            // Squaring tiny differences can underflow. Check all candidate
-            // columns once; only recheck individually if some disagree.
-            let shared = |j| {
-                self.groups
-                    .values()
-                    .all(|g| g.scatter()[j] == 0. && g.mean()[j] == self.all.mean()[j])
-            };
-            let all_shared = scatter
-                .iter()
-                .enumerate()
-                .all(|(j, &s)| s != 0. || shared(j));
-            move |j| scatter[j] == 0. && (all_shared || shared(j))
-        });
-        (epsilon, constant)
+        (epsilon, has_zero)
+    }
+
+    fn constant_columns(&self) -> impl Fn(usize) -> bool {
+        // Squaring tiny differences can underflow. Check all candidate
+        // columns once; only recheck individually if some disagree.
+        let scatter = self.all.scatter();
+        let shared = |j| {
+            self.groups
+                .values()
+                .all(|g| g.scatter()[j] == 0. && g.mean()[j] == self.all.mean()[j])
+        };
+        let all_shared = scatter
+            .iter()
+            .enumerate()
+            .all(|(j, &s)| s != 0. || shared(j));
+        move |j| scatter[j] == 0. && (all_shared || shared(j))
     }
 
     // Borrowed predictions accumulate log variances here; batches precompute
@@ -219,16 +222,41 @@ impl GaussianNB {
         if x.iter().any(|v| !v.is_finite()) {
             return Err("X must be finite");
         }
-        let (epsilon, constant) = self.scoring();
-        let scores = self.groups.values().map(|g| {
+        // Choose the likelihood loop once per row, before walking the classes.
+        let (epsilon, has_zero) = self.smoothing();
+        if has_zero {
+            let constant = self.constant_columns();
+            return self.score_row(out, |g| {
+                let mut log_var = 0.;
+                let d = Self::distance(
+                    x,
+                    g.mean(),
+                    g.variances().map(|v| v + epsilon),
+                    Some(&constant),
+                    |v| log_var += v.ln(),
+                );
+                (log_var, d)
+            });
+        }
+        self.score_row(out, |g| {
             let mut log_var = 0.;
-            let d = Self::distance(
-                x,
-                g.mean(),
-                g.variances().map(|v| v + epsilon),
-                constant.as_ref(),
-                |v| log_var += v.ln(),
-            );
+            let mut d = 0.;
+            for ((&a, &b), v) in x.iter().zip(g.mean()).zip(g.variances()) {
+                let v = v + epsilon;
+                log_var += v.ln();
+                d += (a - b).powi(2) / v;
+            }
+            (log_var, d)
+        })
+    }
+
+    fn score_row(
+        &self,
+        out: &mut [f64],
+        terms: impl Fn(&StandardScaler) -> (f64, f64),
+    ) -> Result<()> {
+        let scores = self.groups.values().map(|g| {
+            let (log_var, d) = terms(g);
             (g.count() as f64).ln() - 0.5 * log_var - 0.5 * d
         });
         // Stage small class sets on the stack so a late overflow leaves
@@ -257,7 +285,8 @@ impl GaussianNB {
 
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
         check(x, self.all.mean().len())?;
-        let (epsilon, constant) = self.scoring();
+        let (epsilon, has_zero) = self.smoothing();
+        let constant = has_zero.then(|| self.constant_columns());
         let constant = constant.as_ref();
         let params: Vec<_> = self
             .groups
