@@ -424,6 +424,18 @@ one accepted observation, checks the clocks and counts, and reconstructs
 the scores and bins. A single night of related readings does not establish
 how well a forecast will work elsewhere.
 
+We [posted the first probabilities](https://github.com/dmoliveira/scikit-learn-in-rust/issues/80#issuecomment-7720798777)
+using the 703 polls through minute 300. The traffic classifier gave an
+82.40% chance of change. Row 202 repeated **36 vehicles/hour**, measured
+44.146 seconds after issue. For bikes the probability was 23.08%. Row
+302 repeated **1,049 bikes**, measured 42.922 seconds after issue. These
+are two individual outcomes. Use the entire later period for comparison.
+
+```sh
+cargo ml changes docs/streams/series/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 201
+cargo ml changes docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301
+```
+
 ### How wide should a forecast be?
 
 Predict 60 with a radius of 12. The interval is 48–72. If we observe
@@ -487,6 +499,7 @@ cargo xtask streams view docs/streams/capture --output target/replay.html
 cargo xtask streams drift
 cargo xtask streams drift --repeat-seeds
 cargo xtask streams drift --batches
+cargo xtask streams drift --alarms
 cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 ```
 
@@ -496,8 +509,8 @@ all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
 [forecast bands](intervals.json), [change probabilities](changes.json),
-[drift windows](drift.json) and
-[repeated draws](drift-seeds.json) and [delivery schedules](drift-batches.json)
+[drift windows](drift.json), [repeated draws](drift-seeds.json),
+[delivery schedules](drift-batches.json) and [reset decisions](drift-alarms.json)
 to the saved results (absolute tolerance
 `1e-9` for model outputs). It also reproduces the development scores and
 checks the standalone, paired and control trials for the dense optimizations.
@@ -668,6 +681,60 @@ to know the result: with groups of 256, the score at 384 rows cannot
 be computed until row 512 after the flip. This experiment measures the
 cost of waiting for labels in forecast error, separately from the
 [time to process them](../../benchmarks/fixtures/README.md).
+
+### Is it time to start over?
+
+The previous experiments knew where to look for a change. What could
+we do with just the errors as they arrive? We [fixed this rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/87)
+before measuring it. Use rate 0.05 and start monitoring after 512 answers.
+For each disjoint group of 16, take the RMSE of the predictions made
+**before** each update. If two consecutive groups both exceed 0.04,
+discard the fitted model. Predict zero on the next row and learn from
+that row onward. No second reset and no replay of the triggering answers.
+
+```sh
+cargo xtask streams drift --alarms
+cargo test --locked -p sklearn-bench --test alarm_replay -- --nocapture
+cargo xtask reference alarm_replay
+```
+
+The four streams share the same random numbers for each seed from 1,000
+through 1,031. After row 1,024, either reverse the slope instantly, change
+it linearly from +2 to −2 over 256 rows, multiply the noise by ten for
+64 rows without changing the slope, or change nothing. We compare all
+32 pairs in each case. The first row of the table is the primary test.
+
+| Rows 1,025–1,280 | Continue RMSE | Reset RMSE | Paired Δ [quartiles] | Lower / higher / tied |
+|---|---:|---:|---:|---:|
+| Abrupt | 0.81059 | 0.78436 | −0.02570 [−0.04569, −0.01633] | 31 / 1 / 0 |
+| Gradual | 0.44797 | 0.40292 | −0.04198 [−0.05132, −0.03661] | 32 / 0 / 0 |
+| Noise only | 0.05814 | 0.42442 | +0.36657 [+0.36338, +0.36900] | 0 / 32 / 0 |
+| Stable | 0.01172 | 0.01172 | 0 [0, 0] | 0 / 0 / 32 |
+
+These are medians. Subtract within each seed before summarizing the
+differences. The alarm fired at row **1,056** in every reversal and
+in **all 32 noise bursts**. The latter were false alarms: the optimal
+slope was still +2. There were no early signals and no alarms in the
+stable stream. On the last 256 rows, both policies had median RMSE
+0.01177 in each case. The largest absolute difference within a pair
+in that final period was below `3e-7`.
+
+Try seed **1,008** in the [interactive experiment](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#drift).
+Even with an abrupt reversal, starting over raised RMSE from 0.81012 to
+0.82072. Then switch to noise only. The first two high groups look like
+a reason to act, but abandoning a useful model imposes a much larger
+cost. A signal tells us predictions got worse, not why.
+
+The [recording](drift-alarms.json) gives the alarm, delay when applicable,
+paired scores and the first 48 monitoring windows per draw. A separate
+scalar calculation found all 128 alarm decisions offline, then refit
+only on the suffix after each signal. The worst difference over 524,288
+predictions and their targets was `1.34e-15` or less. For seeds 1,000
+and 1,031, scikit-learn independently checked the learning clocks and
+next predictions at 16-row boundaries. [`alarm_prefix` and `post_alarm_labels`](../../proofs/Streaming.lean)
+check that future windows cannot move an existing alarm and the first
+replacement prediction has no post-alarm labels. The results concern
+this synthetic rule and noise distribution.
 
 ## Load and memory
 

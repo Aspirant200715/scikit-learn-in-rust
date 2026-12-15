@@ -53,6 +53,8 @@ cargo xtask streams bench --output target/before.json
 cargo xtask streams bench --compare target/before.json --require-equivalent --output target/after.json
 cargo xtask streams bench --compare target/before.json --eta 0.1
 cargo xtask streams drift --repeat-seeds
+cargo xtask streams drift --batches
+cargo xtask streams drift --alarms
 cargo xtask streams sparse
 ```
 
@@ -67,7 +69,11 @@ checks it on later forecasts. `cargo xtask streams traffic` compares
 a five-minute lookback with the original features on the same later traffic
 targets from minute 180. `cargo xtask streams horizon` tests a different
 target: traffic and bike readings measured 300–390 seconds after issuance,
-scoring issues from minute 240. `cargo xtask streams paired` runs a
+scoring issues from minute 240. `cargo xtask streams intervals` and
+`cargo xtask streams changes` evaluate forecast bands and change
+probabilities from minute 300. `cargo xtask streams drift --alarms`
+tests the cost of starting over after two high-error windows, including
+false alarms. `cargo xtask streams paired` runs a
 same-build control; pass `--baseline` with the path to an earlier
 `sklearn-bench` release executable to alternate two builds.
 

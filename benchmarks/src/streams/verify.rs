@@ -76,6 +76,10 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             serde_json::to_value(drift::batches::study()?)?,
         ),
         (
+            root.join("drift-alarms.json"),
+            serde_json::to_value(drift::alarms::study()?)?,
+        ),
+        (
             root.join("holdout.json"),
             serde_json::to_value(replay::holdout::archive(&capture)?)?,
         ),
@@ -119,7 +123,7 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     soak::bursts::archive(root)?;
     super::sparse::archive(root)?;
     println!(
-        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, change classification, drift by seed, three load reports, matched windows, wait policies, bursts and dense and sparse optimization studies"
+        "Verified three forecast streams and CSV exports, rate selection, traffic lookback, five-minute warning, forecast bands, change classification, drift by seed, delivery and reset policy, three load reports, matched windows, wait policies, bursts and dense and sparse optimization studies"
     );
     Ok(())
 }

@@ -4949,6 +4949,7 @@
         "src/linear_model/stochastic.rs"
       ],
       "tests": [
+        "benchmarks/tests/alarm_replay.rs",
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/stream_reference.rs",
         "benchmarks/tests/stream_reference/horizon.rs",
@@ -5035,6 +5036,16 @@
         },
         {
           "path": "proofs/Streaming.lean",
+          "name": "alarm_prefix",
+          "scope": "Once two consecutive completed windows have crossed the error threshold, later windows cannot move the first alarm."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "post_alarm_labels",
+          "scope": "After a reset at the end of a monitoring window, the first new prediction has no post-alarm labels; each later prediction has one more."
+        },
+        {
+          "path": "proofs/Streaming.lean",
           "name": "lookback_pruning",
           "scope": "Removing traffic readings older than 390 seconds preserves the ordered list of candidates for each later five-minute lookback."
         },
@@ -5104,6 +5115,16 @@
           "options": "Ordered, inverse scaling, average from sample three. Reload the Rust fitted state between 16 singleton updates and compare four predictions and the clock after each update.",
           "command": "cargo xtask reference solver_reference",
           "report": "docs/reliability/runs/sgd-resume-2026-12-15.txt"
+        },
+        {
+          "test": "sgd_before_and_after_reset_at_each_window_boundary",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 16384,
+          "options": "Two seeds × four streams of 2,048 rows. Check sample clocks and next predictions at 16-row boundaries, including a fresh fit strictly after the first alarm.",
+          "command": "cargo xtask reference alarm_replay",
+          "report": "docs/reliability/runs/sgd-alarms-2026-12-15.txt"
         }
       ],
       "benchmarks": [

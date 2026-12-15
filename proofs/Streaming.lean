@@ -472,6 +472,46 @@ theorem paired_loss_totals (losses : List (Int × Int)) :
     simp only [List.map_cons, List.sum_cons, ih]
     omega
 
+-- Boolean observations here are threshold decisions on *completed*
+-- non-overlapping windows. Count from zero until the second high window.
+def firstAlarm (previous : Bool) : List Bool → Option Nat
+  | [] => none
+  | high :: tail =>
+      if previous && high then some 1
+      else (firstAlarm high tail).map Nat.succ
+
+-- Once the signal is visible, appending any future outcomes cannot
+-- change either its existence or its time.
+theorem alarm_prefix (past future : List Bool) (previous : Bool) (atWindow : Nat)
+    (h : firstAlarm previous past = some atWindow) :
+    firstAlarm previous (past ++ future) = some atWindow := by
+  induction past generalizing previous atWindow with
+  | nil => simp [firstAlarm] at h
+  | cons high tail ih =>
+    simp only [List.cons_append, firstAlarm] at h ⊢
+    by_cases triggered : (previous && high) = true
+    · simp only [ite_eq_left triggered] at h ⊢
+      exact h
+    · simp only [ite_eq_right triggered] at h ⊢
+      cases found : firstAlarm high tail with
+      | none => simp [found] at h
+      | some pos =>
+        rw [ih high pos found]
+        rwa [found] at h
+
+-- With 512 warm-up answers, window k (one-based) ends at row 512+16k.
+-- A model discarded after the alarm cannot use either triggering
+-- window to train its replacement. For the first subsequent prediction
+-- there are no post-alarm labels at all.
+theorem post_alarm_labels (k row : Nat) (later : 512 + 16*k < row) :
+    let alarm := 512 + 16*k
+    (List.range (row - 1) |>.drop alarm).length = row - 1 - alarm ∧
+    (row - 1 - alarm = 0 ↔ row = alarm + 1) := by
+  dsimp
+  constructor
+  · simp only [List.length_drop, List.length_range]
+  · omega
+
 -- Symmetric 90% band: pay for width and for distance outside the band.
 -- Use the same integer millionths as for the rounded absolute errors.
 def bandScore (r : Int) (errors : List Int) :=

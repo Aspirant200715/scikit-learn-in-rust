@@ -778,11 +778,22 @@
           "status": "passed",
           "test": "averaged_regression_after_each_snapshot",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference alarm_replay",
+          "date": "2026-12-15",
+          "options": "Two seeds × four streams of 2,048 rows. Check sample clocks and next predictions at 16-row boundaries, including a fresh fit strictly after the first alarm.",
+          "report": "docs/reliability/runs/sgd-alarms-2026-12-15.txt",
+          "samples": 16384,
+          "status": "passed",
+          "test": "sgd_before_and_after_reset_at_each_window_boundary",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "linear_model",
       "name": "SGDRegressor",
       "tests": [
+        "benchmarks/tests/alarm_replay.rs",
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/stream_reference.rs",
         "benchmarks/tests/stream_reference/horizon.rs",
@@ -866,6 +877,16 @@
           "name": "batch_missing_labels",
           "path": "proofs/Streaming.lean",
           "scope": "When n labels arrive together, the predictions in that group lack a total of n(n−1)/2 previous labels relative to immediate feedback."
+        },
+        {
+          "name": "alarm_prefix",
+          "path": "proofs/Streaming.lean",
+          "scope": "Once two consecutive completed windows have crossed the error threshold, later windows cannot move the first alarm."
+        },
+        {
+          "name": "post_alarm_labels",
+          "path": "proofs/Streaming.lean",
+          "scope": "After a reset at the end of a monitoring window, the first new prediction has no post-alarm labels; each later prediction has one more."
         },
         {
           "name": "lookback_pruning",

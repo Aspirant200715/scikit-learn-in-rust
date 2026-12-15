@@ -477,6 +477,50 @@ function compareDelivery({schedules, warmup, shift_after: flip, window: size}) {
   return render;
 }
 
+function compareResets({scenarios, warmup, shift_after: shift, threshold, window: size}) {
+  const panel = el('alarm-panel'), scenario = el('alarm-case'), seed = el('alarm-seed');
+  const slider = el('alarm-block'), jump = el('alarm-jump');
+  for (const d of scenarios[0].draws) seed.add(new Option(`Seed ${d.seed}`, d.seed));
+  const study = () => scenarios.find(s => s.regime === scenario.value);
+  const draw = () => study().draws.find(d => d.seed === Number(seed.value));
+  function render() {
+    if (!panel.open) return;
+    const d = draw(), i = Number(slider.value) - 1;
+    const xs = d.windows.map((_, j) => warmup + (j + 1) * size);
+    const [keep, reset] = d.windows[i];
+    const series = [1, 0].map(k => d.windows.map(p => p[k]));
+    chart('alarm-plot', xs, [...series, xs.map(() => threshold)],
+      {label: x => `Row ${x}`, cursor:i, log:true});
+    text('alarm-row', `Row ${number(xs[i])}`);
+    const message = d.alarm === xs[i] ? 'Second high group. The reset takes effect next row.'
+      : d.alarm && xs[i] > d.alarm ? 'The replacement has been learning since the signal.'
+      : keep > threshold ? 'One high group. Wait for the next 16 answers.' : 'Below or at the threshold.';
+    text('alarm-current', `Rows ${number(xs[i]-size+1)}–${number(xs[i])}: reset ${number(reset,4)}, continue ${number(keep,4)}. ${message}`);
+  }
+  function choose() {
+    const s = study(), d = draw();
+    slider.max = d.windows.length;
+    slider.value = ((d.alarm ?? shift + 2*size) - warmup) / size;
+    jump.disabled = !d.alarm || d.alarm > warmup + size*d.windows.length;
+    el('alarm-scores').replaceChildren();
+    for (const k of [1, 0]) {
+      row('alarm-scores', [k ? 'Reset' : 'Continue', number(d.after[k],5), number(d.end[k],5)], k);
+    }
+    const outcome = !d.alarm ? 'No alarm. Both policies made identical predictions.'
+      : d.false_alarm ? `False alarm at row ${number(d.alarm)}. The slope was unchanged.`
+      : `Alarm at row ${number(d.alarm)}, after ${d.delay} answers under the changing rule.`;
+    text('alarm-outcome', outcome);
+    text('alarm-total', `Across ${s.draws.length} seeds, resetting lowered RMSE over rows 1,025–1,280 in ${s.after.lower}, raised it in ${s.after.higher} and tied in ${s.after.tied}. Median paired change: ${number(s.after.delta[1],5)}. False alarms: ${s.false_alarms}. No signal: ${s.missing}.`);
+    render();
+  }
+  panel.hidden = false;
+  panel.ontoggle = slider.oninput = render;
+  scenario.onchange = seed.onchange = choose;
+  jump.onclick = () => { slider.value = (draw().alarm - warmup) / size; render(); };
+  choose();
+  return render;
+}
+
 function loadTest(runs) {
   const metrics = {
     memory: w => w.end_bytes / 2 ** 20,
@@ -642,16 +686,16 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
   compareTrials({short, long, heavy, burst});
-  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes), drift(shift), compareDelivery(batches), loadTest({
+  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   })];

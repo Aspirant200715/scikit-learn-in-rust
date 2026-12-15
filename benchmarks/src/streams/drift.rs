@@ -5,6 +5,7 @@ use sklearn_bench::online::{Learner, RATE, SEED, SHIFT, Signal, WARMUP};
 const BLOCK: usize = 64;
 const THRESHOLD: f64 = 0.04;
 
+pub(super) mod alarms;
 pub(super) mod batches;
 pub(super) mod replicates;
 

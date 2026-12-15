@@ -204,6 +204,9 @@ enum Command {
         /// Hold labels until each group is complete. Compare five delivery schedules.
         #[arg(long, conflicts_with = "repeat_seeds")]
         batches: bool,
+        /// Compare a single error-triggered reset with continuous learning in four scenarios.
+        #[arg(long, conflicts_with_all = ["repeat_seeds", "batches"])]
+        alarms: bool,
         /// Save the diagnostic to a new JSON file instead of printing it.
         #[arg(long)]
         output: Option<PathBuf>,
@@ -293,6 +296,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             rate,
             output,
         } => verify::preview(&capture, &paced, rate, &output),
+        Command::Drift {
+            output,
+            alarms: true,
+            ..
+        } => drift::alarms::run(output.as_deref()),
         Command::Drift {
             output,
             batches: true,

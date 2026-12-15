@@ -3,6 +3,7 @@ use anyhow::{Error, Result};
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use sklearn_rust::linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate, SgdRegressorFit};
 
+pub mod alarms;
 pub mod delivery;
 pub mod sparse;
 
@@ -40,11 +41,15 @@ impl Signal {
             -1.
         };
         self.row += 1;
-        let u = self.rng.random_range(-1.0..1.);
-        let v = self.rng.random_range(-1.0..1.);
-        let noise = self.rng.random_range(-0.02..0.02);
+        let ([u, v], noise) = inputs(&mut self.rng);
         ([u, v], 0.25 + sign * 2. * u - 0.5 * v + noise)
     }
+}
+
+fn inputs(rng: &mut StdRng) -> ([f64; 2], f64) {
+    let u = rng.random_range(-1.0..1.);
+    let v = rng.random_range(-1.0..1.);
+    ([u, v], rng.random_range(-0.02..0.02))
 }
 
 /// The snapshot is an independent copy taken after exactly `warmup` labels.

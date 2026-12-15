@@ -282,6 +282,37 @@
         <p id="batch-result"></p>
         <p class="note">The models have exactly the same weights after each delivery. Predictions already made cannot benefit from those updates. Try moving the first delivery from 64 to 32: now the rule flips halfway through a tray. Recovery counts predictions since the flip, even if the scores became available later. <a href="drift-batches.json" download>All five schedules ↓</a></p>
       </details>
+      <details id="alarm-panel" hidden>
+        <summary>Does a big miss mean we should start over?</summary>
+        <p>After warm-up, check every 16 answers. If the last two groups both had RMSE above 0.04, discard the model once. Its replacement starts at zero on the <b>next</b> row. Try a sudden reversal, then a brief burst of noise. Can the alarm tell them apart?</p>
+        <div class="controls">
+          <label>After row 1,024
+            <select id="alarm-case">
+              <option value="abrupt">Sudden reversal</option>
+              <option value="gradual">Gradual reversal</option>
+              <option value="noise">Brief noise spike</option>
+              <option value="stable">No change</option>
+            </select>
+          </label>
+          <label>Same random inputs <select id="alarm-seed"></select></label>
+        </div>
+        <p class="key"><b>Reset once</b><i>Continue</i><span>Threshold</span>RMSE · log scale</p>
+        <svg id="alarm-plot" role="img" aria-label="Prediction errors with and without a reset across 16-answer groups through row 1,280"></svg>
+        <div class="player">
+          <button id="alarm-jump" type="button">To alarm</button>
+          <input id="alarm-block" type="range" aria-label="Last answer in this group" min="1" max="1" value="1">
+          <output id="alarm-row" for="alarm-block"></output>
+        </div>
+        <p id="alarm-current" aria-live="polite"></p>
+        <table>
+          <caption>Selected seed · RMSE across 256 rows</caption>
+          <thead><tr><th>Policy</th><th>1,025–1,280</th><th>1,793–2,048</th></tr></thead>
+          <tbody id="alarm-scores"></tbody>
+        </table>
+        <p id="alarm-outcome"></p>
+        <p id="alarm-total"></p>
+        <p class="note">We counted a signal as false when the slope had not changed. These examples use one rule and one noise distribution. The 32 paired draws include every missed and false alarm. <a href="drift-alarms.json" download>All four experiments ↓</a></p>
+      </details>
     </section>
 
     <!-- end offline lesson -->
