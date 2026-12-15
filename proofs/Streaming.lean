@@ -442,4 +442,15 @@ theorem row_step_at (row : List (Nat × Int)) (step : Int)
       rw [ih _ unique.2 later]
       simp [other]
 
+-- For a flow measurement covering the previous 300 seconds, a target
+-- measured 300–390 seconds after issuance has its whole measurement
+-- interval at or after issue. Delay in publication cannot change this.
+theorem future_flow_window (issued measured received : Int)
+    (early : 300000 ≤ measured - issued)
+    (late : measured - issued ≤ 390000)
+    (arrival : measured ≤ received) :
+    issued ≤ measured - 300000 ∧ measured - 300000 ≤ issued + 90000 ∧
+    measured - issued ≤ received - issued := by
+  omega
+
 end Streaming

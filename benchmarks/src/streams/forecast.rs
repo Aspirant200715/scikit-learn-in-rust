@@ -14,7 +14,7 @@ impl Feed {
         if self == Self::Weather { 3 } else { 1 }
     }
 
-    fn contiguous(self, gap_s: i64) -> bool {
+    pub(super) fn contiguous(self, gap_s: i64) -> bool {
         if self == Self::Weather {
             gap_s == 360
         } else {

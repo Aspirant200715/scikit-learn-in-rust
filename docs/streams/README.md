@@ -20,6 +20,7 @@ cargo xtask streams pairs docs/streams/paired.json
 cargo xtask streams sparse
 cargo xtask streams holdout
 cargo xtask streams traffic
+cargo xtask streams horizon
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`
@@ -78,6 +79,42 @@ which labels train the model or which rate is selected. A longer lead can
 also select different conditions. For traffic, the reported flow covers
 five minutes, part of which may have elapsed before the forecast.
 
+### Forecast far enough ahead to act
+
+If the next reading usually arrives too soon, can we learn a **different
+target**? `cargo xtask streams horizon` uses accepted traffic and bike
+observations and the original forecast issue times. We [fixed the
+rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/64)
+before scheduled minute 240. This is an offline experiment.
+
+For an issue at 10:00:00, ignore measurements before 10:05:00. Use the
+first reading at or after 10:05:00 if measured by 10:06:30, including
+either endpoint. A 10:04:58 reading arriving at 10:05:12 is too early.
+A 10:05:30 reading qualifies even if we receive it at 10:06:40. For
+traffic, the five minutes of flow ending at 10:05:30 are all after the
+forecast, unlike a next-reading target.
+
+- Keep the original two features and predict the change from the current
+  reading. Use rate 0.05 throughout and freeze a copy after 12 updates.
+  Several other forecasts can already be in flight without a frozen
+  prediction. They train on resolution but never enter the comparison.
+- At each accepted observation resolve eligible forecasts oldest first.
+  Score the predictions saved at issue, then update with those saved
+  inputs. Only then issue the next prediction. If the first measurement
+  after five minutes is beyond 390 seconds, expire the forecast. Gaps
+  over 180 seconds clear pending forecasts and reset the change feature
+  before any matches. Retain the learned weights. Outstanding issues at
+  the end stay pending.
+- Use **only issues from minute 240 onward** for MAE and RMSE. Each
+  scored forecast counts once. Several can share a measurement, so the
+  [export](horizon.json) gives both the number scored and the number of
+  distinct answers. Inspect all issues, including expired, gap and pending
+  cases. A missing score means there were no comparable answers.
+
+This task has its own delayed labels. Compare the three methods *within*
+it. Differences from the next-reading scores combine the change in
+forecast horizon, the available targets and the period being scored.
+
 ### A five-minute traffic feature
 
 Fintraffic reports a rolling five-minute flow. Adjacent readings overlap.
@@ -119,7 +156,8 @@ cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 [manifest](capture/manifest.json), validates poll order and reconstructs
 all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
-[rate choices](holdout.json), [traffic experiment](traffic.json), [drift windows](drift.json) and
+[rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
+[drift windows](drift.json) and
 [repeated draws](drift-seeds.json) to the saved results (absolute tolerance
 `1e-9` for model outputs). It also reproduces the development scores and
 checks the standalone, paired and control trials for the dense optimizations.
@@ -159,7 +197,9 @@ separates early, crossing and later predictions. `prefix_selection` checks
 the MAE decision on equal-length prefixes. `forecast_group_cost` shows why
 the two groups account for the full absolute error. `warning_counts` shows
 that requiring more warning cannot increase coverage and substituting
-arrival for measurement time cannot decrease it. `lookback_pruning`
+arrival for measurement time cannot decrease it. `future_flow_window`
+checks the time bounds for a five-minute interval ending 300–390 seconds
+after issue. `lookback_pruning`
 checks that discarding timestamps older than 390 seconds preserves every
 later candidate in order. `scheduled_accounting` partitions
 offered rows into on-time, late and dropped. `load_window_folding` shows
@@ -412,6 +452,7 @@ cargo xtask streams preview --capture target/streams/new --paced target/streams/
 cargo xtask streams view target/streams/preview --output target/preview.html
 cargo xtask streams holdout target/streams/preview --output target/streams/preview/holdout.json
 cargo xtask streams traffic target/streams/preview --output target/streams/preview/traffic.json
+cargo xtask streams horizon target/streams/preview --output target/streams/preview/horizon.json
 SKLEARN_STREAM_PREVIEW=target/streams/preview cargo xtask reference stream_reference
 ```
 
@@ -422,8 +463,10 @@ warm-up, with no error estimate until all three methods share a target.
 of these prefixes, measured throughput, misses and the **worst individual
 window p99**. The counts can change with more
 observations. The optional `holdout` and `traffic` commands need targets
-issued from minutes 54 and 180 respectively. The reference check tests each
-file when present. Only a completed run supplies final manifests and pooled
+issued from minutes 54 and 180 respectively. `horizon` starts at minute
+240 and can report pending forecasts before any are resolved. Earlier
+`--from-minute` cutoffs are for development only. The reference check tests
+each file when present. Only a completed run supplies final manifests and pooled
 percentiles.
 
 ## Source credits and transformations

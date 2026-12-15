@@ -8,6 +8,8 @@ use sklearn_bench::online::{Learner, Signal};
 use sklearn_rust::{Matrix, Vector, array};
 use std::{fs, path::Path};
 
+#[path = "stream_reference/horizon.rs"]
+mod horizon;
 #[path = "stream_reference/sparse.rs"]
 mod sparse;
 #[path = "stream_reference/traffic.rs"]
@@ -457,6 +459,10 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
         }
         if let Some(check) = lookback {
             check.finish();
+        }
+        let horizon = results.join("horizon.json");
+        if preview.is_none() || horizon.try_exists()? {
+            horizon::check(py, &polls, &horizon, preview.is_none())?;
         }
         Ok(())
     })

@@ -27,7 +27,7 @@ const MAX_MINUTES: u32 = 1440;
 #[derive(Parser)]
 #[command(
     bin_name = "cargo xtask streams",
-    about = "Next-reading experiments. Only capture uses the network."
+    about = "Online learning experiments. Only capture uses the network."
 )]
 enum Command {
     /// Run short, repeatable offline trials and optionally compare with a saved baseline.
@@ -69,6 +69,18 @@ enum Command {
         #[arg(long, default_value_t = replay::traffic::FROM, value_parser = clap::value_parser!(u32).range(0..1440))]
         from_minute: u32,
         /// Save every matched forecast and the 30-minute blocks to a new file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    /// Predict traffic and bike readings measured at least five minutes after issue.
+    Horizon {
+        /// A completed capture or immutable preview.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// First issue minute to score. Earlier observations still train.
+        #[arg(long, default_value_t = replay::horizon::FROM, value_parser = clap::value_parser!(u32).range(0..1440))]
+        from_minute: u32,
+        /// Export each later forecast, including unanswered ones, to a new file.
         #[arg(long)]
         output: Option<PathBuf>,
     },
@@ -175,6 +187,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             from_minute,
             output,
         } => replay::traffic::run(&directory, from_minute, output.as_deref()),
+        Command::Horizon {
+            directory,
+            from_minute,
+            output,
+        } => replay::horizon::run(&directory, from_minute, output.as_deref()),
         Command::Compare {
             baseline,
             candidate,

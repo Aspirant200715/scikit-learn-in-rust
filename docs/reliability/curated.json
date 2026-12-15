@@ -739,6 +739,7 @@
       "tests": [
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/stream_reference.rs",
+        "benchmarks/tests/stream_reference/horizon.rs",
         "benchmarks/tests/stream_reference/sparse.rs",
         "tests/stochastic.rs"
       ],
@@ -782,6 +783,11 @@
           "name": "warning_counts",
           "path": "proofs/Streaming.lean",
           "scope": "Requiring more warning cannot increase the number of qualifying forecasts. Using a later arrival time instead of measurement can overstate that count."
+        },
+        {
+          "name": "future_flow_window",
+          "path": "proofs/Streaming.lean",
+          "scope": "For a measurement 300–390 seconds after issue, the five-minute flow window starts between zero and 90 seconds after the forecast."
         },
         {
           "name": "lookback_pruning",

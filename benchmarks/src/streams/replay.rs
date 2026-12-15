@@ -12,6 +12,7 @@ use sklearn_bench::online::RATE;
 use std::{collections::BTreeMap, path::Path};
 
 pub(super) mod holdout;
+pub(super) mod horizon;
 pub(super) mod traffic;
 
 pub(super) fn events(dir: &Path) -> Result<Vec<u8>> {

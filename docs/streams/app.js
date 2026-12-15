@@ -116,7 +116,42 @@ function trafficStudy({total, blocks, forecasts, unit}) {
   render();
 }
 
-function replay(reports, timeline, holdout, traffic) {
+function horizonStudy(study, feed) {
+  const q = study?.feeds[feed];
+  el('horizon-panel').hidden = !q;
+  if (!q) return;
+  const {later:c, forecasts, scores, unit} = q;
+  text('horizon-counts', `From minute ${study.from_minute}, ${c.comparable} of ${c.issued} forecasts were scored on ${q.distinct_answers} distinct measurements. ${c.expired} expired, ${c.gap} crossed a gap, ${c.warmup} had no frozen forecast and ${c.pending} were still pending.`);
+  text('horizon-unit', `Five-minute warning · ${unit} · errors across scored issues`);
+  const slider = el('horizon-index');
+  slider.max = Math.max(1, forecasts.length);
+  slider.value = 1;
+  slider.disabled = forecasts.length < 2;
+  function render() {
+    const p = forecasts[Number(slider.value) - 1];
+    text('horizon-position', p ? `${slider.value} / ${forecasts.length}` : '—');
+    el('horizon-scores').replaceChildren();
+    if (!p) return text('horizon-example', 'No forecasts in this interval.');
+    const why = {
+      expired:'The first reading after five minutes was more than 390 seconds away.',
+      gap:'A gap over three minutes cleared this forecast.',
+      pending:'The recording ended before we could resolve this forecast.'
+    };
+    const answer = p.status === 'answered'
+      ? `Measured ${clock(p.event_s * 1000)} UTC · ${number(p.lead_ms / 1000, 3)} s of warning. Observed ${number(p.observed)} ${unit}.${p.frozen == null ? ' Still warming up.' : ''}`
+      : why[p.status];
+    text('horizon-example', `Minute ${p.issue_minute} · issued ${clock(p.issued_ms)} UTC. ${answer}`);
+    slider.setAttribute('aria-valuetext', el('horizon-example').textContent);
+    for (const [key, name] of Object.entries(methods)) {
+      const error = scores?.[key];
+      row('horizon-scores', [name, ...[p[key], error?.mae, error?.rmse].map(v => v == null ? '—' : number(v, 3))]);
+    }
+  }
+  slider.oninput = render;
+  render();
+}
+
+function replay(reports, timeline, holdout, traffic, horizon) {
   const slider = el('target');
   let track, report, timer;
   if (traffic) trafficStudy(traffic);
@@ -177,6 +212,7 @@ function replay(reports, timeline, holdout, traffic) {
     const {scheduled, skipped, accepted, outcomes, updates, scored, errors, unit} = report;
     el('split-panel').hidden = el('change-panel').hidden = el('warning-panel').hidden = true;
     el('traffic-panel').hidden = !traffic || report.feed !== 'traffic';
+    horizonStudy(horizon, report.feed);
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
       .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
@@ -398,16 +434,16 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, short, long] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'waits.json', 'waits-long.json'
+    'horizon.json', 'waits.json', 'waits-long.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
   compareWaits({short, long});
-  const renderers = [replay(reports, timeline, holdout, traffic), drift(shift), loadTest({
+  const renderers = [replay(reports, timeline, holdout, traffic, horizon), drift(shift), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   })];

@@ -118,6 +118,22 @@
         <p class="note"><b>Kept</b> counts forecasts with enough time before measurement. <b>Arrival</b> shows how many would appear to qualify if we counted the delay too. Only the kept targets enter the scores. A dash means none qualified.</p>
         <p class="note">Longer leads are a subset of shorter ones. The model learns from all eligible answers. We can only check the actual lead afterward. For traffic the timestamp marks a rolling five-minute flow reading, so some vehicles have already passed.</p>
       </details>
+      <details id="horizon-panel" hidden>
+        <summary>What if we need a full five minutes of warning?</summary>
+        <p>Change the question. Instead of predicting the next reading and checking its lead afterward, train on the first measurement 300–390 seconds after each forecast. For traffic this puts the whole five-minute flow window at or after issue time.</p>
+        <p id="horizon-counts"></p>
+        <div class="player">
+          <input id="horizon-index" type="range" aria-label="Five-minute forecast, including unanswered issues" min="1" max="1" value="1">
+          <output id="horizon-position" for="horizon-index"></output>
+        </div>
+        <p id="horizon-example"></p>
+        <table>
+          <caption id="horizon-unit"></caption>
+          <thead><tr><th>Method</th><th>Here</th><th>MAE</th><th>RMSE</th></tr></thead>
+          <tbody id="horizon-scores"></tbody>
+        </table>
+        <p class="note">An answer can resolve more than one forecast. We score each issue once. The learner used rate 0.05 from the start and the original issue clocks. This offline experiment predicts different targets from the next-reading task above. <a href="horizon.json" download>Every later issue ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/64">Experiment plan ↗</a></p>
+      </details>
       <details id="traffic-panel" hidden>
         <summary>Does remembering five minutes of traffic help?</summary>
         <p>Each flow reading covers five minutes. Adjacent readings can count many of the same vehicles. What if the model also saw how much traffic changed over a whole window?</p>
@@ -332,6 +348,7 @@ cargo xtask streams replay docs/streams/capture
 cargo xtask streams view docs/streams/capture --output target/replay.html
 cargo xtask streams holdout
 cargo xtask streams traffic
+cargo xtask streams horizon
 cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
 cargo xtask streams drift
 cargo xtask streams drift --repeat-seeds</code></pre>

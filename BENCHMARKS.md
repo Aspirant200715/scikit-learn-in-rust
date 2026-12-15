@@ -65,7 +65,9 @@ on more data, use `--capture docs/streams/capture` for both runs.
 `cargo xtask streams holdout` chooses a rate on the development prefix and
 checks it on later forecasts. `cargo xtask streams traffic` compares
 a five-minute lookback with the original features on the same later traffic
-targets from minute 180. `cargo xtask streams paired` runs a
+targets from minute 180. `cargo xtask streams horizon` tests a different
+target: traffic and bike readings measured 300–390 seconds after issuance,
+scoring issues from minute 240. `cargo xtask streams paired` runs a
 same-build control; pass `--baseline` with the path to an earlier
 `sklearn-bench` release executable to alternate two builds.
 
