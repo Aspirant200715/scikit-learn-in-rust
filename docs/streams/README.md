@@ -887,14 +887,44 @@ neither CPU time nor energy. The short trials ran alongside both long
 experiments on a shared machine. The long runs used the original wait.
 OS timer behavior can differ on another host.
 
+### What changed after 160 minutes?
+
 The [longer comparison](https://github.com/dmoliveira/scikit-learn-in-rust/issues/59)
-uses [this build](https://github.com/dmoliveira/scikit-learn-in-rust/commit/b2c0582)
-and restarts the model every five minutes. It offers 300,000 rows per trial,
-with the same seed, warm-up, deadline, order and two wait policies. Keep
-each trial, including stalls. The two sides can experience different
-interruptions, so inspect late and dropped totals as well as p99. Use
-monotonic elapsed times for durations: UTC start times establish trial order
-but can shift as the wall clock is corrected.
+used [this build](https://github.com/dmoliveira/scikit-learn-in-rust/commit/b2c0582)
+and restarted the model every five minutes. We offered 300,000 rows per
+trial, with the same seed, warm-up, deadline, order and two wait policies.
+The [32 trials](waits-long.json) include every stall. Monotonic clocks
+measure durations; UTC timestamps establish order but can shift as the
+wall clock is corrected.
+
+Split sleep again lowered response p99 in **8 of 8 pairs**. The paired
+median was **−2.425 ms [−2.425, −2.327]**, compared with 0.000 ms
+[−0.131, 0.000] in the same-wait control (three lower). The short and
+long trials have the same median change, to the histogram's resolution.
+But this time the single-sleep side missed 20 deadlines and the split
+side missed 120. Each side was offered 2.4 million rows. The table gives
+medians of trial p99s and totals over eight trials.
+
+| Wait | Predict ns | Update ns | Response ms | Late | Dropped | On time | Sleeps |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Single | 543 | 4,159 | 4.981 | 0 | 20 | 99.999% | 119,999 |
+| Split | 543 | 4,223 | 2.556 | 20 | 100 | 99.995% | 154,545 |
+| Control · A | 567 | 4,863 | 5.112 | 144 | 4,420 | 99.810% | 119,769 |
+| Control · A again | 591 | 5,055 | 4.981 | 108 | 3,400 | 99.854% | 119,820 |
+
+The split policy requested **28.8% more sleeps**. It dropped one group
+in each of pairs 1, 3, 4, 6 and 7. Its 20 late rows all came in pair 7.
+The single-sleep side dropped one group in pair 5. The controls had
+larger disturbances: in pair 6, one side dropped 3,980 rows, the other
+1,820. The largest completed response there took 46.11 ms. Adjacent
+periods on a shared host can see very different interruptions. These
+counts do not establish that splitting the sleep caused more misses.
+We kept the single-sleep default.
+
+The independent scalar recurrence reproduced all 32 trial RMSEs exactly,
+covering six distinct completed lengths from 296,020 to 300,000. Dropped
+rows count against the deadline but never enter either the latency
+histogram or the learning sequence.
 
 ### Does the same wait help with larger bursts?
 
@@ -1021,6 +1051,11 @@ still favored split. The control spanned −131,071 to +131,071 ns, with
 three lower and five unresolved. These ranges reflect only the histogram
 resolution. The quartiles above describe variation among the observed
 pairs. Neither calculation gives a confidence interval.
+
+The five-minute trials gave the same split range **[−2,490,367,
+−2,293,761] ns** and eight strictly lower pairs. The control interval
+was again [−131,071, +131,071] ns, with three lower, one higher and
+four unresolved.
 
 In the burst test the median bound was **[−262,143, −1] ns**. Five
 pairs were strictly lower and three unresolved. Even though this bound
