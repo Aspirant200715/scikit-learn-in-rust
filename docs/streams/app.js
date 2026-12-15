@@ -90,8 +90,10 @@ function chart(id, xs, series, {label, cursor, flip, log = false, maxGap = Infin
   if (cursor != null) {
     const pos = x(xs[cursor]);
     add('line', {x1:pos,x2:pos,y1:top,y2:bottom,stroke:'var(--text)',opacity:.6});
-    series.forEach((data, k) => add('circle', {cx:pos,cy:y(data[cursor]),r:5 - k,
-      stroke:colors[k], 'stroke-width':2.5, fill:'var(--bg)'}));
+    series.forEach((data, k) => {
+      if (Number.isFinite(data[cursor])) add('circle', {cx:pos,cy:y(data[cursor]),r:5 - k,
+        stroke:colors[k], 'stroke-width':2.5, fill:'var(--bg)'});
+    });
   }
 }
 
@@ -628,14 +630,57 @@ function loadTest(runs) {
   return render;
 }
 
-function compareLoad({matched}) {
-  const {pairs, shared_ms_per_pair, baseline, candidate} = matched;
-  text('shared', `Compare ${pairs} pairs of five-minute windows from the hours when both processes were running. Each pair shares ${number(shared_ms_per_pair / 1000, 1)} seconds. The two clocks started at different times.`);
+function compareLoad({matched, baseline:report}, original, optimized) {
+  const {pairs, shared_ms_per_pair, baseline, candidate, rows, deltas} = matched;
+  text('shared', `Compare ${pairs} pairs of ${report.window_seconds}-second windows from the hours when both processes were running. Each pair shares ${number(shared_ms_per_pair / 1000, 3)} seconds. The two clocks started at different times.`);
   for (const [name, run] of [['Original', baseline], ['Optimized', candidate]]) {
     const t = run.window_p99;
-    row('paired', [name, number(t.predict.median_ns / 1000, 3), number(t.update.median_ns / 1000, 3),
-      number(t.response.median_ns / 1e6, 3), `${number(100 * run.on_time_fraction, 3)}%`]);
+    const median = (s, divisor) => s.samples ? number(s.median_ns / divisor, 3) : '—';
+    row('paired', [name, median(t.predict, 1000), median(t.update, 1000),
+      median(t.response, 1e6), `${number(100 * run.on_time_fraction, 3)}%`]);
   }
+  const panel = el('match-panel'), menu = el('match-metric'), slider = el('match-index');
+  const jump = el('match-jump'), indices = rows.map((_, j) => j + 1);
+  slider.max = pairs;
+  const largest = rows.reduce((i, r, j) =>
+    Math.abs(r.delta.misses) > Math.abs(rows[i].delta.misses) ? j : i, 0);
+  jump.disabled = rows[largest].delta.misses === 0;
+  const signed = x => (x > 0 ? '+' : '') + number(x, Number.isInteger(x) ? 0 : 1);
+  function render() {
+    if (!panel.open) return;
+    const i = +slider.value - 1, {baseline:a, candidate:b, delta} = rows[i];
+    const key = menu.value, misses = key === 'misses', stats = deltas[key];
+    const points = rows.map(r => misses ? r.delta.misses : r.delta[key] == null
+      ? null : r.delta[key].ns / (key === 'response' ? 1000 : 1));
+    chart('match-plot', indices, [points, rows.map(() => 0)], {label:n => `Pair ${n}`, cursor:i});
+    text('match-position', `${i + 1} / ${pairs}`);
+    const unit = misses ? 'rows' : 'ns';
+    text('match-summary', stats.samples
+      ? `Median change: ${signed(stats.median_x2/2)} ${unit} across ${stats.samples} pairs. ${stats.lower} lower, ${stats.tied} tied, ${stats.higher} higher. Negative favors the optimized build.`
+      : 'No pairs with completed samples on both sides.');
+    text('match-bounds', misses ? 'Miss counts are exact. Check the late and dropped rows separately below.'
+      : stats.samples ? `Median allowing for bin rounding: ${signed(stats.lo_x2/2)} to ${signed(stats.hi_x2/2)} ns.` : '');
+    text('match-caption', `Pair ${i + 1} · original #${a.window} and optimized #${b.window}`);
+    el('match-values').replaceChildren();
+    row('match-values', ['Start UTC', clock(a.start_ms), clock(b.start_ms)]);
+    for (const [label, metric] of [['Late','late'], ['Dropped','dropped']]) {
+      row('match-values', [label, number(a[metric]), number(b[metric])], misses);
+    }
+    const windows = [original[a.window-1], optimized[b.window-1]];
+    for (const [label, metric] of [['Predict','predict'], ['Update','update'], ['Response','response']]) {
+      const times = windows.map(w => w[metric+'_ns'] ? number(w[metric+'_ns'].p99) : '—');
+      row('match-values', [label+' p99 ns', ...times], key === metric);
+    }
+    const d = delta[key];
+    const latency = misses ? '' : d == null ? 'No paired p99. '
+      : `Selected p99 change: ${signed(d.ns)} ns (${signed(d.lo)} to ${signed(d.hi)} with rounding). `;
+    text('match-answer', `${latency}Change in missed deadlines: ${signed(delta.misses)} rows.`);
+    slider.setAttribute('aria-valuetext', `${el('match-caption').textContent}. ${el('match-answer').textContent}`);
+  }
+  jump.onclick = () => { slider.value = largest + 1; render(); };
+  menu.onchange = slider.oninput = panel.ontoggle = render;
+  render();
+  return render;
 }
 
 function onlineTimings(files) {
@@ -800,12 +845,11 @@ async function main() {
     'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'timings.json'
   ].map(load));
   compareSeeds(seeds);
-  compareLoad(comparison);
   compareTrials({short, long, heavy, burst});
   const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
-  }), onlineTimings(timings)];
+  }), compareLoad(comparison, pacedWindows, optimizedWindows), onlineTimings(timings)];
   window.addEventListener('resize', () => renderers.forEach(draw => draw()));
   text('status', `${number(meta.polls)} polls · ${stamp(meta.start_ms)} to ${stamp(meta.end_ms)} UTC`);
   document.body.dataset.ready = 'true';

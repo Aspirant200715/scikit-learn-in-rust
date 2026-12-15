@@ -989,6 +989,26 @@ two processes ran concurrently alongside collection, builds and other
 work. Window boundaries differ and drops can put the generators at different
 rows. A difference in response time cannot be attributed to the solver alone.
 
+In the [pair inspector](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#match-panel),
+move the slider to read **one pair**. Use the window numbers to look up
+the two lines in [the original](paced/windows.jsonl) and
+[optimized](optimized/windows.jsonl) logs. Each side keeps its own clock.
+If one window begins 45 seconds later, two five-minute windows share
+255 seconds. At exactly half a window of separation, take the earlier
+available match. No windows are reused.
+
+Subtract **optimized minus original** in each pair, then take the median.
+For example, p99s of `10, 20, 30` ns and `20, 30, 10` ns have identical
+medians, yet the paired changes `+10, +10, −20` have median **+10 ns**.
+For latency, subtract opposite bin endpoints to get each possible range
+and take the median of each endpoint column independently. Sign counts
+use the reported p99s. For misses, subtract the sums `late + dropped`.
+The `*_x2` fields store twice each median so that even half a nanosecond
+survives. See the [independent log check](../../benchmarks/tests/stream_archive/matched.rs)
+and `common_window_span` and `paired_deadline_delta` in
+[Lean](../../proofs/Streaming.lean). These are descriptive comparisons:
+adjacent windows can be affected by the same pause.
+
 ### Is waiting the bottleneck?
 
 The [short scheduling experiment](https://github.com/dmoliveira/scikit-learn-in-rust/issues/58)

@@ -348,6 +348,523 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     Ok(())
 }
 
+fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
+    browser.open(&format!("{url}streaming-lesson.html"))?;
+    ensure!(
+        browser.eval("return document.querySelector('a[href=\"streams/\"]').href")?
+            == format!("{url}streams/"),
+        "missing link from offline exercise to replay"
+    );
+    browser.open(&format!("{url}streams/"))?;
+    for width in [1280, 390, 320] {
+        browser.resize(width, 900, 1.)?;
+        let ok = browser.eval(r#"
+            const end = performance.now() + 10000;
+            while(!document.body.dataset.ready && performance.now() < end) await frame();
+            if(document.body.dataset.ready !== 'true') throw Error(el('status').textContent);
+            if(!document.querySelector('a[href="../streaming-lesson.html"]'))
+                throw Error('missing exercise link');
+            const select = (id, value) => {
+                el(id).value = value;
+                el(id).dispatchEvent(new Event('change'));
+            };
+            const move = (id, n) => {
+                el(id).value = n;
+                el(id).dispatchEvent(new Event('input'));
+            };
+            const checkPlot = (id, count, single = false) => {
+                const paths = el(id).querySelectorAll('path');
+                if(paths.length !== count || [...paths].some(p =>
+                    (!single && !p.getTotalLength()) || /NaN|Infinity/.test(p.getAttribute('d'))) ||
+                    (single && el(id).querySelectorAll('circle').length < count))
+                    throw Error('invalid plot '+id);
+            };
+            const json = async path => (await fetch(path)).json();
+            const data = await json('timeline.json');
+            const holdout = await json('holdout.json');
+            const traffic = await json('traffic.json');
+            const horizon = await json('horizon.json');
+            const bands = await json('intervals.json');
+            const changes = await json('changes.json');
+            const recent = await json('recent.json');
+            for (const feed of ['weather','traffic','bikes']) {
+                select('feed', feed);
+                el('band-panel').open = true;
+                const q = bands.feeds[feed];
+                const n = q.forecasts.length;
+                if(el('band-panel').hidden || +el('band-index').max !== Math.max(1,n) ||
+                   !el('band-scope').textContent.includes(`${n} of ${q.shared}`))
+                    throw Error('wrong interval coverage '+feed);
+                for (const method of ['online', 'persistence']) {
+                    select('band-model', method);
+                    for (const [i, mode] of ['fixed','rolling'].entries()) {
+                        const cells = el('band-scores').rows[i].cells;
+                        const m = q[method]?.[mode];
+                        if(cells[1].textContent !== (m ? `${m.covered}/${n}` : '—') ||
+                           (m && Math.abs(Number(cells[3].textContent.replaceAll(',','')) - m.mean_score) > .000501))
+                            throw Error('wrong band score '+feed+' '+method);
+                    }
+                    for (const i of [0, n-1]) {
+                        const p = q.forecasts[i];
+                        if(!p) continue;
+                        move('band-index',i+1);
+                        const bars = el('bands').children;
+                        if(!el('band-example').textContent.includes(`Minute ${p.issue_minute} · ${p.available} answers`) ||
+                            bars.length !== 2 || [...bars].some((bar,j) => {
+                                const hit = p[method].error <= p[method][j ? 'rolling' : 'fixed'];
+                                return !bar.querySelector('span').clientWidth ||
+                                       !bar.textContent.endsWith(hit ? 'inside' : 'outside');
+                            })) throw Error('wrong ranges '+feed+' '+method+' '+i);
+                    }
+                }
+                if(el('horizon-panel').hidden !== (feed === 'weather') ||
+                   el('recent-panel').hidden !== (feed === 'weather') ||
+                   el('probability-panel').hidden !== (feed === 'weather'))
+                    throw Error('wrong transport experiment visibility');
+                if(feed !== 'weather') {
+                    el('probability-panel').open = true;
+                    const {forecasts, later, scores} = changes.feeds[feed];
+                    if(+el('probability-index').max !== Math.max(1,forecasts.length) ||
+                       !el('probability-scope').textContent.includes(`${later.scored} of ${forecasts.length}`))
+                        throw Error('wrong change coverage '+feed);
+                    for(const i of [0, ...[false,true].map(v => forecasts.findIndex(p => p.changed === v)),
+                                      forecasts.length-1]) {
+                        const p = forecasts[i];
+                        if(!p) continue;
+                        move('probability-index',i+1);
+                        if(!el('answer').hidden ||
+                           !el('probability-question').textContent.includes(`Minute ${p.issue_minute} ·`))
+                            throw Error('change question or hidden answer '+feed);
+                        el('reveal').click();
+                        const message = el('answer').textContent;
+                        if(el('answer').hidden || !message ||
+                           (p.status === 'answered' && (!message.startsWith(p.changed ? 'Changed:' : 'No change:') ||
+                              !message.includes('online '+p.online_loss.toFixed(4)))) ||
+                           (p.status === 'pending' && !message.includes('capture ended')))
+                            throw Error('wrong change answer '+feed+' '+i);
+                    }
+                    for(const [i, key] of ['online','frequency','no_change'].entries()) {
+                        select('probability-model', key);
+                        const m = scores?.[key];
+                        const cells = el('probability-scores').rows[i].cells;
+                        const bars = el('reliability-bins').children;
+                        if(cells[1].textContent !== (m ? m.brier.toFixed(4) : '—') ||
+                           cells[3].textContent !== (m ? m.f1.toFixed(3) : '—') ||
+                           bars.length !== (m ? 5 : 0) || [...bars].some((group, j) => {
+                               const bin = m.bins[j], bar = group.querySelector('span');
+                               if(!bin.count) return bar.className || !group.textContent.includes('No answers');
+                               return !bar.clientWidth || !group.textContent.endsWith('n='+bin.count) ||
+                                  ['predicted','observed'].some(name =>
+                                      bar.style.getPropertyValue('--'+name) !== bin[name]*100+'%');
+                           })) throw Error('wrong Brier, F1 or reliability diagram '+feed+' '+key);
+                    }
+                }
+                if(feed !== 'weather') {
+                    el('recent-panel').open = true;
+                    const {forecasts,blocks,scores} = recent.feeds[feed];
+                    const format = x => x == null ? '—' : x.toFixed(5);
+                    if(+el('recent-index').max !== Math.max(1, forecasts.length) ||
+                       el('recent-blocks').rows.length !== blocks.length)
+                        throw Error('wrong recent history or block count '+feed);
+                    for(const [i,key] of ['recent','frequency','online'].entries()) {
+                        const m = scores?.[key];
+                        const cells = el('recent-scores').rows[i].cells;
+                        if(['brier','log_loss','average_precision'].some((k,j) => cells[j+1].textContent !== format(m?.[k])))
+                            throw Error('wrong recent scores '+feed+' '+key);
+                    }
+                    for(const i of [0, ...blocks.map(b => forecasts.findIndex(p => p.issue_minute >= b.from_minute)), forecasts.length-1]) {
+                        const p = forecasts[i];
+                        if(!p) continue;
+                        move('recent-index',i+1);
+                        const ticks = [...el('recent-history').children];
+                        const b = blocks.find(b => b.from_minute <= p.issue_minute && p.issue_minute < b.until_minute);
+                        const selected = el('recent-blocks').querySelectorAll('.selected');
+                        if(ticks.length !== 32 || ticks.some((t,j) => !t.clientWidth || !t.clientHeight ||
+                            t.classList.contains('change') !== !!((p.recent_bits >>> (31-j)) & 1)) ||
+                            !el('recent-question').textContent.startsWith(`Minute ${p.issue_minute} ·`) ||
+                            selected.length !== 1 || selected[0].cells[2].textContent !== format(b.mean_brier_delta) ||
+                            (p.scored && !el('recent-answer').textContent.includes('recent '+format(p.recent_loss))) ||
+                            (p.status === 'pending' && !el('recent-answer').textContent.includes('waiting')) ||
+                            document.documentElement.scrollWidth > innerWidth)
+                            throw Error('wrong recent strip, score or layout '+feed+' '+i);
+                    }
+                }
+                if(feed !== 'weather') {
+                    el('horizon-panel').open = true;
+                    const q = horizon.feeds[feed];
+                    const rows = q.forecasts;
+                    if(+el('horizon-index').max !== Math.max(1,rows.length) ||
+                       !el('horizon-counts').textContent.includes(`${q.later.comparable} of ${rows.length}`))
+                        throw Error('wrong five-minute coverage '+feed);
+                    for(const i of [0,rows.findIndex(p => p.status === 'answered'),rows.length-1]) {
+                        const p = rows[i];
+                        if(!p) continue;
+                        move('horizon-index', i+1);
+                        const message = el('horizon-example').textContent;
+                        const score = el('horizon-scores').rows[0].cells;
+                        if(!message.includes(`Minute ${p.issue_minute} ·`) ||
+                           (p.status === 'answered' && !message.includes((p.lead_ms/1000).toFixed(3)+' s')) ||
+                           Math.abs(Number(score[1].textContent.replaceAll(',','')) - p.online) > .000501 ||
+                           (q.scores && Math.abs(Number(score[2].textContent.replaceAll(',','')) - q.scores.online.mae) > .000501))
+                            throw Error('wrong five-minute issue '+feed+' '+i);
+                    }
+                }
+                if(el('traffic-panel').hidden !== (feed !== 'traffic'))
+                    throw Error('wrong traffic panel visibility');
+                if(feed === 'traffic') {
+                    el('traffic-panel').open = true;
+                    for(const index of [0,traffic.blocks.length-1,'']) {
+                        select('lag-block', index);
+                        const block = index === '' ? traffic.total : traffic.blocks[index];
+                        const score = el('lag-scores').querySelector('tr.selected').cells[1];
+                        const expected = block.scores?.lookback.mae.toFixed(3) ?? '—';
+                        if(score.textContent.replaceAll(',','') !== expected ||
+                           !el('lag-scope').textContent.startsWith(block.targets+' targets') ||
+                           document.documentElement.scrollWidth > innerWidth)
+                            throw Error('wrong traffic block '+index);
+                    }
+                }
+                const rows = data[feed];
+                const split = holdout.feeds[feed];
+                const picked = el('holdout').querySelector('tr.selected');
+                const rate = split.rates.indexOf(split.selected_eta);
+                if(split.prefix_targets + split.crossing_targets + split.later_targets !== rows.length ||
+                   parseFloat(picked.cells[0].textContent) !== split.selected_eta ||
+                   Math.abs(parseFloat(picked.cells[2].textContent.replaceAll(',','')) -
+                     split.later.online[rate].mae) > .000051)
+                    throw Error('chronological check '+feed);
+                const later = rows.filter(p => p.issued_ms > holdout.cutoff_ms);
+                if(el('warning-panel').hidden || el('warning').rows.length !== 3)
+                    throw Error('missing warning-time comparison '+feed);
+                for(const [i, w] of split.later.warning.entries()) {
+                    const cells = el('warning').rows[i].cells;
+                    const kept = later.filter(p => p.event_s*1000 - p.issued_ms >= w.minimum_s*1000);
+                    const receipt = later.filter(p => p.received_ms - p.issued_ms >= w.minimum_s*1000);
+                    if(+cells[1].textContent !== kept.length || +cells[2].textContent !== receipt.length ||
+                       [w.online_mae,w.frozen_mae,w.persistence_mae].some((v,j) =>
+                           cells[j+3].textContent !== (v == null ? '—' : v.toFixed(3))))
+                        throw Error('wrong warning counts or errors '+feed+' '+i);
+                }
+                for(const mode of ['mae','contribution']) {
+                    select('cost', mode);
+                    const parts = [split.later.unchanged,split.later.changed];
+                    for(const [i, g] of parts.entries()) {
+                        const cells = el('groups').rows[i].cells;
+                        const display = v => v == null ? '—' : v.toLocaleString('en-US',
+                            {minimumFractionDigits:4,maximumFractionDigits:4});
+                        if(el('change-panel').hidden || Number(cells[1].textContent) !== g.targets ||
+                           ['online','frozen','persistence'].some((key,j) =>
+                             cells[j+2].textContent !== display(g[key][mode])))
+                            throw Error('wrong error group '+feed+' '+mode);
+                    }
+                }
+                if(+el('target').max !== rows.length || el('calls').rows.length !== 3 ||
+                   el('scores').rows.length !== 3 || !el('scope').textContent.includes(rows.length))
+                    throw Error('missing forecasts or clocks '+feed);
+                for(const method of ['online','frozen','persistence']) {
+                    select('method', method);
+                    move('target', rows.length);
+                    const p = rows.at(-1);
+                    const chosen = el('scores').querySelector('tr.selected td');
+                    const num = s => Number(s.replaceAll(',',''));
+                    if(Math.abs(num(chosen.textContent)-p[method]) > .005001 ||
+                        el('issued').textContent !== new Date(p.issued_ms).toISOString().slice(11,23) ||
+                        el('measured').textContent !== new Date(p.event_s*1000).toISOString().slice(11,23))
+                        throw Error('displayed forecast differs from archive '+feed);
+                    checkPlot('trace', 2, rows.length === 1);
+                }
+            }
+            el('play').click();
+            const limit = performance.now() + 3000;
+            while(+el('target').value === 1 && performance.now() < limit) await frame();
+            el('play').click();
+            if(+el('target').value <= 1 || el('play').textContent !== 'Play') throw Error('replay controls');
+            move('block', 1);
+            const before = el('errors').textContent;
+            el('flip').click();
+            const shift = await json('drift.json');
+            if(before === el('errors').textContent || !el('rows').textContent.startsWith(shift.shift_after+1) ||
+                !el('recovery').textContent.includes(shift.recovered_after)) throw Error('drift window');
+            checkPlot('shift',3);
+            for(const detail of document.querySelectorAll('details')) detail.open = true;
+            const seeds = await json('drift-seeds.json');
+            if(el('seed-panel').hidden || el('seed').options.length !== seeds.draws.length + 1)
+                throw Error('missing paired seeds');
+            for(const pair of [seeds.draws[0], seeds.draws.at(-1), seeds.medians]) {
+                select('seed', pair[0].seed ?? '');
+                for(const [i, draw] of pair.entries()) {
+                    const cells = el('draws').rows[i].cells;
+                    if(cells[2].textContent !== (draw.shock?.online_rmse ?? draw.shock_rmse).toFixed(5) ||
+                       cells[4].textContent !== String(draw.recovered_after ?? '—'))
+                        throw Error('wrong paired drift results');
+                }
+            }
+            const batches = await json('drift-batches.json');
+            const shock = (batches.shift_after - batches.warmup) / batches.window;
+            for (const [i, s] of batches.schedules.entries()) {
+                if (i === 0) continue;
+                select('batch-size', i);
+                for (const draw of [s.draws[0],s.draws.at(-1),null]) {
+                    select('batch-seed', draw?.seed ?? '');
+                    const cells = el('batch-scores').rows[0].cells;
+                    const rmse = (draw?.rmse ?? s.median_rmse)[shock];
+                    const recovery = draw ? draw.recovered_after : s.median_recovery;
+                    if(cells[2].textContent !== rmse.toFixed(4) ||
+                       cells[4].textContent !== String(recovery ?? '—') ||
+                       !el('batch-missing').textContent.startsWith(s.deliveries+' deliveries'))
+                        throw Error('wrong batch delivery result '+i);
+                    checkPlot('batch-plot',2);
+                }
+            }
+            const alarms = await json('drift-alarms.json');
+            for (const s of alarms.scenarios) {
+                select('alarm-case', s.regime);
+                for (const d of [s.draws[0], s.draws.at(-1)]) {
+                    select('alarm-seed', d.seed);
+                    const cells = el('alarm-scores').rows[0].cells;
+                    if (cells[1].textContent !== d.after[1].toFixed(5) ||
+                        cells[2].textContent !== d.end[1].toFixed(5) ||
+                        el('alarm-jump').disabled !== (d.alarm == null) ||
+                        !el('alarm-total').textContent.includes('False alarms: '+s.false_alarms) ||
+                        el('alarm-outcome').textContent.startsWith('False alarm') !== d.false_alarm)
+                        throw Error('wrong reset comparison '+s.regime);
+                    move('alarm-block',1);
+                    checkPlot('alarm-plot',3);
+                    if (d.alarm != null) {
+                        el('alarm-jump').click();
+                        const k = (d.alarm-alarms.warmup)/alarms.window;
+                        if (+el('alarm-block').value !== k ||
+                            !el('alarm-current').textContent.includes('takes effect next row'))
+                            throw Error('wrong reset time');
+                        move('alarm-block', k+1);
+                        if (!el('alarm-current').textContent.includes(d.windows[k][1].toFixed(4)))
+                            throw Error('wrong post-reset prediction error');
+                    }
+                }
+            }
+            const paired = await json('load-comparison.json');
+            if(el('paired').rows.length !== 2 ||
+                !el('shared').textContent.includes(paired.matched.pairs+' pairs'))
+                throw Error('missing matched load windows');
+            el('match-panel').open = true;
+            await frame();
+            const {rows: matches, deltas} = paired.matched;
+            const formatDelta = v => (v>0 ? '+' : '') + v.toLocaleString('en-US');
+            const logs = await Promise.all(['paced','optimized'].map(async name =>
+                (await (await fetch(name+'/windows.jsonl')).text()).trim().split('\n').map(s => JSON.parse(s))));
+            const gap = Math.max(...matches.map(r => Math.abs(r.delta.misses)));
+            if (+el('match-index').max !== matches.length || el('match-jump').disabled !== (gap===0))
+                throw Error('wrong match count or largest gap');
+            for (const [metric, stats] of Object.entries(deltas)) {
+                select('match-metric',metric);
+                const result = el('match-summary').textContent;
+                if (!result.includes(`Median change: ${formatDelta(stats.median_x2 / 2)} `) ||
+                    !result.includes(`${stats.lower} lower, ${stats.tied} tied, ${stats.higher} higher`) ||
+                    (metric !== 'misses' && !el('match-bounds').textContent.includes(
+                        `${formatDelta(stats.lo_x2 / 2)} to ${formatDelta(stats.hi_x2 / 2)} ns`)))
+                    throw Error('wrong median or bounds: '+metric);
+                checkPlot('match-plot',2);
+                for (const k of [1,matches.length,'jump']) {
+                    if (k === 'jump' && !gap) continue;
+                    if (k === 'jump') el('match-jump').click();
+                    else move('match-index',k);
+                    const i = +el('match-index').value-1;
+                    const {baseline:a,candidate:b,delta:d} = matches[i];
+                    const answer = el('match-answer').textContent;
+                    if ((k === 'jump' ? Math.abs(d.misses) !== gap : i+1 !== k) ||
+                        !el('match-caption').textContent.includes(`#${a.window} and optimized #${b.window}`) ||
+                        !answer.includes(`deadlines: ${formatDelta(d.misses)} rows`) ||
+                        (metric !== 'misses' && d[metric] && !answer.includes(`change: ${formatDelta(d[metric].ns)} ns`)))
+                        throw Error('bad matched selection '+i+' '+metric);
+                    for (const [j,side] of [a,b].entries()) {
+                        const w = logs[j][side.window - 1];
+                        const fields = [new Date(side.start_ms).toISOString().slice(11,23),
+                            ...[w.late,w.dropped,w.predict_ns?.p99,w.update_ns?.p99,w.response_ns?.p99]
+                                .map(x => x?.toLocaleString('en-US') ?? '—')];
+                        if (fields.some((v,l) => el('match-values').rows[l].cells[j+1].textContent !== v))
+                            throw Error('matched window differs from log '+side.window);
+                    }
+                    if (document.documentElement.scrollWidth > innerWidth)
+                        throw Error('match panel overflow at '+innerWidth);
+                }
+            }
+            const timings = await json('timings.json');
+            el('timing-panel').open = true;
+            await frame();
+            let groupIndex = 0;
+            for(const {file, sha256, groups} of timings) {
+                const bytes = await (await fetch(file)).arrayBuffer();
+                const hash = await crypto.subtle.digest('SHA-256', bytes);
+                if([...new Uint8Array(hash)].map(x => x.toString(16).padStart(2,'0')).join('') !== sha256)
+                    throw Error('timing source differs: '+file);
+                for(const group of groups) {
+                    select('timing-group', groupIndex++);
+                    for(const key of ['comparison','control']) {
+                        select('timing-kind',key);
+                        const s = group[key];
+                        const ratio = x => x.toLocaleString('en-US',{minimumFractionDigits:3, maximumFractionDigits:3})+'×';
+                        const number = node => +node.textContent.replaceAll(',','');
+                        const rows = el('timing-rows').rows;
+                        if(rows.length !== 8 || !el('timing-source').hasAttribute('download') ||
+                           el('timing-source').getAttribute('href') !== file ||
+                           !el('timing-result').textContent.includes('ratio: '+ratio(s.median)) ||
+                           !el('timing-result').textContent.includes(ratio(s.ratio_of_medians)) ||
+                           ![s.left_first,s.right_first].every(v => el('timing-order').textContent.includes(ratio(v))))
+                            throw Error('incorrect timing summary '+file+' '+key);
+                        for(const [i,r] of group.rounds.entries()) {
+                            const p = r[key], cells = rows[i].cells;
+                            const side = key === 'comparison' ? ['A','B'] : ['B₁','B₂'];
+                            if(cells[1].textContent !== side[+r.right_first] ||
+                               Math.abs(number(cells[2])-p.left_ns) > .00501 ||
+                               Math.abs(number(cells[3])-p.right_ns) > .00501 ||
+                               cells[4].textContent !== ratio(p.left_ns/p.right_ns))
+                                throw Error('incorrect timing row '+file+' '+key+' '+i);
+                        }
+                        move('timing-index',2);
+                        if(!el('timing-pair').textContent.includes(ratio(group.rounds[1][key].ratio)) ||
+                           el('timing-rows').querySelector('.selected') !== el('timing-rows').rows[1] ||
+                           document.documentElement.scrollWidth > innerWidth)
+                            throw Error('timing selection or layout '+file+' '+key);
+                        checkPlot('timing-plot',2);
+                    }
+                }
+            }
+            if(groupIndex !== el('timing-group').options.length) throw Error('missing timing experiment');
+            for (const [length, file] of [['short','waits.json'], ['long','waits-long.json'], ['heavy','waits-burst.json'], ['burst','bursts.json']]) {
+                const waits = await json(file);
+                select('wait-length', length);
+                const sample = t => t.window ?? t.report.total;
+                for (const mode of ['control','trial']) {
+                    select('wait-pair', mode);
+                    const pairs = waits.pairs.filter(p => p.control === (mode === 'control'));
+                    if (el('waits').rows.length !== pairs.length) throw Error('missing wait trials');
+                    const bars = el('rounding').children;
+                    if(bars.length !== pairs.length ||
+                        [...bars].some(bar => !bar.querySelector('span').clientWidth || /NaN/.test(bar.title)))
+                        throw Error('missing bin ranges');
+                    if (length === 'short' && !el('rounding-result').textContent.includes(
+                        mode === 'control' ? '3 lower, 0 higher, 5 unresolved' : '8 lower, 0 higher, 0 unresolved'))
+                        throw Error('rounding check disagrees with the Rust replay');
+                    if (el('long-note').hidden !== (length !== 'long' || mode === 'control') ||
+                        (length === 'long' && (waits.trial_seconds !== 300 ||
+                         !el('rounding-result').textContent.includes(mode === 'control'
+                           ? '3 lower, 1 higher, 4 unresolved' : '-2,490,367 to -2,293,761 ns'))))
+                        throw Error('five-minute wait results disagree with the Rust replay');
+                    if (el('burst-note').hidden !== (length !== 'burst' || mode === 'control') ||
+                        (length === 'burst' && !el('rounding-result').textContent.includes(
+                        mode === 'control' ? '1 lower, 3 higher, 4 unresolved' : '-262,143 to -1 ns')))
+                        throw Error('burst results disagree with the Rust replay');
+                    if (el('heavy-note').hidden !== (length !== 'heavy' || mode === 'control') ||
+                        (length === 'heavy' && !el('rounding-result').textContent.includes(
+                        mode === 'control' ? '3 lower, 2 higher, 3 unresolved' : '-2,424,831 to -2,228,225 ns')))
+                        throw Error('burst wait results disagree with the Rust replay');
+                    for (const [i, pair] of pairs.entries()) {
+                        const cells = el('waits').rows[i].cells;
+                        const p99 = t => sample(t).response_ns.p99;
+                        const change = (p99(pair.candidate) - p99(pair.baseline)) / 1e6;
+                        if(cells[1].textContent !== (pair.baseline_first ? 'A' : 'B') ||
+                           Math.abs(Number(cells[4].textContent) - change) > .000501)
+                             throw Error('wrong wait pair '+length+' '+mode+' '+i);
+                    }
+                    for (const [col, side] of [[1,'baseline'],[2,'candidate']]) {
+                        const total = get => pairs.reduce((n,p) => n + get(p[side]),0);
+                        const count = i => +el('wait-cost').rows[i].cells[col].textContent.replaceAll(',','');
+                        const offer = total(t => sample(t).completed + sample(t).dropped);
+                        if(count(4) !== total(t => sample(t).late) ||
+                           count(5) !== total(t => sample(t).dropped) ||
+                           (length === 'burst' ? el('wait-cost').rows.length !== 6 : count(6) !== total(t => t.sleeps)) ||
+                           !el('wait-result').textContent.includes(offer.toLocaleString('en-US')))
+                           throw Error('wrong wait totals '+length+' '+mode+' '+side);
+                    }
+                }
+            }
+            for(const name of ['paced','optimized','unpaced']) {
+                select('run', name);
+                const report = await json(name+'/report.json');
+                if(el('windows').rows.length !== Math.ceil(report.total.until_s/report.window_seconds) ||
+                    el('latencies').rows.length !== (name === 'unpaced' ? 2 : 3) ||
+                    !el('load-error').textContent.includes(report.total.online_rmse.toFixed(5)) ||
+                    !el('throughput').textContent.includes(report.total.completed.toLocaleString('en-US')))
+                    throw Error('load summary '+name);
+                for(const option of el('metric').options) {
+                    if(!option.disabled) {
+                        select('metric',option.value);
+                        checkPlot('history',1);
+                    }
+                }
+                await frame();
+                if(document.documentElement.scrollWidth > innerWidth)
+                    throw Error('streaming lesson overflow at '+innerWidth);
+            }
+            return true;
+        "#)?;
+        ensure!(ok == true, "streaming lesson failed at {width}px");
+    }
+    browser.eval(
+        "el('feed').value='traffic'; el('feed').dispatchEvent(new Event('change')); return true",
+    )?;
+    let downloads = [
+        "traffic.json",
+        "horizon.json",
+        "intervals.json",
+        "changes.json",
+        "recent.json",
+        "load-comparison.json",
+        "timings.json",
+        "drift-batches.json",
+        "drift-alarms.json",
+        "waits.json",
+        "waits-long.json",
+        "waits-burst.json",
+        "bursts.json",
+        "capture/events.jsonl",
+        "series/weather.csv",
+        "series/traffic.csv",
+        "series/bikes.csv",
+        "series/sources.json",
+        "checkpoints/weather.json",
+        "checkpoints/weather-bands.json",
+        "checkpoints/traffic.json",
+        "checkpoints/bikes.json",
+        "checkpoints/traffic-changes.json",
+        "checkpoints/bikes-changes.json",
+        "paced/windows.jsonl",
+        "optimized/windows.jsonl",
+        "unpaced/windows.jsonl",
+    ];
+    for path in downloads {
+        // Check one actual browser download per format. Chrome throttles
+        // bursts of downloads from a frame, so fetch the other links in place.
+        let link = format!("document.querySelector('a[download][href=\"{path}\"]')");
+        let bytes = if matches!(
+            path,
+            "horizon.json" | "series/traffic.csv" | "capture/events.jsonl"
+        ) {
+            browser
+                .download(&format!("{link}.click()"))
+                .with_context(|| format!("downloading {path}"))?
+        } else {
+            let text = browser.eval(&format!(
+                "const r=await fetch({link}.href,{{cache:'no-store'}});
+                 if(!r.ok)throw Error(r.url);return r.text()"
+            ))?;
+            text.as_str()
+                .context("expected a text download")?
+                .as_bytes()
+                .to_vec()
+        };
+        ensure!(
+            bytes == fs::read(format!("{files}/streams/{path}"))?,
+            "wrong stream download: {path}"
+        );
+    }
+    println!(
+        "Verified three replays, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, drift, deliveries, alarms, load, window pairs, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
+        downloads.len()
+    );
+    Ok(())
+}
+
 fn check_books(browser: &mut Browser, url: &str) -> Result<()> {
     for (id, _) in BOOKS {
         browser.open(&format!("{url}notebooks/{id}.html"))?;
@@ -599,8 +1116,13 @@ pub fn lessons() -> Result<()> {
         browser.eval("return el('evidenceLink').href")? == format!("{url}reliability/"),
         "missing link to estimator evidence"
     );
+    ensure!(
+        browser.eval("return el('streamLink').href")? == format!("{url}streams/"),
+        "missing link to streaming lesson"
+    );
     check_benchmarks(&mut browser, &url)?;
     check_evidence(&mut browser, &url)?;
+    check_streams(&mut browser, &url, site::SITE)?;
     check_books(&mut browser, &url)?;
     browser.call("Page.addScriptToEvaluateOnNewDocument",json!({"source":"
         const get=HTMLCanvasElement.prototype.getContext;
@@ -657,6 +1179,57 @@ pub fn live() -> Result<()> {
         "reliability/style.css",
         "reliability/app.js",
         "reliability/evidence.json",
+        "streaming-lesson.html",
+        "streams/index.html",
+        "streams/style.css",
+        "streams/app.js",
+        "streams/README.md",
+        "streams/online.md",
+        "streams/timing-buffer.txt",
+        "streams/timing-transport.txt",
+        "streams/timing-rank.txt",
+        "streams/timing-ap.txt",
+        "streams/timing-log_loss.txt",
+        "streams/timing-levels.txt",
+        "streams/timing-summary.txt",
+        "streams/timing-repeat.txt",
+        "streams/timing-direct.txt",
+        "streams/timing-direct-repeat.txt",
+        "streams/checkpoints/README.md",
+        "streams/before.json",
+        "streams/after.json",
+        "streams/control.json",
+        "streams/paired.json",
+        "streams/scalar-before.json",
+        "streams/scalar-after.json",
+        "streams/scalar-control.json",
+        "streams/scalar-paired.json",
+        "streams/sparse-before.json",
+        "streams/sparse-after.json",
+        "streams/sparse-repeat-before.json",
+        "streams/sparse-repeat-after.json",
+        "streams/dense-before.json",
+        "streams/dense-after.json",
+        "streams/dense-control.json",
+        "streams/dense-paired.json",
+        "streams/borrowed-before.json",
+        "streams/borrowed-after.json",
+        "streams/borrowed-control.json",
+        "streams/borrowed-paired.json",
+        "streams/dense-sparse-before.json",
+        "streams/dense-sparse-after.json",
+        "streams/dense-sparse-repeat-before.json",
+        "streams/dense-sparse-repeat-after.json",
+        "streams/capture/manifest.json",
+        "streams/capture/report.json",
+        "streams/timeline.json",
+        "streams/drift.json",
+        "streams/drift-seeds.json",
+        "streams/holdout.json",
+        "streams/load-comparison.json",
+        "streams/paced/report.json",
+        "streams/optimized/report.json",
+        "streams/unpaced/report.json",
     ] {
         let deployed = browser.eval(&format!(
             "return (await fetch('{filename}',{{cache:'no-store'}})).text()"
@@ -685,6 +1258,11 @@ pub fn live() -> Result<()> {
         browser.eval("return el('modelResult').value.includes('0.454')")? == true,
         "unexpected ridge prediction"
     );
+    check_streams(
+        &mut browser,
+        "https://dmoliveira.github.io/scikit-learn-in-rust/",
+        "docs",
+    )?;
     println!(
         "Published inventory, paired benchmarks, {} interactive models, {} notebooks and {count} lessons verified",
         ids.len(),

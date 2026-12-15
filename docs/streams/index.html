@@ -413,7 +413,39 @@ cargo xtask streams intervals</code></pre>
         <thead><tr><th>Build</th><th>Predict µs</th><th>Update µs</th><th>Response ms</th><th>On time</th></tr></thead>
         <tbody id="paired"></tbody>
       </table>
-      <p class="note">The optimized version skips random shuffling work on ordered updates. Both processes shared a machine with other work. A quicker update can still finish late if the process wakes up late. <a href="load-comparison.json">Inspect matched windows and whole runs</a>.</p>
+      <p class="note">The optimized version skips random shuffling work on ordered updates. Both processes shared a machine with other work. A quicker update can still finish late if the process wakes up late.</p>
+      <details id="match-panel">
+        <summary>Did faster calls and fewer misses happen together?</summary>
+        <p>Suppose three windows take 10, 20 and 30 ns. Now they take 20, 30 and 10 ns. Both medians are 20. Match each window to its partner and the differences are +10, +10 and −20. The median change is <strong>+10 ns</strong>.</p>
+        <div class="controls">
+          <label>Optimized minus original
+            <select id="match-metric">
+              <option value="update">Update p99 · ns</option>
+              <option value="predict">Predict p99 · ns</option>
+              <option value="response">Response p99 · µs</option>
+              <option value="misses">Late + dropped · rows</option>
+            </select>
+          </label>
+          <button id="match-jump" type="button">Biggest gap in misses</button>
+        </div>
+        <p class="key"><b>Paired change</b> <i>No difference</i></p>
+        <svg id="match-plot" role="img" aria-label="Differences in scheduled order, negative favors the optimized build"></svg>
+        <div class="player">
+          <input id="match-index" type="range" aria-label="Overlapping pair of windows" min="1" max="1" value="1">
+          <output id="match-position" for="match-index"></output>
+        </div>
+        <p id="match-summary"></p>
+        <p id="match-bounds" class="note"></p>
+        <table>
+          <caption id="match-caption"></caption>
+          <thead><tr><th>Window</th><th>Original</th><th>Optimized</th></tr></thead>
+          <tbody id="match-values"></tbody>
+        </table>
+        <p id="match-answer" aria-live="polite"></p>
+        <p class="note">A miss means a late completion or a dropped row. Dropped rows never enter a latency histogram. A window with no completions still counts toward misses. The ranges cover histogram rounding only. Neighboring windows can share a slowdown and the two schedules overlap only partly.</p>
+        <p class="files"><a href="load-comparison.json" download>All pairs and whole runs ↓</a><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#faster-updates-and-the-scheduler">How were windows matched? ↗</a></p>
+        <pre><code>cargo xtask streams compare-load docs/streams/paced docs/streams/optimized</code></pre>
+      </details>
       <details>
         <summary>Can we reduce the wait by waking earlier or updating faster?</summary>
         <p>Keep a 20 ms deadline. Try changing how the process sleeps, both for 20 rows at a time and for bursts 100 times larger. Then try changing just the update code in a separate burst experiment.</p>
