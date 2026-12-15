@@ -37,15 +37,15 @@ existed. The JSON summary includes the latest unanswered forecast.
 - Omit `--time` and `--max-gap` to use file order alone. A time column
   must contain strictly increasing integers. A gap **larger** than the
   limit discards pending forecasts and resets the change input to zero.
-  Keep the fitted weights. The CSV command assumes each observation is
-  available at its row; it has no network or publication clock.
+  Keep the fitted weights. On a regularly sampled series, use `--interval`
+  instead of `--max-gap` to reset on a shorter **or** longer tick.
 - Add `--steps 3` to predict the third subsequent reading instead.
-  Steps count rows, not minutes. With no gaps, delay `h` and `--warmup w`,
+  Steps count rows, not minutes. With no gaps or late answers, delay `h` and `--warmup w`,
   the first frozen forecast is issued at row `w + h` and answered at
   `w + 2h`. For 36 rows, `w = 12` and `h = 3`, 14 answered forecasts
   predate the snapshot, 19 are scored and three are pending. See
   [`horizon_warmup`](../../proofs/Streaming.lean).
-- `scored + warmup + discarded + pending` equals `rows`. Only `scored`
+- `scored + warmup + discarded + nonpositive_lead + pending` equals `rows`. Only `scored`
   contributes to MAE and RMSE; `scores` is `null` when none qualify.
   The command reads one row at a time, retains at most `--steps` questions
   and creates the optional trace only on success. Use a new name or omit
@@ -61,6 +61,44 @@ Here is what changed on this short sample, in vehicles/hour:
 At one step, online SGD had the lowest MAE but the highest RMSE. At
 three steps, repeating the last reading won both. The two rows involve
 different targets. Treat these 36 observations as practice data.
+
+### Replay all three feeds from CSV
+
+What if the next row arrives after a forecast, but the measurement was
+already taken? For example, a forecast goes out at 12:03, and a message
+arrives at 12:04 reporting a reading taken at 12:02. Counting that as a
+one-minute warning would be misleading. `--issued` compares the **original
+issue time** with the **answer's measurement time**. If the latter is
+earlier or equal, skip scoring and training for that pair and increment
+`nonpositive_lead`. The new reading can still inform the next forecast.
+
+The [weather](series/weather.csv), [traffic](series/traffic.csv) and
+[bike](series/bikes.csv) files contain accepted rows, with three Unix
+millisecond clocks and no model outputs. Keep the [sources file](series/sources.json)
+with them for credits, units, collection length, partial status and hashes.
+The `minute` column is a zero-based poll slot. `received_ms` is when the
+client had the reading. Only the observation values enter the model.
+
+```sh
+cargo ml forecast docs/streams/series/weather.csv --target air_temperature_c --level-scale 50 --change-scale 1 --time measured_ms --issued issued_ms --interval 360000 --steps 3
+cargo ml forecast docs/streams/series/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000
+cargo ml forecast docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000
+```
+
+Use integer clocks in the same units. Issue times cannot go backwards
+or precede their own measurement. Without `--issued`, the CLI assumes
+row order alone determines availability. It never contacts a provider.
+
+```sh
+cargo xtask streams series docs/streams/capture --output target/observations
+cargo test --locked -p sklearn-cli --test stream_series
+```
+
+`series` also accepts an immutable preview. It validates the event log
+and replays the forecasts before selecting the rows. `streams verify`
+regenerates the four published files byte for byte. The CLI test runs
+the three commands with traces and checks every update against the
+recorded answer, issued predictions and aggregate errors.
 
 ## Iterate in seconds
 

@@ -15,6 +15,7 @@ mod drift;
 mod feeds;
 mod forecast;
 mod replay;
+mod series;
 mod soak;
 mod sparse;
 mod verify;
@@ -131,6 +132,15 @@ enum Command {
         #[arg(long)]
         timeline: Option<PathBuf>,
     },
+    /// Export accepted readings, source and issue times for `cargo ml forecast`.
+    Series {
+        /// Completed capture or immutable preview.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// A new directory for three CSVs and their source notes.
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Build a self-contained local HTML lesson from a verified capture or preview.
     View {
         directory: PathBuf,
@@ -222,6 +232,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&summary)?);
             Ok(())
         }
+        Command::Series { directory, output } => series::export(&directory, &output),
         Command::Verify { directory } => verify::archive(&directory),
         Command::View { directory, output } => view::export(&directory, &output),
         Command::Preview {

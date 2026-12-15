@@ -40,9 +40,15 @@ pub struct Settings {
     /// Optional strictly increasing integer time column.
     #[arg(long)]
     time: Option<String>,
+    /// Forecast issue clock, in the same units as --time. Require positive lead.
+    #[arg(long, requires = "time")]
+    issued: Option<String>,
     /// Clear pending forecasts on larger gaps, in the time column's units.
     #[arg(long, requires = "time", value_parser = clap::value_parser!(u64).range(1..))]
     max_gap: Option<u64>,
+    /// For regular samples, reset on any time increment other than this one.
+    #[arg(long, requires = "time", conflicts_with = "max_gap", value_parser = clap::value_parser!(u64).range(1..))]
+    interval: Option<u64>,
     /// Write answered forecasts, including warm-up, to a new CSV.
     #[arg(long)]
     trace: Option<PathBuf>,
@@ -50,6 +56,7 @@ pub struct Settings {
 
 struct Issue {
     row: usize,
+    issued: Option<i64>,
     features: [f64; 2],
     online: f64,
     frozen: Option<f64>,
@@ -63,6 +70,7 @@ struct Forecasts {
     pending: VecDeque<Issue>,
     errors: [RegressionStats; 3],
     discarded: usize,
+    nonpositive_lead: usize,
 }
 
 impl Forecasts {
@@ -107,7 +115,14 @@ impl Forecasts {
         self.model.as_ref().map_or(0, SgdRegressorFit::samples_seen)
     }
 
-    fn issue(&mut self, cfg: &Settings, row: usize, level: f64, change: f64) -> Result<()> {
+    fn issue(
+        &mut self,
+        cfg: &Settings,
+        row: usize,
+        level: f64,
+        change: f64,
+        issued: Option<i64>,
+    ) -> Result<()> {
         let features = [
             (level / cfg.level_scale).clamp(-1., 1.),
             (change / cfg.change_scale).clamp(-1., 1.),
@@ -122,6 +137,7 @@ impl Forecasts {
         };
         self.pending.push_back(Issue {
             row,
+            issued,
             features,
             online: self.model.as_ref().map_or(Ok(level), predict)?,
             frozen: self.frozen.as_ref().map(predict).transpose()?,
@@ -146,11 +162,13 @@ impl Forecasts {
             }
         }
         Ok(json!({
-            "target":cfg.target, "time":cfg.time, "max_gap":cfg.max_gap, "steps":cfg.steps,
+            "target":cfg.target, "time":cfg.time, "issued":cfg.issued,
+            "max_gap":cfg.max_gap, "interval":cfg.interval, "steps":cfg.steps,
             "level_scale":cfg.level_scale, "change_scale":cfg.change_scale,
             "eta":cfg.eta, "warmup_updates":cfg.warmup,
             "rows":last.row, "updates":self.updates(), "scored":scored,
             "warmup":self.updates() - scored, "pending":self.pending.len(), "discarded":self.discarded,
+            "nonpositive_lead":self.nonpositive_lead,
             "scores":scores,
             "latest":{"issue_row":last.row, "target_row":last.row + cfg.steps as usize,
                 "online":last.online, "frozen":last.frozen, "persistence":last.persistence}
@@ -191,9 +209,10 @@ pub fn run(cfg: Settings) -> Result<()> {
     };
     let target = column(&cfg.target)?;
     let time = cfg.time.as_deref().map(column).transpose()?;
+    let issued = cfg.issued.as_deref().map(column).transpose()?;
     ensure!(
-        time != Some(target),
-        "--time and --target must be different columns"
+        time != Some(target) && issued != Some(target) && (issued.is_none() || issued != time),
+        "--time, --issued and --target must be different columns"
     );
     let mut trace = cfg.trace.as_deref().map(trace).transpose()?;
     let mut series = Forecasts::default();
@@ -203,13 +222,31 @@ pub fn run(cfg: Settings) -> Result<()> {
         row += 1;
         let level = data::number(&record[target])
             .with_context(|| format!("expected a finite value at record {row}"))?;
-        if let Some(t) = time {
-            let now = record[t]
+        let clock = |t: usize| {
+            record[t]
                 .parse::<i64>()
-                .with_context(|| format!("expected integer time at record {row}"))?;
+                .with_context(|| format!("expected integer time at record {row}"))
+        };
+        let event = time.map(clock).transpose()?;
+        let issue = issued.map(clock).transpose()?;
+        if let Some(now) = event {
+            if let Some(at) = issue {
+                ensure!(at >= now, "issue precedes measurement at record {row}");
+                ensure!(
+                    series
+                        .pending
+                        .back()
+                        .and_then(|p| p.issued)
+                        .is_none_or(|last| at >= last),
+                    "issue time went backwards at record {row}"
+                );
+            }
             if let Some(last) = previous_time {
                 ensure!(now > last, "time did not increase at record {row}");
-                if cfg.max_gap.is_some_and(|gap| now.abs_diff(last) > gap) {
+                let elapsed = now.abs_diff(last);
+                if cfg.max_gap.is_some_and(|gap| elapsed > gap)
+                    || cfg.interval.is_some_and(|tick| elapsed != tick)
+                {
                     series.discarded += series.pending.len();
                     series.pending.clear();
                 }
@@ -222,14 +259,20 @@ pub fn run(cfg: Settings) -> Result<()> {
         ensure!(change.is_finite(), "change overflow at record {row}");
         if series.pending.len() == cfg.steps as usize {
             let p = series.pending.pop_front().unwrap();
-            if let Some(writer) = &mut trace {
-                writer.serialize((p.row, row, level, p.online, p.frozen, p.persistence))?;
+            if p.issued.zip(event).is_some_and(|(start, end)| end <= start) {
+                // A late reading still supplies features for the new question.
+                // It cannot answer an earlier one with zero or negative lead.
+                series.nonpositive_lead += 1;
+            } else {
+                if let Some(writer) = &mut trace {
+                    writer.serialize((p.row, row, level, p.online, p.frozen, p.persistence))?;
+                }
+                series
+                    .learn(&cfg, p, level)
+                    .with_context(|| format!("learning at record {row}"))?;
             }
-            series
-                .learn(&cfg, p, level)
-                .with_context(|| format!("learning at record {row}"))?;
         }
-        series.issue(&cfg, row, level, change)?;
+        series.issue(&cfg, row, level, change, issue)?;
     }
     let result = series.report(&cfg)?;
     if let (Some(writer), Some(path)) = (trace, &cfg.trace) {

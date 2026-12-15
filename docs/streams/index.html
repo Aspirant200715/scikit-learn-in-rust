@@ -325,6 +325,19 @@ cargo xtask streams bursts --read docs/streams/bursts.json</code></pre>
       <p>Want to try your own series? Start with <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/cli/examples/traffic.csv">36 readings from Fintraffic ↗</a>. Ask for the next reading, then add <code>--steps 3</code>. How many forecasts had a frozen prediction when they were made?</p>
       <pre><code>cargo ml forecast cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180</code></pre>
       <p class="note">Steps count rows, not minutes. Add <code>--trace target/answers.csv</code> to see every answer. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#try-your-own-csv">Walk through the CSV ↗</a></p>
+      <details>
+        <summary>Can I reproduce the overnight scores from observations alone?</summary>
+        <p>Download the readings and their clocks. A measurement that arrives after a forecast may have been taken before it. With <code>--issued</code>, the answer must have been measured strictly after the original forecast. Otherwise it counts under <code>nonpositive_lead</code> and the model skips that update.</p>
+        <div class="files">
+          <b>CSV</b>
+          <a href="series/weather.csv" download>Weather ↓</a><a href="series/traffic.csv" download>Traffic ↓</a><a href="series/bikes.csv" download>Bikes ↓</a><a href="series/sources.json" download>Sources and checksums ↓</a>
+        </div>
+        <p>In the checkout, use the same scales and delay as the original model. Weather needs three consecutive six-minute ticks. The other two feeds predict the next reading, provided it is at most three minutes away.</p>
+        <pre><code>cargo ml forecast docs/streams/series/weather.csv --target air_temperature_c --level-scale 50 --change-scale 1 --time measured_ms --issued issued_ms --interval 360000 --steps 3
+cargo ml forecast docs/streams/series/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000
+cargo ml forecast docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000</code></pre>
+        <p class="note">Each file includes all accepted readings and no model outputs. See the <a href="#credits">source credits</a> and <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#replay-all-three-feeds-from-csv">CSV verification steps ↗</a>.</p>
+      </details>
       <p>Want a quick experiment? Save a baseline on the first 54 minutes, then double the learning rate. Does faster recovery also improve traffic and bike forecasts?</p>
       <pre><code>cargo xtask streams bench --output target/before.json
 cargo xtask streams bench --eta 0.1 --compare target/before.json</code></pre>
@@ -385,7 +398,7 @@ cargo xtask streams soak --seconds 21600 --rate 1000 --window-seconds 300 --outp
 cargo xtask streams soak --seconds 30 --rate 0 --window-seconds 5 --output target/streams/unpaced</code></pre>
       </details>
       <!-- source credits -->
-      <h3>Data and credits</h3>
+      <h3 id="credits">Data and credits</h3>
       <ul>
         <li><a href="https://tidesandcurrents.noaa.gov/stationhome.html?id=8518750">NOAA / NOS / CO-OPS</a> · The Battery, station 8518750. We selected six-minute air temperature in °C. Preliminary US public-domain observations, supplied as is. <a href="https://tidesandcurrents.noaa.gov/disclaimers.html">NOAA disclaimer</a>. These forecasts are our own.</li>
         <li>Source: <a href="https://www.digitraffic.fi/en/terms-of-service/">Fintraffic / digitraffic.fi</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. We sampled <a href="https://tie.digitraffic.fi/api/tms/v1/stations/20002/data">Espoo station 20002</a>, sensor 5116 towards Turku. This is a rolling five-minute flow expressed in vehicles/hour. Overlapping windows share much of their data.</li>

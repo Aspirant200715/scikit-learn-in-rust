@@ -133,6 +133,82 @@ fn delayed_forecasts_keep_the_issued_model_and_reset_history_at_a_gap() {
 }
 
 #[test]
+fn issue_clocks_disqualify_answers_already_measured_when_the_forecast_was_made() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let args = [
+        "forecast",
+        "s.csv",
+        "--time",
+        "t",
+        "--issued",
+        "at",
+        "--target",
+        "v",
+        "--steps",
+        "2",
+        "--warmup",
+        "1",
+        "--level-scale",
+        "1",
+        "--change-scale",
+        "1",
+    ];
+    // The first two issues are answered at exactly the issue time and
+    // one unit before it. Row 3 is issued at 49; its target is at 50.
+    let rows = "t,at,v\n10,30,2\n20,41,3\n30,49,4\n40,49,7\n50,51,5\n60,60,9\n70,70,8\n";
+    fs::write(dir.join("s.csv"), rows).unwrap();
+    let result = report(dir, &args);
+    assert_eq!(result["nonpositive_lead"], 2);
+    assert_eq!(result["updates"], 3);
+    assert_eq!(result["pending"], 2);
+    assert_eq!(result["warmup"], 2);
+    assert_eq!(result["scored"], 1);
+    // The first eligible step is on [1,1], target +1. The next issue at
+    // row 5 uses [1,-1], so its predicted change is just the 0.05 bias.
+    assert!((result["scores"]["online"]["mae"].as_f64().unwrap() - 2.95).abs() < 1e-10);
+    for bad in ["10,9,2\n", "10,30,2\n20,29,3\n", "10,bad,2\n"] {
+        fs::write(dir.join("s.csv"), format!("t,at,v\n{bad}")).unwrap();
+        assert!(run(dir, &args, false).contains("record"));
+    }
+}
+
+#[test]
+fn regular_series_restart_after_both_missing_and_short_ticks() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("s.csv"),
+        "t,v\n0,2\n6,4\n9,5\n15,6\n27,9\n33,10\n39,12\n",
+    )
+    .unwrap();
+    let result = report(
+        dir,
+        &[
+            "forecast",
+            "s.csv",
+            "--time",
+            "t",
+            "--target",
+            "v",
+            "--interval",
+            "6",
+            "--steps",
+            "2",
+            "--level-scale",
+            "10",
+            "--change-scale",
+            "1",
+        ],
+    );
+    assert_eq!(result["discarded"], 4);
+    assert_eq!(result["pending"], 2);
+    assert_eq!(result["updates"], 1);
+    assert_eq!(result["nonpositive_lead"], 0);
+    assert_eq!(result["scores"], Value::Null);
+}
+
+#[test]
 fn invalid_series_never_publish_a_partial_trace_or_overwrite_a_file() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();
