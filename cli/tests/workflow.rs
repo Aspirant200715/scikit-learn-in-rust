@@ -594,6 +594,50 @@ fn restarting_at_each_boundary_keeps_pending_questions_and_cumulative_scores() {
 }
 
 #[test]
+fn a_gap_can_hide_overflow_even_when_every_forecast_is_perfect() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let args = [
+        "forecast",
+        "s.csv",
+        "--target",
+        "v",
+        "--time",
+        "t",
+        "--max-gap",
+        "1",
+        "--level-scale",
+        "1e200",
+        "--change-scale",
+        "1",
+        "--warmup",
+        "1",
+    ];
+    let input = |rows| fs::write(dir.join("s.csv"), format!("t,v\n{rows}")).unwrap();
+    input("1,-1e200\n2,-1e200\n3,-1e200\n");
+    let first = report(dir, &[&args[..], &["--save", "before"]].concat());
+    assert_eq!(first["scored"], 1);
+    let original = fs::read(dir.join("before")).unwrap();
+    let resume = [&args[..], &["--resume", "before"]].concat();
+    // The gap discards the pending forecast. The next prediction has
+    // zero error, but the two scored target levels have infinite scatter.
+    input("5,1e200\n6,1e200\n");
+    for flag in ["--trace", "--save"] {
+        let err = run(dir, &[&resume[..], &[flag, "invalid"]].concat(), false);
+        assert!(
+            err.contains("record 5") && err.contains("overflow"),
+            "{err}"
+        );
+        assert!(!dir.join("invalid").exists());
+    }
+    assert_eq!(fs::read(dir.join("before")).unwrap(), original);
+    input("5,-1e200\n6,-1e200\n");
+    let after = report(dir, &[&resume[..], &["--save", "after"]].concat());
+    assert_eq!(after["scored"], 2);
+    assert_eq!(after["scores"]["online"]["rmse"], 0.);
+}
+
+#[test]
 fn failed_continuations_leave_the_saved_forecast_intact() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();
