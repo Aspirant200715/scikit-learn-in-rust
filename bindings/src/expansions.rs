@@ -3,14 +3,14 @@ use super::{
     features::{Input, output},
     invalid,
 };
-use numpy::{IntoPyArray, PyArray1, ToPyArray};
+use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
     csr::Features,
     preprocessing::{
-        BinMap, BinStrategy, KBinsDiscretizer, QuantileMethod, SplineExtrapolation, SplineKnots,
-        SplineMap, SplineTransformer,
+        BinMap, BinStrategy, KBinsDiscretizer, PolynomialFeatures, PolynomialMap, QuantileMethod,
+        SplineExtrapolation, SplineKnots, SplineMap, SplineTransformer,
     },
 };
 
@@ -167,5 +167,88 @@ impl Expansion {
         }
         .map_err(invalid)?;
         Ok(z.into_pyarray(py).into_any())
+    }
+}
+
+#[pyclass(frozen)]
+pub struct Poly(PolynomialMap);
+
+#[pymethods]
+impl Poly {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: &Input,
+        degree: usize,
+        min_degree: usize,
+        interaction_only: bool,
+        include_bias: bool,
+    ) -> PyResult<Self> {
+        let cfg = PolynomialFeatures {
+            degree,
+            min_degree,
+            interaction_only,
+            include_bias,
+        };
+        py.detach(|| cfg.fit(x.view())).map(Self).map_err(invalid)
+    }
+
+    fn n_features_out(&self) -> usize {
+        self.0.n_features_out()
+    }
+
+    fn powers<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<usize>>> {
+        Ok(py
+            .detach(|| self.0.powers())
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        x: &Input,
+        sparse: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        match x.view() {
+            Features::Sparse(s) => {
+                let z = py.detach(|| self.0.transform_sparse(s)).map_err(invalid)?;
+                output(py, z, sparse)
+            }
+            Features::Dense(d) => {
+                if sparse {
+                    let (rows, cols) = d.dim();
+                    let mut offsets = Vec::with_capacity(rows + 1);
+                    let mut indices = Vec::new();
+                    let mut values = Vec::new();
+                    offsets.push(0);
+                    for i in 0..rows {
+                        for j in 0..cols {
+                            let v = d[[i, j]];
+                            if v != 0. {
+                                indices.push(j);
+                                values.push(v);
+                            }
+                        }
+                        offsets.push(indices.len());
+                    }
+                    let s = py
+                        .detach(|| {
+                            sklearn_rust::csr::CsrMatrix::new(
+                                (rows, cols),
+                                offsets,
+                                indices,
+                                values,
+                            )
+                        })
+                        .map_err(invalid)?;
+                    let z = py.detach(|| self.0.transform_sparse(&s)).map_err(invalid)?;
+                    output(py, z, true)
+                } else {
+                    let z = py.detach(|| self.0.transform(d)).map_err(invalid)?;
+                    Ok(z.into_pyarray(py).into_any())
+                }
+            }
+        }
     }
 }

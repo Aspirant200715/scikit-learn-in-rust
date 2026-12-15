@@ -230,8 +230,16 @@ include resumed predictions and rejection of inconsistent shapes and counts.
 ## 🐍 Optional Python bindings
 
 From the clone, run `uv pip install .` inside a virtual environment.
-This builds the Rust extension locally. NumPy is the only required runtime
-dependency. Install `uv pip install '.[sparse]'` for SciPy sparse arrays.
+This builds the Rust extension locally without OpenBLAS. NumPy is the only
+required runtime dependency. Install `uv pip install '.[sparse]'` for SciPy
+sparse arrays (used by `FeatureHasher`, `HashingVectorizer`, and sparse
+transformers).
+
+To enable the optional 22 FerroLearn-backed estimators (SVMs, Gaussian
+mixtures, Gaussian processes, MLPs, `HistGradientBoosting*`, `IsolationForest`,
+`AdaBoost*`, `Bagging*`), install OpenBLAS (`brew install openblas` on macOS or
+`sudo apt install libopenblas-dev` on Debian/Ubuntu) and build with
+`maturin develop --release --features full`.
 
 ```python
 from sklearn_rust import Ridge
@@ -1070,7 +1078,9 @@ the same Rust summaries.
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
 transformers, selectors and meta-estimators. Options and numerical results
-can differ. Python bindings cover 146 of these paths.
+can differ. Python bindings export all **207 paths** (185 core and
+pure-Python estimators out of the box, plus 22 optional FerroLearn-backed
+estimators when built with `--features full` and OpenBLAS).
 
 Start with [mixed columns and cross-validation](docs/model_selection.md),
 [saving and reloading a fitted workflow](docs/native-workflow.md), or

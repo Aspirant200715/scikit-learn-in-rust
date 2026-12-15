@@ -1,0 +1,423 @@
+use super::{
+    Classes, X,
+    features::{Input, output},
+    invalid,
+};
+use numpy::{IntoPyArray, PyArray1, PyArray2};
+use pyo3::{
+    prelude::*,
+    types::{PyBool, PyFloat, PyInt, PyList, PyString},
+};
+use sklearn_rust::{
+    Array2,
+    preprocessing::{
+        DropCategory, LabelBinarizer, LabelEncoder, MultiLabelBinarizer, OneHotEncoder,
+        OrdinalEncoder,
+    },
+};
+use std::cmp::Ordering;
+
+#[derive(Clone, Debug)]
+enum CatVal {
+    Int(i64),
+    Float(f64),
+    Text(String),
+    Null,
+    Nan,
+}
+
+impl PartialEq for CatVal {
+    fn eq(&self, other: &Self) -> bool {
+        self.partial_cmp(other) == Some(Ordering::Equal)
+    }
+}
+
+fn cmp_int_float(a: i64, b: f64) -> Option<Ordering> {
+    if b.is_nan() {
+        return None;
+    }
+    if b == f64::INFINITY || b >= 9223372036854775808.0 {
+        return Some(Ordering::Less);
+    }
+    if b == f64::NEG_INFINITY || b < -9223372036854775808.0 {
+        return Some(Ordering::Greater);
+    }
+    let trunc = b.trunc() as i64;
+    match a.cmp(&trunc) {
+        Ordering::Equal => {
+            let frac = b.fract();
+            if frac > 0.0 {
+                Some(Ordering::Less)
+            } else if frac < 0.0 {
+                Some(Ordering::Greater)
+            } else {
+                Some(Ordering::Equal)
+            }
+        }
+        ord => Some(ord),
+    }
+}
+
+impl PartialOrd for CatVal {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        match (self, other) {
+            (CatVal::Int(a), CatVal::Int(b)) => Some(a.cmp(b)),
+            (CatVal::Float(a), CatVal::Float(b)) => a.partial_cmp(b),
+            (CatVal::Int(a), CatVal::Float(b)) => cmp_int_float(*a, *b),
+            (CatVal::Float(a), CatVal::Int(b)) => cmp_int_float(*b, *a).map(Ordering::reverse),
+            (CatVal::Text(a), CatVal::Text(b)) => Some(a.cmp(b)),
+            (CatVal::Null, CatVal::Null) | (CatVal::Nan, CatVal::Nan) => Some(Ordering::Equal),
+            (CatVal::Null, CatVal::Nan) => Some(Ordering::Less),
+            (CatVal::Nan, CatVal::Null) => Some(Ordering::Greater),
+            (CatVal::Null | CatVal::Nan, _) => Some(Ordering::Greater),
+            (_, CatVal::Null | CatVal::Nan) => Some(Ordering::Less),
+            (CatVal::Text(_), _) => Some(Ordering::Greater),
+            (_, CatVal::Text(_)) => Some(Ordering::Less),
+        }
+    }
+}
+
+fn cat_to_py<'py>(py: Python<'py>, v: &CatVal) -> PyResult<Bound<'py, PyAny>> {
+    match v {
+        CatVal::Int(i) => Ok(i.into_pyobject(py)?.into_any()),
+        CatVal::Float(f) => Ok(f.into_pyobject(py)?.into_any()),
+        CatVal::Text(s) => Ok(s.into_pyobject(py)?.into_any()),
+        CatVal::Null => Ok(py.None().into_bound(py)),
+        CatVal::Nan => Ok(f64::NAN.into_pyobject(py)?.into_any()),
+    }
+}
+
+fn cats_to_py<'py>(py: Python<'py>, vals: &[CatVal]) -> PyResult<Bound<'py, PyList>> {
+    let list = PyList::empty(py);
+    for v in vals {
+        list.append(cat_to_py(py, v)?)?;
+    }
+    Ok(list)
+}
+
+fn extract_cat(obj: &Bound<'_, PyAny>) -> PyResult<CatVal> {
+    if obj.is_none() {
+        Ok(CatVal::Null)
+    } else if obj.is_instance_of::<PyString>() {
+        Ok(CatVal::Text(obj.extract::<String>()?))
+    } else if obj.is_instance_of::<PyInt>() && !obj.is_instance_of::<PyBool>() {
+        Ok(CatVal::Int(obj.extract::<i64>()?))
+    } else if obj.is_instance_of::<PyFloat>() {
+        let f = obj.extract::<f64>()?;
+        Ok(if f.is_nan() {
+            CatVal::Nan
+        } else {
+            CatVal::Float(f)
+        })
+    } else if let Ok(i) = obj.extract::<i64>() {
+        Ok(CatVal::Int(i))
+    } else if let Ok(f) = obj.extract::<f64>() {
+        Ok(if f.is_nan() {
+            CatVal::Nan
+        } else {
+            CatVal::Float(f)
+        })
+    } else {
+        Ok(CatVal::Text(obj.str()?.extract::<String>()?))
+    }
+}
+
+fn extract_seq(items: &Bound<'_, PyAny>) -> PyResult<Vec<CatVal>> {
+    let list: Vec<Bound<'_, PyAny>> = items.extract()?;
+    if list.is_empty() {
+        return Err(invalid("expected non-empty labels"));
+    }
+    list.iter().map(extract_cat).collect()
+}
+
+fn extract_rows(items: &Bound<'_, PyAny>) -> PyResult<Vec<Vec<CatVal>>> {
+    let outer: Vec<Bound<'_, PyAny>> = items.extract()?;
+    if outer.is_empty() {
+        return Err(invalid("expected non-empty rows"));
+    }
+    outer
+        .iter()
+        .map(|row| {
+            let inner: Vec<Bound<'_, PyAny>> = row.extract()?;
+            inner.iter().map(extract_cat).collect()
+        })
+        .collect()
+}
+
+fn extract_table(items: &Bound<'_, PyAny>) -> PyResult<Array2<CatVal>> {
+    let outer: Vec<Vec<Bound<'_, PyAny>>> = items.extract()?;
+    if outer.is_empty() || outer[0].is_empty() {
+        return Err(invalid("expected non-empty 2D table"));
+    }
+    let rows = outer.len();
+    let cols = outer[0].len();
+    if outer.iter().any(|r| r.len() != cols) {
+        return Err(invalid("expected rectangular 2D table"));
+    }
+    let mut flat = Vec::with_capacity(rows * cols);
+    for row in outer {
+        for cell in row {
+            flat.push(extract_cat(&cell)?);
+        }
+    }
+    Array2::from_shape_vec((rows, cols), flat).map_err(|_| invalid("invalid table shape"))
+}
+
+fn opt_table_to_py<'py>(
+    py: Python<'py>,
+    arr: Array2<Option<CatVal>>,
+) -> PyResult<Bound<'py, PyList>> {
+    let (rows, cols) = arr.dim();
+    let outer = PyList::empty(py);
+    for i in 0..rows {
+        let row = PyList::empty(py);
+        for j in 0..cols {
+            match &arr[[i, j]] {
+                Some(v) => row.append(cat_to_py(py, v)?)?,
+                None => row.append(py.None())?,
+            }
+        }
+        outer.append(row)?;
+    }
+    Ok(outer)
+}
+
+#[pyclass(frozen)]
+pub struct LabelEnc(LabelEncoder<CatVal>);
+
+#[pymethods]
+impl LabelEnc {
+    #[new]
+    fn new(py: Python<'_>, y: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let vals = extract_seq(y)?;
+        py.detach(|| LabelEncoder::fit(&vals))
+            .map(Self)
+            .map_err(invalid)
+    }
+
+    fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        cats_to_py(py, self.0.classes())
+    }
+
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        y: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyArray1<usize>>> {
+        let vals = extract_seq(y)?;
+        let codes = py.detach(|| self.0.transform(&vals)).map_err(invalid)?;
+        Ok(codes.into_pyarray(py))
+    }
+
+    fn inverse<'py>(&self, py: Python<'py>, codes: Classes<'_>) -> PyResult<Bound<'py, PyList>> {
+        let codes = codes.as_array().to_owned();
+        let vals = py
+            .detach(|| self.0.inverse_transform(&codes))
+            .map_err(invalid)?;
+        cats_to_py(py, &vals)
+    }
+}
+
+#[pyclass(frozen)]
+pub struct LabelBin(LabelBinarizer<CatVal>);
+
+#[pymethods]
+impl LabelBin {
+    #[new]
+    fn new(py: Python<'_>, y: &Bound<'_, PyAny>, neg_label: f64, pos_label: f64) -> PyResult<Self> {
+        let vals = extract_seq(y)?;
+        py.detach(|| LabelBinarizer::fit(&vals)?.with_labels(neg_label, pos_label))
+            .map(Self)
+            .map_err(invalid)
+    }
+
+    fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        cats_to_py(py, self.0.classes())
+    }
+
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        y: &Bound<'_, PyAny>,
+        sparse: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let vals = extract_seq(y)?;
+        if sparse {
+            let z = py
+                .detach(|| self.0.transform_sparse(&vals))
+                .map_err(invalid)?;
+            return output(py, z, true);
+        }
+        let z = py.detach(|| self.0.transform(&vals)).map_err(invalid)?;
+        Ok(z.into_pyarray(py).into_any())
+    }
+
+    fn inverse<'py>(
+        &self,
+        py: Python<'py>,
+        y: X<'_>,
+        threshold: Option<f64>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let y = y.as_array().to_owned();
+        let vals = py
+            .detach(|| match threshold {
+                Some(t) => self.0.inverse_at(&y, t),
+                None => self.0.inverse_transform(&y),
+            })
+            .map_err(invalid)?;
+        cats_to_py(py, &vals)
+    }
+}
+
+#[pyclass(frozen)]
+pub struct MultiLabelBin(MultiLabelBinarizer<CatVal>);
+
+#[pymethods]
+impl MultiLabelBin {
+    #[new]
+    fn new(py: Python<'_>, rows: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let rows = extract_rows(rows)?;
+        py.detach(|| MultiLabelBinarizer::fit(&rows))
+            .map(Self)
+            .map_err(invalid)
+    }
+
+    fn classes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        cats_to_py(py, self.0.classes())
+    }
+
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        rows: &Bound<'_, PyAny>,
+        sparse: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let rows = extract_rows(rows)?;
+        if sparse {
+            let z = py
+                .detach(|| self.0.transform_sparse(&rows))
+                .map_err(invalid)?;
+            return output(py, z, true);
+        }
+        let z = py.detach(|| self.0.transform(&rows)).map_err(invalid)?;
+        Ok(z.into_pyarray(py).into_any())
+    }
+
+    fn inverse<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyList>> {
+        let rows = py
+            .detach(|| self.0.inverse_transform(x.view()))
+            .map_err(invalid)?;
+        let outer = PyList::empty(py);
+        for row in rows {
+            outer.append(cats_to_py(py, &row)?)?;
+        }
+        Ok(outer)
+    }
+}
+
+#[pyclass(frozen)]
+pub struct OrdinalEnc(OrdinalEncoder<CatVal>);
+
+#[pymethods]
+impl OrdinalEnc {
+    #[new]
+    fn new(py: Python<'_>, x: &Bound<'_, PyAny>, unknown_value: Option<f64>) -> PyResult<Self> {
+        let table = extract_table(x)?;
+        py.detach(|| {
+            let m = OrdinalEncoder::fit(&table)?;
+            match unknown_value {
+                Some(v) => m.with_unknown_value(v),
+                None => Ok(m),
+            }
+        })
+        .map(Self)
+        .map_err(invalid)
+    }
+
+    fn categories<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        let outer = PyList::empty(py);
+        for col in self.0.categories() {
+            outer.append(cats_to_py(py, col)?)?;
+        }
+        Ok(outer)
+    }
+
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        x: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let table = extract_table(x)?;
+        let z = py.detach(|| self.0.transform(&table)).map_err(invalid)?;
+        Ok(z.into_pyarray(py))
+    }
+
+    fn inverse<'py>(&self, py: Python<'py>, z: X<'_>) -> PyResult<Bound<'py, PyList>> {
+        let z = z.as_array().to_owned();
+        let decoded = py
+            .detach(|| self.0.inverse_transform(&z))
+            .map_err(invalid)?;
+        opt_table_to_py(py, decoded)
+    }
+}
+
+#[pyclass(frozen)]
+pub struct OneHotEnc(OneHotEncoder<CatVal>);
+
+#[pymethods]
+impl OneHotEnc {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: &Bound<'_, PyAny>,
+        drop: Option<&str>,
+        ignore_unknown: bool,
+    ) -> PyResult<Self> {
+        let drop = match drop {
+            None => DropCategory::None,
+            Some("first") => DropCategory::First,
+            Some("if_binary") => DropCategory::IfBinary,
+            Some(_) => return Err(invalid("expected None, 'first', or 'if_binary'")),
+        };
+        let table = extract_table(x)?;
+        py.detach(|| OneHotEncoder::fit_with_options(&table, drop, ignore_unknown))
+            .map(Self)
+            .map_err(invalid)
+    }
+
+    fn categories<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        let outer = PyList::empty(py);
+        for col in self.0.categories() {
+            outer.append(cats_to_py(py, col)?)?;
+        }
+        Ok(outer)
+    }
+
+    fn n_features_out(&self) -> usize {
+        self.0.n_features_out()
+    }
+
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        x: &Bound<'_, PyAny>,
+        sparse: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let table = extract_table(x)?;
+        if sparse {
+            let z = py
+                .detach(|| self.0.transform_sparse(&table))
+                .map_err(invalid)?;
+            return output(py, z, true);
+        }
+        let z = py.detach(|| self.0.transform(&table)).map_err(invalid)?;
+        Ok(z.into_pyarray(py).into_any())
+    }
+
+    fn inverse<'py>(&self, py: Python<'py>, z: &Input) -> PyResult<Bound<'py, PyList>> {
+        let decoded = py
+            .detach(|| self.0.inverse_transform(z.view()))
+            .map_err(invalid)?;
+        opt_table_to_py(py, decoded)
+    }
+}

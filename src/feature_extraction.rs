@@ -1,5 +1,5 @@
 //! Numeric dictionaries, text and single-channel image features.
-use crate::{Matrix, Result, check};
+use crate::{Matrix, Result, check, csr::CsrMatrix};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(feature = "full")]
@@ -66,6 +66,32 @@ impl FeatureHasher {
         }
         Ok(x)
     }
+
+    pub fn transform_sparse(&self, rows: &[Record]) -> Result<CsrMatrix> {
+        if self.0 == 0 {
+            return Err("zero hash width");
+        }
+        let mut offsets = Vec::with_capacity(rows.len() + 1);
+        let mut indices = Vec::new();
+        let mut values = Vec::new();
+        offsets.push(0);
+        let mut acc = BTreeMap::new();
+        for row in rows {
+            acc.clear();
+            for (key, &v) in row {
+                let (j, sign) = hashed(key, self.0);
+                *acc.entry(j).or_insert(0.0) += v * sign;
+            }
+            for (j, v) in acc.iter() {
+                if *v != 0.0 {
+                    indices.push(*j);
+                    values.push(*v);
+                }
+            }
+            offsets.push(indices.len());
+        }
+        CsrMatrix::new((rows.len(), self.0), offsets, indices, values)
+    }
 }
 
 fn tokenize(doc: &str) -> Record {
@@ -96,6 +122,27 @@ impl HashingVectorizer {
     pub fn transform(&self, docs: &[impl AsRef<str>]) -> Result<Matrix> {
         let rows: Vec<_> = docs.iter().map(|d| tokenize(d.as_ref())).collect();
         Ok(normalize(FeatureHasher(self.0).transform(&rows)?))
+    }
+
+    pub fn transform_sparse(&self, docs: &[impl AsRef<str>]) -> Result<CsrMatrix> {
+        let rows: Vec<_> = docs.iter().map(|d| tokenize(d.as_ref())).collect();
+        let csr = FeatureHasher(self.0).transform_sparse(&rows)?;
+        let shape = csr.shape();
+        let (offsets, indices, mut values) = csr.into_parts();
+        for i in 0..shape.0 {
+            let range = offsets[i]..offsets[i + 1];
+            let norm = values[range.clone()]
+                .iter()
+                .map(|v| v * v)
+                .sum::<f64>()
+                .sqrt();
+            if norm > 0. {
+                for v in &mut values[range] {
+                    *v /= norm;
+                }
+            }
+        }
+        CsrMatrix::new(shape, offsets, indices, values)
     }
 }
 

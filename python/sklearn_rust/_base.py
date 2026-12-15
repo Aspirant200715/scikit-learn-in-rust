@@ -8,6 +8,14 @@ def _array(x):
     return np.asarray(x, dtype=np.float64)
 
 
+def _require_full(name):
+    if not hasattr(_native, "FerroSvc"):
+        raise RuntimeError(
+            f"{name} requires the 'full' feature (OpenBLAS). "
+            "Rebuild with `maturin develop --release --features full`."
+        )
+
+
 def _integer(value, name, minimum):
     if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < minimum:
         raise ValueError(f"{name} must be an integer >= {minimum}")
@@ -62,14 +70,78 @@ def _features(x):
 class _Estimator:
     _params = ()
 
+    @staticmethod
+    def _named_items(val):
+        if not isinstance(val, (list, tuple)):
+            return None
+        items = []
+        for entry in val:
+            if isinstance(entry, tuple) and len(entry) >= 2 and isinstance(entry[0], str):
+                items.append((entry[0], entry[1]))
+            else:
+                return None
+        return items
+
     def get_params(self, deep=True):
-        return {key: getattr(self, key) for key in self._params}
+        out = {}
+        for key in self._params:
+            val = getattr(self, key)
+            out[key] = val
+            if not deep:
+                continue
+            if hasattr(val, "get_params"):
+                for sub_k, sub_v in val.get_params(deep=True).items():
+                    out[f"{key}__{sub_k}"] = sub_v
+            elif (items := self._named_items(val)) is not None:
+                for name, est in items:
+                    out[name] = est
+                    if hasattr(est, "get_params"):
+                        for sub_k, sub_v in est.get_params(deep=True).items():
+                            out[f"{name}__{sub_k}"] = sub_v
+        return out
+
+    def _replace_named(self, target_name, new_est):
+        for key in self._params:
+            val = getattr(self, key)
+            if (items := self._named_items(val)) is not None:
+                for idx, (name, _) in enumerate(items):
+                    if name == target_name:
+                        updated = list(val)
+                        entry = list(updated[idx])
+                        entry[1] = new_est
+                        updated[idx] = tuple(entry)
+                        setattr(self, key, tuple(updated) if isinstance(val, tuple) else updated)
+                        return True
+        return False
+
+    def _resolve_named(self, target_name):
+        if target_name in self._params:
+            return getattr(self, target_name)
+        for key in self._params:
+            val = getattr(self, key)
+            if (items := self._named_items(val)) is not None:
+                for name, est in items:
+                    if name == target_name:
+                        return est
+        raise ValueError(f"Unknown parameter: {target_name}")
 
     def set_params(self, **params):
+        if not params:
+            return self
+        nested = {}
         for key, value in params.items():
-            if key not in self._params:
+            if "__" in key:
+                head, _, rest = key.partition("__")
+                nested.setdefault(head, {})[rest] = value
+            elif key in self._params:
+                setattr(self, key, value)
+            elif not self._replace_named(key, value):
                 raise ValueError(f"Unknown parameter: {key}")
-            setattr(self, key, value)
+        for head, sub_params in nested.items():
+            target = self._resolve_named(head)
+            if not hasattr(target, "set_params"):
+                raise ValueError(f"Parameter '{head}' does not support nested parameters")
+            target.set_params(**sub_params)
         return self
 
     def _fitted(self):
