@@ -221,3 +221,26 @@ pub(in crate::streams) fn run(settings: Settings) -> Result<()> {
     write_new(&file, &study)?;
     study.print()
 }
+
+#[test]
+fn swapped_executables_and_edited_trial_totals_fail_offline() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/streams");
+    let mut study = read(&root.join("bursts.json"))?;
+    let [a, b] = binaries(&root.join("dense-paired.json"))?;
+    assert_ne!(a, b);
+    assert_eq!(study.baseline_sha256, a);
+    assert_eq!(study.candidate_sha256, b);
+    let trial = study.pairs.iter().position(|p| !p.control).unwrap();
+    study.pairs[trial].baseline.binary_sha256 = b;
+    assert!(
+        study
+            .check()
+            .unwrap_err()
+            .to_string()
+            .contains("executable")
+    );
+    study.pairs[trial].baseline.binary_sha256 = a;
+    study.pairs[trial].baseline.report.total.end_bytes += 1;
+    assert!(study.check().unwrap_err().to_string().contains("SHA-256"));
+    Ok(())
+}

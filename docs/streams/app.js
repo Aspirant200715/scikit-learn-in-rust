@@ -451,11 +451,11 @@ function compareTrials(studies) {
       bar.append(track, label);
       plot.append(bar);
     }
-    // Round outward so the displayed range still contains the exact endpoints.
-    const ms = (ns, round) => number(round(ns / 1000) / 1000, 3);
-    const min = ms(median(ranges.map(r => r.lo)), Math.floor);
-    const max = ms(median(ranges.map(r => r.hi)), Math.ceil);
-    text('rounding-result', `Median difference: ${min} to ${max} ms after allowing for bin rounding. ${lower} lower, ${higher} higher, ${ranges.length - lower - higher} unresolved.`);
+    // Keep even a one-nanosecond difference distinguishable from zero.
+    const ns = value => number(value, Number.isInteger(value) ? 0 : 1);
+    const min = ns(median(ranges.map(r => r.lo)));
+    const max = ns(median(ranges.map(r => r.hi)));
+    text('rounding-result', `Median difference: ${min} to ${max} ns after allowing for bin rounding. ${lower} lower, ${higher} higher, ${ranges.length - lower - higher} unresolved.`);
   }
   function render() {
     const study = studies[length.value];
@@ -483,6 +483,7 @@ function compareTrials(studies) {
     const first = windowOf(pairs[0].baseline);
     const offered = pairs.length * (first.completed + first.dropped);
     text('wait-result', `B had lower response p99 in ${lower} of ${pairs.length} pairs. Median difference: ${number(median(changes) / 1e6, 3)} ms. Each side was offered ${number(offered)} rows.`);
+    el('burst-note').hidden = !burst || control;
     el('wait-cost').replaceChildren();
     const sides = [pairs.map(p => p.baseline), pairs.map(p => p.candidate)];
     const sum = (trials, get) => trials.reduce((s, t) => s + get(t), 0);

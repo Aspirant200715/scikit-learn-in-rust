@@ -310,6 +310,7 @@
         </div>
         <p id="wait-method"></p>
         <p id="wait-result" aria-live="polite"></p>
+        <p id="burst-note" hidden>Look at pair seven. B had its largest improvement in response p99, but dropped an entire 2,000-row group. A dropped row never enters the latency chart. Check the counts below before deciding which build you prefer.</p>
         <table>
           <caption>Scheduled response p99 · one trial per side</caption>
           <thead><tr><th>Pair</th><th>First</th><th>A ms</th><th>B ms</th><th>B − A ms</th></tr></thead>
@@ -319,7 +320,7 @@
         <details>
           <summary>Could histogram rounding change the answer?</summary>
           <p>Each dot is the reported difference for a pair. The bar shows the possible differences before rounding each p99 up to its bin edge. A bar to the left of zero means B was faster at this percentile. A bar touching zero leaves the direction unresolved.</p>
-          <div id="rounding" role="list" aria-label="Possible p99 differences by pair, in milliseconds"></div>
+          <div id="rounding" role="list" aria-label="Possible p99 differences by pair, in nanoseconds"></div>
           <p id="rounding-result"></p>
           <p class="note">These ranges cover bin rounding only. They say nothing about run-to-run variation or clock accuracy. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#could-bin-rounding-change-the-answer">Try a case where the sign changes ↗</a></p>
         </details>

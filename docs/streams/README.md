@@ -617,6 +617,29 @@ variability during this run; it cannot remove the effects of background
 work. Different group sizes, programs and run times make this a separate
 experiment from the sleep comparison.
 
+**Results on this Mac.** The median paired change in scheduled-response
+p99 was −0.131 ms [−0.131, 0.000]. Five pairs were lower,
+three tied. The same-build change was 0.000 ms [0.000, +0.131], lower
+in one pair, higher in three and tied in four. Each side received 48
+million offered rows. Latencies below are medians of trial p99s; counts
+include all eight trials on each side.
+
+| Side | Predict ns | Update ns | Response ms | Late | Dropped | On time |
+|---|---:|---:|---:|---:|---:|---:|
+| A · copy weights | 42 | 211 | 5.243 | 0 | 0 | 100.000% |
+| B · reuse weights | 42 | 84 | 5.112 | 0 | 2,000 | 99.996% |
+| Control · B first column | 83 | 85 | 5.112 | 1,762 | 2,000 | 99.992% |
+| Control · B second column | 83 | 85 | 5.243 | 3,266 | 2,000 | 99.989% |
+
+The optimized worker dropped a whole group in pair seven, even though
+that pair had the largest p99 improvement (0.393 ms). Dropped work has
+no response sample. The controls also missed deadlines, including one
+41.366 ms maximum response. These are reasons to inspect both measures
+before calling a build better at meeting deadlines. The capture, paced
+loads, scheduler trials and development work shared the host.
+Both executable hashes matched the dense study. Scalar RMSE matched
+exactly for all 32 trials, including the 5,998,000-row prefixes.
+
 ### Could bin rounding change the answer?
 
 Imagine 100 calls. In trial A, 99 take 128 ns and one takes 150 ns.
@@ -641,6 +664,12 @@ still favored split. The control spanned −131,071 to +131,071 ns, with
 three lower and five unresolved. These ranges reflect only the histogram
 resolution. The quartiles above describe variation among the observed
 pairs. Neither calculation gives a confidence interval.
+
+In the burst test the median bound was **[−262,143, −1] ns**. Five
+pairs were strictly lower and three unresolved. Even though this bound
+excludes zero, it allows an improvement of just one nanosecond. For the
+same-build control the interval was **[−131,071, +131,071] ns** with
+one lower, three higher and four unresolved.
 
 ## Run fresh experiments
 
