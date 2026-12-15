@@ -483,6 +483,43 @@ theorem brier_bin_pair (p q a b : Int) :
     2*((p-a)*(p-a) + (q-b)*(q-b)) =
     (p+q-a-b)*(p+q-a-b) + (p-q-a+b)*(p-q-a+b) := by grind
 
+-- With a common answer y, the average of the two losses exceeds the
+-- loss of the average by (p-q)²/4. Either input alone can still win.
+theorem equal_blend (p q y : Int) :
+    2*((p-y)*(p-y) + (q-y)*(q-y)) - (p+q-2*y)*(p+q-2*y) = (p-q)*(p-q) := by
+  grind
+
+-- Shift the weight by 1/2. For each earlier answer, d is the difference
+-- of the forecasts and z the answer minus their midpoint. With denominators
+-- cleared, two sums determine the quadratic apart from a constant.
+theorem blend_quadratic (rows : List (Int × Int)) (x penalty : Int) :
+    penalty*x*x + (rows.map fun (d,z) => (d*x-z)*(d*x-z)).sum =
+    (penalty + (rows.map fun (d,_) => d*d).sum)*x*x -
+      2*(rows.map fun (d,z) => d*z).sum*x + (rows.map fun (_,z) => z*z).sum := by
+  induction rows with
+  | nil => simp
+  | cons row rows ih =>
+    obtain ⟨d,z⟩ := row
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
+-- A is the positive quadratic coefficient and B the cross-product sum.
+-- Clipping B/A to [-u,u] minimizes the regularized loss on those rows.
+-- The three cases specify the clipped point without integer division.
+theorem blend_minimum (A B u best x : Int) (positive : 0 < A)
+    (feasible : -u ≤ x ∧ x ≤ u)
+    (clip : (best = -u ∧ B ≤ A*best) ∨ (A*best = B) ∨ (best = u ∧ A*best ≤ B)) :
+    A*best*best - 2*B*best ≤ A*x*x - 2*B*x := by
+  have slope : 0 ≤ (A*best-B)*(x-best) := by
+    rcases clip with h | h | h
+    · exact Int.mul_nonneg (by omega) (by omega)
+    · rw [h]; simp
+    · have h₁ : 0 ≤ -(A*best-B) := by omega
+      have h₂ : 0 ≤ -(x-best) := by omega
+      simpa only [Int.neg_mul_neg] using Int.mul_nonneg h₁ h₂
+  have curve := Int.mul_nonneg (Int.le_of_lt positive) (square_nonneg (x-best))
+  grind
+
 -- Scale probabilities and outcomes by d. In a bin of n rows, k outcomes
 -- equal d. Substituting the bin mean forecast m gives uncertainty around
 -- the global fraction g, minus resolution, plus reliability. Sum over bins.
