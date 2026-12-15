@@ -53,6 +53,7 @@ pub(super) fn agrees(a: &Value, b: &Value) -> bool {
 pub(super) fn archive(root: &Path) -> Result<()> {
     let capture = root.join("capture");
     let reports = replay::evaluate(&capture)?;
+    let intervals = replay::intervals::evaluate(&capture, replay::intervals::FROM)?;
     ensure!(
         reports.iter().all(|r| !r.timeline.is_empty()),
         "need held-out forecasts for every feed"
@@ -93,10 +94,11 @@ pub(super) fn archive(root: &Path) -> Result<()> {
         ),
         (
             root.join("intervals.json"),
-            serde_json::to_value(replay::intervals::evaluate(
-                &capture,
-                replay::intervals::FROM,
-            )?)?,
+            serde_json::to_value(&intervals)?,
+        ),
+        (
+            root.join("endpoints.json"),
+            serde_json::to_value(replay::intervals::endpoints::study(&intervals)?)?,
         ),
         (
             root.join("changes.json"),

@@ -688,6 +688,15 @@ theorem band_history_bounds (k h available : Nat) (answered : available < k)
 def bandScore (r : Int) (errors : List Int) :=
   (errors.map (fun e => 2*r + 20 * max 0 (e-r))).sum
 
+-- The target is the signed residual y, in integer millionths. Predict
+-- -r at the 5th percentile and r at the 95th. Multiply both pinball
+-- losses by 20 to stay in exact units. This also covers y = ±r and r=0.
+theorem band_endpoint_losses (y r : Int) (radius : 0 ≤ r) :
+    (max 0 (y+r) + 19 * max 0 (-r-y)) +
+      (19 * max 0 (y-r) + max 0 (r-y)) =
+        2*r + 20 * max 0 (max y (-y) - r) := by
+  omega
+
 -- The penalty for a miss can fall by at most 20 times the increase in
 -- radius. At a tie either slope gives a lower bound on the new score.
 private theorem band_support (r s : Int) (errors : List Int) (miss : Int → Bool)

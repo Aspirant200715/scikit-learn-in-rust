@@ -341,6 +341,12 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
     };
     let split_file = results.join("holdout.json");
     let interval_file = results.join("intervals.json");
+    let endpoint_file = results.join("endpoints.json");
+    let endpoints: Option<serde_json::Value> = if preview.is_none() || endpoint_file.try_exists()? {
+        Some(serde_json::from_slice(&fs::read(endpoint_file)?).unwrap())
+    } else {
+        None
+    };
     let intervals: Option<serde_json::Value> = if preview.is_none() || interval_file.try_exists()? {
         Some(serde_json::from_slice(&fs::read(interval_file)?).unwrap())
     } else {
@@ -456,7 +462,14 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
             }
             let report = reports.iter().find(|r| r["feed"] == feed).unwrap();
             if let Some(saved) = &intervals {
-                intervals::check(feed, &answers, saved, preview.is_none());
+                intervals::check(
+                    py,
+                    feed,
+                    &answers,
+                    saved,
+                    endpoints.as_ref(),
+                    preview.is_none(),
+                )?;
             }
             if let Some(saved) = &holdout {
                 split.check(feed, &saved["feeds"][feed]);

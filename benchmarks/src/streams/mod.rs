@@ -103,7 +103,10 @@ enum Command {
         /// First issue minute to evaluate. Keep earlier answers for calibration.
         #[arg(long, default_value_t = replay::intervals::FROM, value_parser = clap::value_parser!(u32).range(0..1440))]
         from_minute: u32,
-        /// Save the calibration counts, radii and scores to a new JSON file.
+        /// Explain each score with the 5% and 95% endpoint losses and directional misses.
+        #[arg(long)]
+        endpoints: bool,
+        /// Save the selected report to a new JSON file.
         #[arg(long)]
         output: Option<PathBuf>,
     },
@@ -283,8 +286,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         Command::Intervals {
             directory,
             from_minute,
+            endpoints,
             output,
-        } => replay::intervals::run(&directory, from_minute, output.as_deref()),
+        } => replay::intervals::run(&directory, from_minute, endpoints, output.as_deref()),
         Command::Changes {
             directory,
             from_minute,

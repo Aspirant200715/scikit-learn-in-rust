@@ -385,12 +385,14 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const traffic = await json('traffic.json');
             const horizon = await json('horizon.json');
             const bands = await json('intervals.json');
+            const endpoints = await json('endpoints.json');
             const changes = await json('changes.json');
             const recent = await json('recent.json');
             const gaussian = await json('gaussian.json');
             for (const feed of ['weather','traffic','bikes']) {
                 select('feed', feed);
                 el('band-panel').open = true;
+                el('endpoint-panel').open = true;
                 const q = bands.feeds[feed];
                 const n = q.forecasts.length;
                 if(el('band-panel').hidden || +el('band-index').max !== Math.max(1,n) ||
@@ -404,6 +406,16 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                         if(cells[1].textContent !== (m ? `${m.covered}/${n}` : '—') ||
                            (m && Math.abs(Number(cells[3].textContent.replaceAll(',','')) - m.mean_score) > .000501))
                             throw Error('wrong band score '+feed+' '+method);
+                        const v = el('endpoint-costs').rows[i].cells;
+                        const parts = endpoints.feeds[feed][method]?.[mode];
+                        const cost = j => Number(v[j].textContent.replaceAll(',',''));
+                        if (!m ? (parts || v[1].textContent !== '—') :
+                            (v[1].textContent !== `${parts.below}/${parts.above}` ||
+                             parts.below + parts.above + m.covered !== n ||
+                             Math.abs(cost(2) - 20*parts.lower_pinball) > .000501 ||
+                             Math.abs(cost(3) - 20*parts.upper_pinball) > .000501 ||
+                             Math.abs(cost(2)+cost(3) - m.mean_score) > .001001))
+                            throw Error('wrong endpoint contributions '+feed+' '+method+' '+mode);
                     }
                     for (const i of [0, n-1]) {
                         const p = q.forecasts[i];
@@ -888,6 +900,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "traffic.json",
         "horizon.json",
         "intervals.json",
+        "endpoints.json",
         "changes.json",
         "recent.json",
         "gaussian.json",

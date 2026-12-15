@@ -153,7 +153,7 @@ function horizonStudy(study, feed) {
   render();
 }
 
-function intervalStudy(study, feed) {
+function intervalStudy(study, feed, endpoints) {
   const q = study?.feeds[feed];
   el('band-panel').hidden = !q;
   if (!q) return;
@@ -191,11 +191,17 @@ function intervalStudy(study, feed) {
   }
   function render() {
     const stats = q[model.value];
+    const sides = endpoints.feeds[feed][model.value];
     text('band-unit', `${unit} · mean width and score across ${count} targets`);
+    text('endpoint-caption', `${model.selectedOptions[0].textContent} · mean costs in ${unit}`);
+    el('endpoint-costs').replaceChildren();
     el('band-scores').replaceChildren();
     for (const [key, name] of modes) {
       const m = stats?.[key];
       row('band-scores', [name, ...(m ? [`${m.covered}/${count}`, number(m.mean_width, 3), number(m.mean_score, 3)] : ['—', '—', '—'])]);
+      const side = sides?.[key];
+      row('endpoint-costs', [name, ...(side ? [`${side.below}/${side.above}`,
+        number(20 * side.lower_pinball, 3), number(20 * side.upper_pinball, 3)] : ['—', '—', '—'])]);
     }
     text('band-result', stats ? `Mean score change, rolling minus fixed: ${number(stats.mean_score_delta, 3)} ${unit}. Negative favors the recent errors.` : 'No score yet.');
     example();
@@ -367,7 +373,7 @@ function pairedStudy(study, feed, method) {
   show();
 }
 
-function replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian) {
+function replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian, endpoints) {
   const slider = el('target');
   let track, report, timer;
   if (traffic) trafficStudy(traffic);
@@ -429,7 +435,7 @@ function replay(reports, timeline, holdout, traffic, horizon, intervals, changes
     el('split-panel').hidden = el('change-panel').hidden = el('warning-panel').hidden = true;
     el('traffic-panel').hidden = !traffic || report.feed !== 'traffic';
     horizonStudy(horizon, report.feed);
-    intervalStudy(intervals, report.feed);
+    intervalStudy(intervals, report.feed, endpoints);
     changeStudy(changes, report.feed);
     pairedStudy(recent, report.feed, 'recent');
     pairedStudy(gaussian, report.feed, 'gaussian');
@@ -919,16 +925,16 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, gaussian, timings, together] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, gaussian, timings, together, endpoints] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'gaussian.json', 'timings.json', 'together/comparison.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'gaussian.json', 'timings.json', 'together/comparison.json', 'endpoints.json'
   ].map(load));
   compareSeeds(seeds);
   compareTrials({short, long, heavy, burst});
   duplicateClue();
-  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
+  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian, endpoints), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   }), compareLoad(comparison, pacedWindows, optimizedWindows), simultaneous(together), onlineTimings(timings)];

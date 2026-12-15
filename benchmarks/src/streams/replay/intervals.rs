@@ -6,6 +6,8 @@ use anyhow::{Result, ensure};
 use serde::Serialize;
 use std::{collections::BTreeMap, path::Path};
 
+pub(in crate::streams) mod endpoints;
+
 pub(in crate::streams) const FROM: u32 = 300;
 const HISTORY: usize = 19;
 const RANK: usize = 18;
@@ -173,8 +175,16 @@ pub(in crate::streams) fn evaluate(dir: &Path, from: u32) -> Result<Report> {
     })
 }
 
-pub(in crate::streams) fn run(dir: &Path, from: u32, output: Option<&Path>) -> Result<()> {
+pub(in crate::streams) fn run(
+    dir: &Path,
+    from: u32,
+    endpoints: bool,
+    output: Option<&Path>,
+) -> Result<()> {
     let report = evaluate(dir, from)?;
+    if endpoints {
+        return endpoints::run(&report, output);
+    }
     println!("90% target · rank {RANK} of {HISTORY} received errors · issues from minute {from}");
     for (feed, c) in &report.feeds {
         let n = c.forecasts.len();

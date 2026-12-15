@@ -261,6 +261,18 @@
         </table>
         <p id="band-result"></p>
         <p class="note">For each method, take the second-largest absolute error among the first 19 answers (fixed) or the latest 19 (rolling). Only answers already received at issue time qualify. A score charges the full width plus 20 times the distance outside the band. Lower is better.</p>
+        <details id="endpoint-panel">
+          <summary>Which end of the band missed?</summary>
+          <p>A reading can fall below the lower limit or rise above the upper one. The score has two parts too. For the lower limit, charge 19 per unit below it and 1 per unit above. Reverse those prices for the upper limit.</p>
+          <p>Try 75 with limits 48 and 72. The lower end costs 27, the upper costs 19 × 3 = 57. Together that’s 84, exactly the width of 24 plus 20 × 3 for the miss.</p>
+          <table>
+            <caption id="endpoint-caption"></caption>
+            <thead><tr><th>Band</th><th>Below /<br>above</th><th>Lower<br>cost</th><th>Upper<br>cost</th></tr></thead>
+            <tbody id="endpoint-costs"></tbody>
+          </table>
+          <p class="note">Costs are 20 times the mean pinball losses at 5% and 95%. Each column includes every answer, including readings inside the band. The two costs sum to the mean score before rounding. Ties count as covered. <a href="endpoints.json" download>Endpoint losses ↓</a></p>
+          <pre><code>cargo xtask streams intervals --endpoints</code></pre>
+        </details>
         <p class="note">We aimed for 90% coverage. These readings depend on each other and the model changes, so future coverage can differ. <a href="intervals.json" download>Every radius and clock ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/76">Experiment plan ↗</a></p>
         <p>Try it on the short traffic CSV. Why are the widths blank until issue 32? Look for the first row with 19 earlier answers. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#try-it-on-a-csv">Work through a miss ↗</a></p>
         <pre><code>cargo ml forecast cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180 --bands --trace target/short-bands.csv

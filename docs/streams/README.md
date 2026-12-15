@@ -674,6 +674,35 @@ the scikit-learn errors again at each issue and scores in integer
 millionths. To see why the receipt cutoff matters, compare weather’s
 three outstanding questions with the single-step traffic task.
 
+#### Which end missed?
+
+```sh
+cargo xtask streams intervals --endpoints
+```
+
+The [endpoint check](endpoints.json) separates readings below the band
+from those above it. Use the sign of `observed − center` with the original
+rounded error. If the radius is zero, an exact match is still covered.
+For every nonempty group, below + covered + above equals the number
+of answered questions with both bands available.
+
+Think of each end as a forecast with different prices for a mistake.
+At the lower end, being one unit too high costs 19, but being one unit
+too low costs 1. Reverse the prices at the upper end. For 75 and the
+band 48–72, those two costs are `75 − 48 = 27` and `19 × (75 − 72) = 57`.
+Together they give **84**, the same as charging for width and misses.
+Inside the interval, the distances to the two ends add up to its width.
+
+These costs are 20 times the **pinball losses** at quantiles 0.05 and
+0.95. Both means include every scored question. The Rust reader uses
+two `RegressionStats` summaries per band and checks that both costs
+recover its mean score and the paired rolling-minus-fixed difference.
+[`band_endpoint_losses`](../../proofs/Streaming.lean) proves the identity
+in exact arithmetic. The [independent check](../../benchmarks/tests/stream_reference/intervals.rs)
+rebuilds signed targets and limits from scikit-learn predictions and
+calls `mean_pinball_loss` on each end. This explains the earlier result;
+it does not choose a different band.
+
 #### Try it on a CSV
 
 ```sh
@@ -733,7 +762,7 @@ cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
-[forecast bands](intervals.json), [change probabilities](changes.json),
+[forecast bands](intervals.json), [endpoint losses](endpoints.json), [change probabilities](changes.json),
 [recent histories](recent.json), [Gaussian change probabilities](gaussian.json),
 [drift windows](drift.json), [repeated draws](drift-seeds.json),
 [delivery schedules](drift-batches.json) and [reset decisions](drift-alarms.json)
@@ -1391,6 +1420,7 @@ cargo xtask streams holdout target/streams/preview --output target/streams/previ
 cargo xtask streams traffic target/streams/preview --output target/streams/preview/traffic.json
 cargo xtask streams horizon target/streams/preview --output target/streams/preview/horizon.json
 cargo xtask streams intervals target/streams/preview --output target/streams/preview/intervals.json
+cargo xtask streams intervals target/streams/preview --endpoints --output target/streams/preview/endpoints.json
 cargo xtask streams changes target/streams/preview --output target/streams/preview/changes.json
 cargo xtask streams recent target/streams/preview --output target/streams/preview/recent.json
 cargo xtask streams gaussian target/streams/preview --output target/streams/preview/gaussian.json
