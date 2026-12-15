@@ -9,6 +9,7 @@ fn restart(state: &BinaryCalibration) -> BinaryCalibration {
     let loaded: BinaryCalibration = from_slice(&bytes).unwrap();
     assert_eq!(to_vec(&loaded).unwrap(), bytes);
     assert_eq!(loaded.brier_score_loss(), state.brier_score_loss());
+    assert_eq!(loaded.decomposition(), state.decomposition());
     assert!(loaded.bins().eq(state.bins()));
     loaded
 }

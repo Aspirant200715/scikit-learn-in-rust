@@ -1,12 +1,20 @@
 use sklearn_rust::{
     Labels, Result, Vector, array,
-    metrics::native::{BinaryCalibration, ReliabilityBin, brier_score_loss},
+    metrics::native::{BinaryCalibration, BrierDecomposition, ReliabilityBin, brier_score_loss},
 };
 
-fn snapshot(state: &BinaryCalibration) -> (usize, Result<f64>, Vec<ReliabilityBin>) {
+fn snapshot(
+    state: &BinaryCalibration,
+) -> (
+    usize,
+    Result<f64>,
+    Result<BrierDecomposition>,
+    Vec<ReliabilityBin>,
+) {
     (
         state.count(),
         state.brier_score_loss(),
+        state.decomposition(),
         state.bins().collect(),
     )
 }
@@ -14,14 +22,24 @@ fn snapshot(state: &BinaryCalibration) -> (usize, Result<f64>, Vec<ReliabilityBi
 #[test]
 fn raw_forecasts_determine_loss_even_for_identical_diagrams() -> Result<()> {
     let y = array![0, 1];
-    for (p, expected) in [
-        (array![0., 1.], 0.),
-        (array![0.5, 0.5], 0.25),
-        (array![1., 0.], 1.),
+    for (p, expected, within_bin) in [
+        (array![0., 1.], 0., -0.25),
+        (array![0.5, 0.5], 0.25, 0.),
+        (array![1., 0.], 1., 0.75),
     ] {
         let state = BinaryCalibration::from_batch(&y, &p, 1)?;
         assert_eq!(state.brier_score_loss()?, expected);
         assert_eq!(brier_score_loss(&y, &p)?, expected);
+        assert_eq!(
+            state.decomposition()?,
+            BrierDecomposition {
+                uncertainty: 0.25,
+                resolution: 0.,
+                reliability: 0.,
+                grouped_brier: 0.25,
+                within_bin,
+            }
+        );
         assert_eq!(
             state.bins().next(),
             Some(ReliabilityBin {
@@ -46,9 +64,20 @@ fn empty_bins_stay_in_order_and_have_no_averages() -> Result<()> {
     };
     assert_eq!(state.count(), 0);
     assert!(state.brier_score_loss().is_err());
+    assert!(state.decomposition().is_err());
     assert_eq!(state.bins().collect::<Vec<_>>(), [empty; 4]);
     state.partial_fit(&array![1, 0, 1, 1], &array![0., 0.25, 0.875, 1.])?;
     assert_eq!(state.brier_score_loss()?, 69. / 256.);
+    assert_eq!(
+        state.decomposition()?,
+        BrierDecomposition {
+            uncertainty: 3. / 16.,
+            resolution: 1. / 16.,
+            reliability: 37. / 512.,
+            grouped_brier: 101. / 512.,
+            within_bin: 37. / 512.,
+        }
+    );
     assert_eq!(
         state.bins().collect::<Vec<_>>(),
         [
@@ -66,6 +95,57 @@ fn empty_bins_stay_in_order_and_have_no_averages() -> Result<()> {
             },
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn pure_bins_preserve_perfect_and_near_perfect_forecasts() -> Result<()> {
+    // The last two forecasts average to 1 after rounding, but their
+    // compensated sum still records the shortfall of one forecast.
+    for (last, expected) in [(1., 0.), (1_f64.next_down(), 2_f64.powi(-107) / 5.)] {
+        let state = BinaryCalibration::from_batch(
+            &array![0, 0, 0, 1, 1],
+            &array![0., 0., 0., 1., last],
+            2,
+        )?;
+        let parts = state.decomposition()?;
+        assert_eq!(parts.uncertainty, 6. / 25.);
+        assert!((parts.resolution - parts.uncertainty).abs() < f64::EPSILON);
+        assert_eq!(parts.reliability, expected);
+        assert_eq!(parts.grouped_brier, expected);
+        assert_eq!(parts.within_bin, expected);
+    }
+    Ok(())
+}
+
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn a_single_negative_survives_rounded_positive_fractions() -> Result<()> {
+    let mut mixed = BinaryCalibration::new(2)?;
+    let mut pure = BinaryCalibration::new(2)?;
+    pure.partial_fit_one(1, 0.5)?;
+    for _ in 0..54 {
+        mixed.merge(&mixed.clone())?;
+        mixed.partial_fit_one(1, 1.)?;
+        pure.merge(&pure.clone())?;
+    }
+    mixed.partial_fit_one(0, 1.)?;
+    let rare = 2_f64.powi(-54);
+    assert_eq!(mixed.bins().last().unwrap().observed_fraction, Some(1.));
+    assert_eq!(
+        mixed.decomposition()?,
+        BrierDecomposition {
+            uncertainty: rare,
+            resolution: 0.,
+            reliability: rare * rare,
+            grouped_brier: rare,
+            within_bin: 0.,
+        }
+    );
+
+    // The two equal-sized bins differ in positive fraction by exactly 2^-54.
+    mixed.merge(&pure)?;
+    assert_eq!(mixed.decomposition()?.resolution, (rare / 2.).powi(2));
     Ok(())
 }
 
@@ -121,7 +201,18 @@ fn small_squared_errors_survive_a_large_first_error() -> Result<()> {
     for _ in 0..16 {
         state.partial_fit_one(0, tiny)?;
     }
-    assert_eq!(state.brier_score_loss()?, (1. + 16. * tiny * tiny) / 17.);
+    let expected = (1. + 16. * tiny * tiny) / 17.;
+    assert_eq!(state.brier_score_loss()?, expected);
+    assert_eq!(
+        state.decomposition()?,
+        BrierDecomposition {
+            uncertainty: 0.,
+            resolution: 0.,
+            reliability: expected,
+            grouped_brier: expected,
+            within_bin: 0.,
+        }
+    );
     Ok(())
 }
 

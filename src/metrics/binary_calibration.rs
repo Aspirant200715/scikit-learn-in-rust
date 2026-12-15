@@ -74,6 +74,23 @@ pub struct ReliabilityBin {
     pub observed_fraction: Option<f64>,
 }
 
+/// Brier score components from [`BinaryCalibration::decomposition`].
+/// Each mean weights observations equally. Up to floating-point rounding,
+/// `grouped_brier = uncertainty - resolution + reliability`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BrierDecomposition {
+    /// Variance of the binary labels: `mean_y * (1 - mean_y)`.
+    pub uncertainty: f64,
+    /// Mean squared difference between the bin and overall positive fractions.
+    pub resolution: f64,
+    /// Mean squared difference between the bin forecast mean and positive fraction.
+    pub reliability: f64,
+    /// Brier loss after replacing each forecast with its bin mean.
+    pub grouped_brier: f64,
+    /// Original Brier loss minus `grouped_brier`. Can have either sign.
+    pub within_bin: f64,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
@@ -81,6 +98,16 @@ struct Bin {
     count: usize,
     positives: usize,
     probability: Sum,
+}
+
+impl Bin {
+    // Subtract the label sum before rounding either mean. Above 2^53 the
+    // integer itself may need a low component to retain a single observation.
+    fn mean_residual(&self, positives: usize) -> f64 {
+        let high = positives as f64;
+        let low = (positives as i128 - high as i128) as f64;
+        ((self.probability.value - high) + (self.probability.correction - low)) / self.count as f64
+    }
 }
 
 /// Mergeable binary Brier loss and reliability diagram. Stores O(bins)
@@ -205,6 +232,47 @@ impl BinaryCalibration {
             return Err("cannot score an empty stream");
         }
         Ok(self.loss.mean(self.rows))
+    }
+
+    /// Decompose the loss using the current bins in O(bins) time and O(1)
+    /// extra space. Empty bins are skipped; an empty stream returns an error.
+    ///
+    /// The diagram alone loses the pairing of forecasts and labels within
+    /// each bin. The stored original loss supplies the signed `within_bin`
+    /// difference. Rounding can leave a small difference even for forecasts
+    /// that are constant within each bin.
+    pub fn decomposition(&self) -> Result<BrierDecomposition> {
+        let original = self.brier_score_loss()?;
+        // Products of two usize counts fit in u128. Form complements and
+        // differences before rounding so rare outcomes survive near 1.
+        let rows = self.rows as u128;
+        let total_positives: u128 = self.bins.iter().map(|bin| bin.positives as u128).sum();
+        let uncertainty =
+            (total_positives * (rows - total_positives)) as f64 / (rows * rows) as f64;
+        let mut resolution = Sum::default();
+        let mut reliability = Sum::default();
+        let mut grouped = Sum::default();
+        for bin in self.bins.iter().filter(|bin| bin.count != 0) {
+            let count = bin.count as u128;
+            let positives = bin.positives as u128;
+            let difference = (positives * rows).abs_diff(total_positives * count);
+            let gap = difference as f64 / (count * rows) as f64;
+            resolution.add(count as f64 * gap.powi(2));
+            reliability.add(count as f64 * bin.mean_residual(bin.positives).powi(2));
+
+            // Score both classes directly to avoid cancellation when
+            // uncertainty and resolution are nearly equal.
+            grouped.add((count - positives) as f64 * bin.mean_residual(0).powi(2));
+            grouped.add(positives as f64 * bin.mean_residual(bin.count).powi(2));
+        }
+        let grouped_brier = grouped.mean(self.rows);
+        Ok(BrierDecomposition {
+            uncertainty,
+            resolution: resolution.mean(self.rows),
+            reliability: reliability.mean(self.rows),
+            grouped_brier,
+            within_bin: original - grouped_brier,
+        })
     }
 
     /// Exact `[negatives, positives]` in the same order as [`Self::bins`].

@@ -16,7 +16,9 @@ pub use native::*;
 
 pub mod native {
     pub use super::average_precision::average_precision_score;
-    pub use super::binary_calibration::{BinaryCalibration, ReliabilityBin, brier_score_loss};
+    pub use super::binary_calibration::{
+        BinaryCalibration, BrierDecomposition, ReliabilityBin, brier_score_loss,
+    };
     pub use super::binary_log_loss::{BinaryLogLoss, binary_log_loss};
     pub use super::binary_ranking::DiscreteBinaryRanking;
     pub use super::classification_stats::ClassificationStats;
