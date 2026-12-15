@@ -292,13 +292,14 @@
       <p class="note">The optimized version skips random shuffling work on ordered updates. Both processes shared a machine with other work. A quicker update can still finish late if the process wakes up late. <a href="load-comparison.json">Inspect matched windows and whole runs</a>.</p>
       <details>
         <summary>Can we reduce the wait by waking earlier or updating faster?</summary>
-        <p>Try two experiments with the same 20 ms deadline. The first changes how the process sleeps. The second offers 100 times as many rows per group and compares two implementations of the same model.</p>
+        <p>Keep a 20 ms deadline. Try changing how the process sleeps, both for 20 rows at a time and for bursts 100 times larger. Then try changing just the update code in a separate burst experiment.</p>
         <div class="controls">
           <label>Experiment · time per trial
             <select id="wait-length">
-              <option value="short">20 rows · 15 seconds</option>
-              <option value="long">20 rows · 5 minutes</option>
-              <option value="burst">2,000 rows · 1 minute</option>
+              <option value="short">Wait · 20 rows · 15 s</option>
+              <option value="long">Wait · 20 rows · 5 min</option>
+              <option value="heavy">Wait · 2,000 rows · 1 min</option>
+              <option value="burst">SGD · 2,000 rows · 1 min</option>
             </select>
           </label>
           <label>Compare
@@ -316,7 +317,7 @@
           <thead><tr><th>Pair</th><th>First</th><th>A ms</th><th>B ms</th><th>B − A ms</th></tr></thead>
           <tbody id="waits"></tbody>
         </table>
-        <p class="note">Negative differences favor B. Use the control to see how much the numbers move even when nothing changes in the code. Compare A and B within an experiment. Both the group size and the code differ between experiments.</p>
+        <p class="note">Negative differences favor B. Use the control to see how much the numbers move even when nothing changes in the code. Compare A and B within an experiment. The two 2,000-row experiments used different builds at different times.</p>
         <details>
           <summary>Could histogram rounding change the answer?</summary>
           <p>Each dot is the reported difference for a pair. The bar shows the possible differences before rounding each p99 up to its bin edge. A bar to the left of zero means B was faster at this percentile. A bar touching zero leaves the direction unresolved.</p>
@@ -331,9 +332,10 @@
         </table>
         <p class="note">Response includes time waiting for the operating system to wake the process. Counting sleep requests tells us how often we asked, not how much energy we used. A rare stall can cause missed deadlines without changing p99.</p>
         <p>Each trial starts a fresh learner on the same sequence of examples. We alternated which side ran first. The trials shared this Mac with other work, so the two sides could face different interruptions.</p>
-        <p class="files">Download trials: <a href="waits.json" download>15 seconds ↓</a> <a href="waits-long.json" download>5 minutes ↓</a> <a href="bursts.json" download>Bursts ↓</a></p>
+        <p class="files">Download trials: <a href="waits.json" download>15 seconds ↓</a> <a href="waits-long.json" download>5 minutes ↓</a> <a href="waits-burst.json" download>Wait · bursts ↓</a> <a href="bursts.json" download>SGD · bursts ↓</a></p>
         <pre><code>cargo xtask streams waits --read docs/streams/waits.json
 cargo xtask streams waits --read docs/streams/waits-long.json
+cargo xtask streams waits --read docs/streams/waits-burst.json
 cargo xtask streams bursts --read docs/streams/bursts.json</code></pre>
       </details>
     </section>

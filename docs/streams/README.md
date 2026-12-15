@@ -534,10 +534,13 @@ even if the process wakes up late.
 ```sh
 cargo xtask streams waits --read docs/streams/waits.json
 cargo xtask streams waits --read docs/streams/waits-long.json
+cargo xtask streams waits --read docs/streams/waits-burst.json
 # Optional: repeat all 32 trials, about eight minutes
 cargo xtask streams waits --output target/my-waits.json
 # Optional: same design with five-minute trials, about 160 minutes
 cargo xtask streams waits --long --output target/my-long-waits.json
+# Optional: offer 2,000 rows every 20 ms for 32 one-minute trials
+cargo xtask streams waits --burst --output target/my-burst-waits.json
 ```
 
 The [release build](https://github.com/dmoliveira/scikit-learn-in-rust/commit/3ca3ec5)
@@ -577,6 +580,17 @@ each trial, including stalls. The two sides can experience different
 interruptions, so inspect late and dropped totals as well as p99. Use
 monotonic elapsed times for durations: UTC start times establish trial order
 but can shift as the wall clock is corrected.
+
+### Does the same wait help with larger bursts?
+
+The [burst scheduling study](https://github.com/dmoliveira/scikit-learn-in-rust/issues/72)
+keeps the 20 ms period and changes the group from 20 to 2,000 rows.
+Each trial offers 6 million rows over one minute, after the same 512-row
+warm-up. The two wait policies and the interleaved A/A control run in
+[one process](https://github.com/dmoliveira/scikit-learn-in-rust/commit/10c4bf6)
+using borrowed inputs. Use the [trial summaries](waits-burst.json) to
+compare the waits within each pair. The next experiment tested two
+different builds on the same offer at an earlier time.
 
 ### Does a quicker update help in a burst?
 
