@@ -173,6 +173,11 @@ pub(in crate::streams) fn review(path: &Path) -> Result<()> {
     Study::load(path)?.print()
 }
 
+pub(in crate::streams) fn binaries(path: &Path) -> Result<[String; 2]> {
+    let study = Study::load(path)?;
+    Ok([study.baseline_sha256, study.candidate_sha256])
+}
+
 // Compare saved measurements only by their inputs and numerical results.
 // Rebuilding the binaries or matching old timing values is not a CI check.
 pub(in crate::streams) fn archive(root: &Path) -> Result<()> {

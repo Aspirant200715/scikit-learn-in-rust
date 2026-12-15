@@ -382,37 +382,87 @@ function compareLoad({matched}) {
   }
 }
 
-function compareWaits(studies) {
+function compareTrials(studies) {
   const policy = el('wait-pair'), length = el('wait-length');
   const median = values => {
     const sorted = values.toSorted((a, b) => a - b);
     const mid = sorted.length / 2;
     return (sorted[Math.floor(mid)] + sorted[Math.ceil(mid) - 1]) / 2;
   };
+  // The reported value stays in the original bin even if capped at
+  // the measured maximum. Integers here are nanoseconds, as in Rust.
+  function floor({completed, response_ns:{p99}}) {
+    if (completed < 100 || p99 < 64) return p99;
+    const width = 2 ** (Math.floor(Math.log2(p99)) - 5);
+    return Math.floor(p99 / width) * width;
+  }
+  function rounding(ranges) {
+    const plot = el('rounding');
+    plot.replaceChildren();
+    const left = Math.min(0, ...ranges.map(r => r.lo));
+    const right = Math.max(0, ...ranges.map(r => r.hi));
+    const position = n => `${100 * (n - left) / (right - left || 1)}%`;
+    plot.style.setProperty('--zero', position(0));
+    let lower = 0, higher = 0;
+    for (const [i, {lo, delta, hi}] of ranges.entries()) {
+      if (hi < 0) lower++;
+      if (lo > 0) higher++;
+      const bar = document.createElement('div');
+      bar.setAttribute('role', 'listitem');
+      const label = hi < 0 ? 'lower' : lo > 0 ? 'higher' : 'unresolved';
+      bar.title = `Pair ${i + 1}: ${number(lo)} to ${number(hi)} ns`;
+      bar.setAttribute('aria-label', `${bar.title}, ${label}`);
+      bar.textContent = i + 1;
+      const track = document.createElement('span');
+      track.style.setProperty('--lo', position(lo));
+      track.style.setProperty('--hi', position(hi));
+      track.style.setProperty('--dot', position(delta));
+      bar.append(track, label);
+      plot.append(bar);
+    }
+    // Round outward so the displayed range still contains the exact endpoints.
+    const ms = (ns, round) => number(round(ns / 1000) / 1000, 3);
+    const min = ms(median(ranges.map(r => r.lo)), Math.floor);
+    const max = ms(median(ranges.map(r => r.hi)), Math.ceil);
+    text('rounding-result', `Median difference: ${min} to ${max} ms after allowing for bin rounding. ${lower} lower, ${higher} higher, ${ranges.length - lower - higher} unresolved.`);
+  }
   function render() {
     const study = studies[length.value];
-    const pairs = study.pairs.filter(p => p.control === (policy.value === 'control'));
-    const changes = [];
+    const burst = length.value === 'burst', control = policy.value === 'control';
+    policy.options[0].textContent = burst ? 'Copy vs reuse weights' : 'One sleep vs up to two';
+    policy.options[1].textContent = burst ? 'Same-build control' : 'Same-policy control';
+    text('wait-method', burst
+      ? (control ? 'Both sides reuse the fitted coefficients. Each trial runs in a fresh process.' :
+        'A copies the coefficients before updating. B checks the changes and writes them in place. Both sleep once before each burst and learn one row at a time.')
+      : (control ? 'Both sides sleep until the next group is due.' :
+        'A sleeps until the next group is due. B asks to wake up 2 ms early, then sleeps again if time remains.'));
+    const pairs = study.pairs.filter(p => p.control === control);
+    const windowOf = t => burst ? t.report.total : t.window;
+    const changes = [], ranges = [];
     el('waits').replaceChildren();
     for (const [i, pair] of pairs.entries()) {
-      const a = pair.baseline.window.response_ns.p99, b = pair.candidate.window.response_ns.p99;
+      const A = windowOf(pair.baseline), B = windowOf(pair.candidate);
+      const a = A.response_ns.p99, b = B.response_ns.p99;
+      ranges.push({lo:floor(B) - a, delta:b - a, hi:b - floor(A)});
       changes.push(b - a);
       row('waits', [i + 1, pair.baseline_first ? 'A' : 'B', ...[a, b, b - a].map(v => number(v / 1e6, 3))]);
     }
     const lower = changes.filter(v => v < 0).length;
-    const offered = pairs.length * (study.trial_seconds ?? 15) * study.rows_per_second;
+    rounding(ranges);
+    const first = windowOf(pairs[0].baseline);
+    const offered = pairs.length * (first.completed + first.dropped);
     text('wait-result', `B had lower response p99 in ${lower} of ${pairs.length} pairs. Median difference: ${number(median(changes) / 1e6, 3)} ms. Each side was offered ${number(offered)} rows.`);
     el('wait-cost').replaceChildren();
     const sides = [pairs.map(p => p.baseline), pairs.map(p => p.candidate)];
     const sum = (trials, get) => trials.reduce((s, t) => s + get(t), 0);
     const show = (name, value) => row('wait-cost', [name, ...sides.map(value)]);
     for (const [key, label, unit] of [['predict_ns','Predict µs',1e3], ['update_ns','Update µs',1e3], ['response_ns','Response ms',1e6]]) {
-      show(label, trials => number(median(trials.map(t => t.window[key].p99)) / unit, 3));
+      show(label, trials => number(median(trials.map(t => windowOf(t)[key].p99)) / unit, 3));
     }
-    show('On time', trials => `${number(100 * sum(trials, t => t.window.completed - t.window.late) / offered, 3)}%`);
-    show('Late', trials => number(sum(trials, t => t.window.late)));
-    show('Dropped', trials => number(sum(trials, t => t.window.dropped)));
-    show('Sleep requests', trials => number(sum(trials, t => t.sleeps)));
+    show('On time', trials => `${number(100 * sum(trials, t => windowOf(t).completed - windowOf(t).late) / offered, 3)}%`);
+    show('Late', trials => number(sum(trials, t => windowOf(t).late)));
+    show('Dropped', trials => number(sum(trials, t => windowOf(t).dropped)));
+    if (!burst) show('Sleep requests', trials => number(sum(trials, t => t.sleeps)));
   }
   policy.onchange = length.onchange = render;
   render();
@@ -434,15 +484,15 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, burst] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'bursts.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
-  compareWaits({short, long});
+  compareTrials({short, long, burst});
   const renderers = [replay(reports, timeline, holdout, traffic, horizon), drift(shift), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}

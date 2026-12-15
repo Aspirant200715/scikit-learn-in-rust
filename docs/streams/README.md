@@ -204,7 +204,9 @@ checks that discarding timestamps older than 390 seconds preserves every
 later candidate in order. `scheduled_accounting` partitions
 offered rows into on-time, late and dropped. `load_window_folding` shows
 that passing state from window to window gives the same final state as
-processing all completed rows in order. `sparse_untouched` shows that an
+processing all completed rows in order. `p99_difference` checks subtraction
+of opposite bin endpoints. `paired_middle_bound` proves that these bounds
+carry through to the middle two ranks, including ties. `sparse_untouched` shows that an
 unpenalized step on stored entries leaves absent coordinates unchanged.
 `row_step_at` checks the updated value at any column visited exactly once.
 These are mathematical identities.
@@ -416,6 +418,70 @@ each trial, including stalls. The two sides can experience different
 interruptions, so inspect late and dropped totals as well as p99. Use
 monotonic elapsed times for durations: UTC start times establish trial order
 but can shift as the wall clock is corrected.
+
+### Does a quicker update help in a burst?
+
+An active-loop benchmark leaves out the time waiting for the next group.
+The [burst experiment](https://github.com/dmoliveira/scikit-learn-in-rust/issues/65)
+uses the two executables from the [dense update comparison](../../benchmarks/fixtures/README.md#fourth-iteration-reuse-the-fitted-dense-coefficients).
+Both run the original single-sleep schedule. Offer **2,000 rows at once**
+every 20 ms. Each row gets its own prediction and update. This is not one
+2,000-row model update. A row near the end also waits for earlier rows in
+the burst.
+
+```sh
+# Review all 32 recorded trials without running the binaries.
+cargo xtask streams bursts --read docs/streams/bursts.json
+
+# Optional: repeat with two local release executables, about 32 minutes.
+cargo xtask streams bursts --baseline target/a/release/sklearn-bench --candidate target/b/release/sklearn-bench --output target/my-bursts.json
+```
+
+Use `cargo build --locked --release -p sklearn-bench --bin sklearn-bench
+--target-dir target/a` at [a9a79d2](https://github.com/dmoliveira/scikit-learn-in-rust/commit/a9a79d2)
+and `--target-dir target/b` at [d8e1e78](https://github.com/dmoliveira/scikit-learn-in-rust/commit/d8e1e78).
+Use a checkout containing the [runner](https://github.com/dmoliveira/scikit-learn-in-rust/commit/58b55d2)
+for the comparison. Each worker restarts from the seed, warms up with 512
+examples and receives six million offered rows over one minute. The
+workers run one at a time. Eight pairs compare the original and optimized
+updates; eight interleaved controls use the optimized build on both sides.
+The side that runs first alternates.
+
+Compare **scheduled response p99 within each pair**. Look at dropped and
+late rows separately. The [recording](bursts.json) keeps the binary hashes,
+order, host and each full one-window report. Verification reconstructs the
+one-line window log and checks its digest, then sorts trials by completed
+count. One scalar replay suffices to check all 32 RMSEs because each
+trial sees a prefix of the same sequence. The archive verifier also matches
+the binary hashes to the active-loop study. A same-build control shows
+variability during this run; it cannot remove the effects of background
+work. Different group sizes, programs and run times make this a separate
+experiment from the sleep comparison.
+
+### Could bin rounding change the answer?
+
+Imagine 100 calls. In trial A, 99 take 128 ns and one takes 150 ns.
+In B, all take 129 ns. The exact 99th time is 128 ns in A and 129 ns
+in B. But the bin for 128–131 ns reports 131 ns in A and caps at B’s
+maximum of 129 ns in B. **A reported improvement of 2 ns hides a
+slowdown of 1 ns.**
+
+The [secondary check](https://github.com/dmoliveira/scikit-learn-in-rust/issues/66)
+uses the bin’s lower edge and the reported value as bounds. If p99 is the
+last sample (fewer than 100 completions), use the exact maximum. Both
+`waits --read` and `bursts --read` subtract opposite endpoints for each
+pair: `[B low − A high, B high − A low]`. In the example that gives
+`[−3, +1] ns`, so the direction is unresolved. The Rust check keeps
+integer nanoseconds and sums the middle two values before dividing by two.
+
+Take the **median of the lower bounds** and the **median of the upper
+bounds** separately. They bound the median of the exact paired differences
+even when sorting changes the order. In the 15-second trials the range was
+−2,490,367 to −2,293,761 ns for split versus single sleep: all eight pairs
+still favored split. The control spanned −131,071 to +131,071 ns, with
+three lower and five unresolved. These ranges reflect only the histogram
+resolution. The quartiles above describe variation among the observed
+pairs. Neither calculation gives a confidence interval.
 
 ## Run fresh experiments
 

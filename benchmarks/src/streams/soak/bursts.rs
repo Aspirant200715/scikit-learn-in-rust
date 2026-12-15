@@ -5,7 +5,10 @@ use super::{
     trials::{self, PAIRS, design},
     write_new,
 };
-use crate::streams::{bench::paired::digest, read_bounded};
+use crate::streams::{
+    bench::paired::{binaries, digest},
+    read_bounded,
+};
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -126,6 +129,17 @@ impl Study {
 
 fn read(path: &Path) -> Result<Study> {
     Ok(serde_json::from_slice(&read_bounded(path, 128 * 1024)?)?)
+}
+
+pub(in crate::streams) fn archive(root: &Path) -> Result<()> {
+    let study = read(&root.join("bursts.json"))?;
+    study.check()?;
+    ensure!(
+        [study.baseline_sha256, study.candidate_sha256]
+            == binaries(&root.join("dense-paired.json"))?,
+        "burst executables differ from the measured dense optimization"
+    );
+    Ok(())
 }
 
 fn trial(binary: &Path, hash: &str) -> Result<Trial> {

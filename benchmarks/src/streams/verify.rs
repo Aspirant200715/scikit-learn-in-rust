@@ -100,9 +100,10 @@ pub(super) fn archive(root: &Path) -> Result<()> {
     soak::verify_unpaced(&root.join("unpaced"))?;
     soak::waits::archive(root)?;
     super::bench::paired::archive(root)?;
+    soak::bursts::archive(root)?;
     super::sparse::archive(root)?;
     println!(
-        "Verified three forecast streams, rate selection, traffic lookback, five-minute warning, drift by seed, three load reports, matched windows, wait policies and dense and sparse optimization studies"
+        "Verified three forecast streams, rate selection, traffic lookback, five-minute warning, drift by seed, three load reports, matched windows, wait policies, bursts and dense and sparse optimization studies"
     );
     Ok(())
 }
