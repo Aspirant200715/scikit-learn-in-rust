@@ -5002,6 +5002,11 @@
         },
         {
           "path": "proofs/Streaming.lean",
+          "name": "pooled_rank_bounds",
+          "scope": "Adding window bounds on counts below and through a pooled percentile must bracket its one-based rank, even for unequal or empty windows."
+        },
+        {
+          "path": "proofs/Streaming.lean",
           "name": "sparse_untouched",
           "scope": "A step applied only at stored columns of a sparse row leaves all other coordinates unchanged."
         },

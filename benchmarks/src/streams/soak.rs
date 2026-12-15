@@ -19,6 +19,7 @@ const PERIOD: Duration = Duration::from_millis(1000 / TICKS);
 pub(super) mod audit;
 pub(super) mod bursts;
 pub(super) mod comparison;
+mod ranks;
 mod trials;
 pub(super) mod waits;
 
@@ -56,42 +57,6 @@ pub(super) struct Latency {
     pub p95: u64,
     pub p99: u64,
     pub max: u64,
-}
-
-impl Latency {
-    fn check(&self, count: u64) -> Result<()> {
-        ensure!(count > 0, "latency without samples");
-        // ceil(n * (1 - 1/d)) = n - floor(n/d), without overflow.
-        let mut previous = (0, 0);
-        for (rank, value) in [
-            (count - count / 2, self.p50),
-            (count - count / 20, self.p95),
-            (count - count / 100, self.p99),
-            (count, self.max),
-        ] {
-            ensure!(
-                previous.1 <= value && (previous.0 < rank || previous.1 == value),
-                "inconsistent latency ranks"
-            );
-            ensure!(
-                value == ceiling(bucket(value)).min(self.max),
-                "latency is neither a bin ceiling nor the observed maximum"
-            );
-            previous = (rank, value);
-        }
-        Ok(())
-    }
-
-    // Even when the bin ceiling was capped, the reported value still
-    // belongs to that bin. Only a last rank forces the exact maximum.
-    fn p99_floor(&self, count: u64) -> u64 {
-        let index = bucket(self.p99);
-        if count < 100 || index == 0 {
-            self.p99
-        } else {
-            ceiling(index - 1) + 1
-        }
-    }
 }
 
 pub(super) struct Histogram {
@@ -445,13 +410,6 @@ impl Window {
                 "lost rows at {}s",
                 self.until_s
             );
-            ensure!(
-                self.response_ns
-                    .as_ref()
-                    .is_some_and(|q| q.max >= PERIOD.as_nanos() as u64)
-                    == (self.late > 0),
-                "deadline count disagrees with response times"
-            );
         }
         for (latency, present) in [
             (&self.predict_ns, self.completed > 0),
@@ -465,6 +423,14 @@ impl Window {
             if let Some(q) = latency {
                 q.check(self.completed)?;
             }
+        }
+        if let Some(q) = &self.response_ns {
+            let (min, max) = q.through(self.completed, PERIOD.as_nanos() as u64 - 1);
+            ensure!(
+                (min..=max).contains(&(self.completed - self.late)),
+                "deadline count disagrees with response ranks at {}s",
+                self.until_s
+            );
         }
         Ok(())
     }
@@ -603,6 +569,7 @@ fn check_windows(report: &Report, bytes: &[u8]) -> Result<Vec<Window>> {
             && ((sse / total.completed as f64).sqrt() - total.online_rmse.unwrap()).abs() < 1e-9,
         "load totals disagree with recorded windows"
     );
+    ranks::check_pooled(&windows, total)?;
     Ok(windows)
 }
 

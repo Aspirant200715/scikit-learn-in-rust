@@ -267,9 +267,9 @@ The file contains observation and timing data; keep it with your recording.
 An unscored feed shows warm-up counts instead of a zero error.
 
 The load verifier checks all three window log digests, ordered quantiles, deadlines,
-elapsed time, throughput, totals, peaks and sample-weighted RMSE. The published
-windows don't retain individual calls, so they cannot independently reconstruct
-the pooled latency quantiles. The archive check runs in the Rust benchmark tests.
+elapsed time, throughput, totals, peaks and sample-weighted RMSE. It also
+[bounds pooled ranks](#can-the-window-summaries-rule-out-a-reported-percentile).
+The archive check runs in the Rust benchmark tests.
 
 ```sh
 cargo xtask reference stream_reference
@@ -452,6 +452,29 @@ The runs are not isolated CPU benchmarks.
   second and at window boundaries. Peaks may miss short spikes. A flat trace
   in this workload would not prove absence of leaks. Neither network buffers
   nor archived replay data are part of the load process.
+
+### Can the window summaries rule out a reported percentile?
+
+Consider 99 calls at 10 ns in the first window and 101 at 40 ns in the
+second. The pooled median (rank 100) is 40 ns. Change just one call in
+the second window to 11 ns. The median, p95, p99 and maximum **within
+each window** stay the same, but the pooled median drops to 11 ns.
+We cannot recover it by averaging medians.
+
+We can still rule out 9 ns. From the two medians alone, at most 49
+calls in the first window and 50 in the second can be that fast. That
+is only 99 calls, one short of rank 100. The [Rust check](../../benchmarks/src/streams/soak/ranks.rs)
+uses all four ranks per nonempty window. For a reported pooled bin
+`[low, high]` at one-based rank `k`, add the minimum counts strictly
+below `low` and the maximum counts through `high` across windows.
+The first sum must be below `k` and the second at least `k`. See
+[`pooled_rank_bounds`](../../proofs/Streaming.lean).
+
+The same counting rule checks the number of responses strictly below
+20 ms. If the deadline cuts through a bin, calls in that bin can fall
+on either side. Only completed rows contribute latency samples. Passing
+these checks rules out some inconsistencies; it cannot replace the
+original histograms or reconstruct the exact call durations.
 
 ### Reconstruct hours of model errors
 

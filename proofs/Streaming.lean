@@ -515,4 +515,29 @@ theorem batch_missing_labels (n : Nat) :
     rw [List.range_succ, List.sum_append, List.sum_singleton]
     grind
 
+-- A window contributes a lower bound on the number strictly below a
+-- proposed pooled rank value and an upper bound on the number through it.
+-- Add the counts, not percentiles. Windows may be empty or unequal.
+theorem pooled_rank_bounds (windows : List (List Int)) (k : Nat) (x : Int)
+    (lower upper : List Int → Nat) (at_k : atRank windows.flatten id k x)
+    (bounds : ∀ w ∈ windows,
+      lower w ≤ (w.filter (fun v => decide (v < x))).length ∧
+      (w.filter (fun v => decide (v ≤ x))).length ≤ upper w) :
+    (windows.map lower).sum < k ∧ k ≤ (windows.map upper).sum := by
+  have counts :
+      (windows.map lower).sum ≤
+        (windows.flatten.filter (fun v => decide (v < x))).length ∧
+      (windows.flatten.filter (fun v => decide (v ≤ x))).length ≤
+        (windows.map upper).sum := by
+    clear at_k
+    induction windows with
+    | nil => simp
+    | cons w ws ih =>
+      simp only [List.forall_mem_cons] at bounds
+      have rest := ih bounds.2
+      simp only [List.map_cons, List.sum_cons, List.flatten_cons,
+        List.filter_append, List.length_append]
+      exact ⟨Nat.add_le_add bounds.1.1 rest.1, Nat.add_le_add bounds.1.2 rest.2⟩
+  exact ⟨Nat.lt_of_le_of_lt counts.1 at_k.1, Nat.le_trans at_k.2 counts.2⟩
+
 end Streaming
