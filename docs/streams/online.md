@@ -15,11 +15,15 @@ RAYON_NUM_THREADS=1 cargo run --locked --release --example online_scores
 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_class_updates
 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_rebase
 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_probability
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_buffer
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo test --locked --release -p sklearn-cli --bin sklearn-rust profile_transport_probabilities -- --ignored --nocapture
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_rank
 ```
 
 Measured on 15 December 2026, Apple M5 Pro, macOS 26.4.1 arm64, Rust
 1.100.1 release, one Rayon thread. [First three examples](https://github.com/dmoliveira/scikit-learn-in-rust/commit/06b74e2) ·
-[remaining examples](https://github.com/dmoliveira/scikit-learn-in-rust/commit/d6569ab).
+[sections 4–6](https://github.com/dmoliveira/scikit-learn-in-rust/commit/d6569ab) ·
+[buffer, transport and rank implementations](https://github.com/dmoliveira/scikit-learn-in-rust/tree/3d4519e).
 For each paired comparison, first run correctness checks. Start each measured
 trial with the same inputs and state. Alternate A/B and B/A eight times
 in total, interleaving eight controls running B twice. Balance which pair
@@ -27,6 +31,14 @@ runs first. Each cell under A and B is the median trial time in **ns per
 row**. For throughput divide A’s time by B’s **within each pair**, then
 report the median and quartiles of those ratios. The last column counts
 pairs where B took less time.
+
+For the [paired harness](../../examples/online_profile/mod.rs), set
+`SKLEARN_PROFILE_PAIRS=1` to print every measurement after each group
+of trials. `first_pair` says which pair ran first; `first_side` is the
+order within both pairs. Left means A then B, and control 1 then 2.
+Read `a_ns / b_ns` and `control_1_ns / control_2_ns` on the same row.
+The middle two ratios give the median; the middle two in each half
+give its quartiles.
 
 Long-running experiments and development shared this machine. Clock
 resolution, CPU scheduling and cache state matter even here. These are
@@ -244,6 +256,107 @@ JSON round trip use `serde_json` with `float_roundtrip`. Preserve the
 future update and merge order. For a complete example with an unanswered
 prediction, see the [CSV exercise](README.md#will-the-next-reading-change).
 
+## 8. Reuse the probability output
+
+Suppose class 1 means the next observation will change. Keep the
+**number** you predicted until the label arrives. The buffer itself is
+free to hold the next answer.
+
+```rust
+assert_eq!(model.classes(), &[0, 1]);
+let mut probabilities = [0.; 2];
+model.predict_proba_one_into(&row, &mut probabilities)?;
+let chance_of_change = probabilities[1];
+```
+
+Allocate one slot per sorted class. A bad row, output length or loss
+returns an error before writing. With `predict_proba_one` (A) the
+caller gets a new vector. With `predict_proba_one_into` (B) the caller
+supplies the output. Use the same averaged logistic classifier trained
+on 512 rows in each pair. All **65,536** probability vectors matched
+before timing. [All prediction pairs](timing-buffer.txt).
+
+| Seed · features · classes | A | B | Throughput ratio [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| 42 · 3 · 2 | 42.13 | 22.99 | 1.851 [1.758, 1.875] | 1.036 [1.001, 1.127] |
+| 42 · 3 · 7 | 105.70 | 77.66 | 1.357 [1.297, 1.519] | 0.999 [0.991, 1.039] |
+| 42 · 32 · 2 | 53.03 | 30.20 | 1.756 [1.711, 1.921] | 0.948 [0.922, 1.020] |
+| 42 · 32 · 7 | 171.48 | 124.79 | 1.336 [1.258, 1.376] | 0.993 [0.929, 1.018] |
+| 73 · 3 · 2 | 40.61 | 24.58 | 1.695 [1.507, 1.761] | 0.995 [0.959, 1.072] |
+| 73 · 3 · 7 | 111.26 | 77.61 | 1.441 [1.361, 1.513] | 0.964 [0.917, 0.996] |
+| 73 · 32 · 2 | 53.27 | 31.59 | 1.624 [1.414, 1.741] | 0.993 [0.896, 1.055] |
+| 73 · 32 · 7 | 160.39 | 126.69 | 1.258 [1.176, 1.354] | 1.008 [0.938, 1.078] |
+
+What does that save in [the actual learning loop](../../cli/src/forecast/changes/profile.rs)?
+Resolve a pending question, score decisions and probabilities, update
+the model, build features and issue another prediction. Repeat the first
+54 minutes of [accepted observations](../../benchmarks/fixtures/streams.jsonl)
+1,024 times per trial, each pass with a new learner. Input parsing,
+trace writing, checkpointing and waiting for observations are outside
+the timer. [All transport pairs](timing-transport.txt).
+
+| Feed · accepted / scored | A | B | Throughput ratio [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| Traffic · 36 / 23 | 152.54 | 137.65 | 1.095 [1.060, 1.150] | 0.996 [0.971, 1.022] |
+| Bikes · 54 / 41 | 142.11 | 129.96 | 1.091 [1.049, 1.120] | 1.006 [0.970, 1.031] |
+
+B took less time in all eight pairs in every row of both tables.
+In an earlier run without the raw pair printout, the two loop ratios
+were 1.085 and 1.107. Both runs show a much smaller gain than timing
+prediction alone. Every issued probability, score report and byte of
+the final checkpoints matched (2,965 bytes for traffic, 2,979 for bikes).
+
+## 9. Keep the last 19 errors
+
+At each answer, insert the absolute error. At the next issue, ask for
+the 18th smallest of the last 19. A repeated error still counts twice.
+This [forecast exercise](README.md#try-it-on-a-csv) saves the result
+with the question, even if the queue changes before its answer.
+
+```rust
+use sklearn_rust::metrics::native::RollingErrorRank;
+
+let mut recent = RollingErrorRank::new(19, 18)?;
+for e in 1..=18 {
+    recent.partial_fit_one(f64::from(e))?;
+}
+assert_eq!(recent.value(), None);
+recent.partial_fit_one(19.)?;
+assert_eq!(recent.value(), Some(18.));
+recent.partial_fit_one(20.)?; // evicts 1
+assert_eq!(recent.value(), Some(19.));
+```
+
+The queue stores receipt order. A second vector stores the same errors
+in sorted order. When full, find the positions of the outgoing and
+incoming values and shift just the part between them. This costs O(W)
+time in the worst case, O(1) per query and O(W) space. Windows range
+from 1 to 65,536; the rank is explicit and one-based. With `serde`,
+only the chronological values, parameters and count are saved. Lean’s
+[`rolling_retention` and `rolling_at_issue`](../../proofs/Streaming.lean)
+show why a retained suffix plus new answers suffices to recover exactly
+the same ordered history as a full replay.
+
+Both paths start full. A overwrites one ring entry, copies to preallocated
+scratch space and selects rank `ceil(0.9 W)`. B updates the index and
+reads its selected value. Each continuous stream (seed 89) has a second
+version with only eight possible errors. All **212,992** results matched
+before timing. B took less time in all eight pairs of each configuration.
+[All update-and-query pairs](timing-rank.txt).
+
+| Window · errors · timed answers | A | B | Throughput ratio [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| 19 · continuous · 65,536 | 131.67 | 52.94 | 2.491 [2.419, 2.524] | 0.984 [0.960, 1.068] |
+| 19 · tied · 65,536 | 105.51 | 45.93 | 2.389 [2.181, 2.436] | 0.997 [0.969, 1.017] |
+| 255 · continuous · 32,768 | 559.53 | 72.03 | 7.718 [7.414, 7.990] | 0.957 [0.930, 1.024] |
+| 255 · tied · 32,768 | 504.52 | 71.19 | 7.048 [6.638, 7.725] | 1.002 [0.960, 1.087] |
+| 4,095 · continuous · 8,192 | 6,145.94 | 261.84 | 23.294 [21.625, 25.126] | 1.064 [0.931, 1.105] |
+| 4,095 · tied · 8,192 | 6,288.10 | 249.41 | 25.479 [22.626, 27.708] | 1.028 [0.971, 1.158] |
+
+The comparison assumes one query **per update**. If a report needs
+only one rank at the end of a long stream, a ring and a single selection
+avoid the work of maintaining any index.
+
 ## Independent checks
 
 ```sh
@@ -257,6 +370,8 @@ cargo xtask reference online_rebase_reference
 cargo xtask reference online_probability_reference
 cargo test --locked --features serde --test online_classifier_restart --test online_calibration_restart
 cargo xtask reference online_classifier_restart_reference
+cargo test --locked --features serde --test online_rank
+cargo xtask reference online_rank_reference
 ```
 
 The [recorded checks](../reliability/runs/online-2026-12-15.txt) use
@@ -280,3 +395,9 @@ and NumPy. The classifier restart check compares 16 ordered updates in
 two- and three-class streams against an uninterrupted weighted classifier.
 Predicted labels and class order agreed exactly; absolute differences in
 the margins and probabilities were below `1e-12`.
+
+The row classifier check also compares the reused output with the
+owned vector and scikit-learn, for both log loss and modified Huber.
+The rank check independently builds and sorts **43,480** complete
+sliding windows with NumPy 2.3.5, including endpoint ranks, ties and
+restarts. Every selected value agreed exactly.

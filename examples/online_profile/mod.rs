@@ -27,6 +27,16 @@ pub fn paired(
             }
         }
     }
+    // Print only after all trials, so recording a slow terminal or file
+    // cannot insert extra pauses between the two sides of any pair.
+    if std::env::var("SKLEARN_PROFILE_PAIRS").as_deref() == Ok("1") {
+        println!("round,first_pair,first_side,a_ns,b_ns,control_1_ns,control_2_ns");
+        for (i, [[a, b], [c, d]]) in recorded.iter().enumerate() {
+            let pair = if i % 4 < 2 { "control" } else { "comparison" };
+            let side = if i % 2 == 0 { "left" } else { "right" };
+            println!("{},{pair},{side},{a},{b},{c},{d}", i + 1);
+        }
+    }
     for (index, name) in [baseline, candidate].into_iter().enumerate() {
         let pairs = recorded.map(|round| round[index]);
         let a = median(pairs.map(|pair| pair[0]));

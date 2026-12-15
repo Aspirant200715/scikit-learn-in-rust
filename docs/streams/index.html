@@ -195,7 +195,9 @@
         <p id="band-result"></p>
         <p class="note">For each method, take the second-largest absolute error among the first 19 answers (fixed) or the latest 19 (rolling). Only answers already received at issue time qualify. A score charges the full width plus 20 times the distance outside the band. Lower is better.</p>
         <p class="note">We aimed for 90% coverage. These readings depend on each other and the model changes, so future coverage can differ. <a href="intervals.json" download>Every radius and clock ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/76">Experiment plan ↗</a></p>
-        <pre><code>cargo xtask streams intervals</code></pre>
+        <p>Try it on the short traffic CSV. Why are the widths blank until issue 32? Look for the first row with 19 earlier answers. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#try-it-on-a-csv">Work through a miss ↗</a></p>
+        <pre><code>cargo ml forecast cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180 --bands --trace target/short-bands.csv
+cargo xtask streams intervals</code></pre>
       </details>
       <details id="traffic-panel" hidden>
         <summary>Does remembering five minutes of traffic help?</summary>
@@ -467,7 +469,8 @@ cargo ml forecast docs/streams/series/bikes.csv --target available_bikes --level
         <p>Export only the observations after the pause. A forecast from before the pause can be answered by a row in the second file. The trace keeps the original row numbers.</p>
         <pre><code>cargo xtask streams series docs/streams/capture --from-minute 241 --output target/next
 cargo ml forecast target/next/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --lead 300000 390000 --score-from-row 161 --resume docs/streams/checkpoints/traffic.json --trace target/later-answers.csv</code></pre>
-        <p class="note">Use <code>--save</code> on your own stream to pause between files. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/streams/checkpoints">Check the three saved states and their sources ↗</a></p>
+        <p>Later, we paused with three weather forecasts in flight. The rolling radii were 0.482001, 0.417231 and 0.346144 °C. Which radius should score the first answer? Its own, even if the newer ones look better. <a href="checkpoints/weather-bands.json" download>Weather with bands ↓</a></p>
+        <p class="note">Use <code>--save</code> on your own stream to pause between files. <a href="https://github.com/dmoliveira/scikit-learn-in-rust/tree/main/docs/streams/checkpoints">Check the saved states and their sources ↗</a></p>
       </details>
       <p>Want a quick experiment? Save a baseline on the first 54 minutes, then double the learning rate. Does faster recovery also improve traffic and bike forecasts?</p>
       <pre><code>cargo xtask streams bench --output target/before.json

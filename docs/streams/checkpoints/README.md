@@ -1,6 +1,8 @@
 # Stop with a forecast in flight
 
-These three files were saved on 15 December 2026 **through scheduled
+## Restart after four hours
+
+The first three files were saved on 15 December 2026 **through scheduled
 minute 240**, while measurements for the first two five-minute forecasts
 were still in the future. We [posted the predictions](https://github.com/dmoliveira/scikit-learn-in-rust/issues/64#issuecomment-7719618252)
 and [checkpoint file hashes](https://github.com/dmoliveira/scikit-learn-in-rust/issues/75#issuecomment-7719637245)
@@ -52,3 +54,31 @@ checks the posted hashes, recreates the saved states from the first
 four hours and compares a resumed process with one reading the full CSV.
 It compares both the reports and the serialized states, including
 questions *still* waiting at the end.
+
+## Restart with three different radii
+
+The [weather band checkpoint](weather-bands.json) has 53 NOAA readings
+through scheduled minute 318. It contains two histories of the latest 19
+errors and three pending predictions. We [posted the radii](https://github.com/dmoliveira/scikit-learn-in-rust/issues/90#issuecomment-7721189070)
+before receiving the first answer. These forecasts were reconstructed
+offline at the original issue clocks. The 745 polls in this prefix have
+SHA-256 `b1cc9cc57879172ceeab7c2fc618676037e2114520013214da985511ba82a91e`.
+The 2,735-byte file has SHA-256 `871c23c84cc001a3881e4d2f13a1d230afa43cf3fd81c36be16871dc153456fc`.
+
+| Issue → answer | Earlier errors | Online °C | Fixed radius | Rolling radius |
+|---|---:|---:|---:|---:|
+| 51 → 54 | 34 | 15.192695 | 0.492827 | 0.482001 |
+| 52 → 55 | 35 | 15.411033 | 0.492827 | 0.417231 |
+| 53 → 56 | 36 | 15.194321 | 0.492827 | 0.346144 |
+
+```sh
+cargo xtask streams series docs/streams/capture --from-minute 319 --output target/after-bands
+cargo ml forecast target/after-bands/weather.csv --target air_temperature_c --level-scale 50 --change-scale 1 --time measured_ms --issued issued_ms --interval 360000 --steps 3 --bands --score-from-row 51 --resume docs/streams/checkpoints/weather-bands.json --trace target/weather-bands.csv
+```
+
+The first resumed row is 54. It brought **15.4 °C**, measured 284.731 s
+after issue 51 but received 1,079.864 s after issue. The absolute error
+was 0.207305. The trace shows full widths of 0.985654 and **0.964002**:
+both bands covered the reading. Using the newest rolling radius at restart
+would have produced a width of 0.692288. That would give question 51 the
+benefit of two more answers than were available when it was asked.

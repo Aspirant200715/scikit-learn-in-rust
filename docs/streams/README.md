@@ -488,6 +488,45 @@ the scikit-learn errors again at each issue and scores in integer
 millionths. To see why the receipt cutoff matters, compare weather’s
 three outstanding questions with the single-step traffic task.
 
+#### Try it on a CSV
+
+```sh
+cargo ml forecast cli/examples/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time event_s --max-gap 180 --bands --trace target/short-bands.csv
+```
+
+Find `32,33` in the trace. At row 32 we have just received our 19th
+comparable answer. Both online **widths** start at 94.253526. For row 33,
+the first error leaves the rolling window and that width drops to 80.311280.
+The fixed width stays the same. All four scored answers in this exercise
+landed inside both bands. The first 19 comparable forecasts helped choose
+the widths; none could use its own error. Empty fields mean no band yet.
+`latest.bands` shows the widths for the newest unanswered question.
+
+Try the overnight data with the original issue clocks. The one-based
+cutoffs below are the first accepted rows from scheduled minute 300.
+
+```sh
+cargo ml forecast docs/streams/series/weather.csv --target air_temperature_c --level-scale 50 --change-scale 1 --time measured_ms --issued issued_ms --interval 360000 --steps 3 --bands --score-from-row 51
+cargo ml forecast docs/streams/series/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --bands --score-from-row 201 --trace target/road-bands.csv
+cargo ml forecast docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --bands --score-from-row 301
+```
+
+In the road trace, row 204 (minute 305) predicted **35.605502**
+vehicles/hour. Row 205 measured **72** just 45.854 seconds after issue.
+The absolute error was 36.394498. A fixed radius of 47.126763 covered
+it, costing 94.253526. The rolling radius of 25.077922 missed:
+`50.155844 + 20 × (36.394498 − 25.077922) = 276.487364`. A narrower
+band can cost more. See [the original example](https://github.com/dmoliveira/scikit-learn-in-rust/issues/76#issuecomment-7720971158).
+
+`--bands` uses a fixed row horizon (`--steps`, default 1). It learns
+and calibrates before `--score-from-row`. Gaps clear pending questions
+and keep past errors. Both histories use [bounded rolling ranks](online.md#9-keep-the-last-19-errors).
+Checkpointing preserves the issued radii, including across a
+[three-question weather restart](checkpoints/README.md#restart-with-three-different-radii).
+Repeat `--bands` on resume. Plain version-one forecasts still use their
+original format. Rescale extremely large errors: the stored unit is an
+unsigned 64-bit count of millionths.
+
 ## Reproduce the evidence
 
 From a checkout with stable Rust, run:

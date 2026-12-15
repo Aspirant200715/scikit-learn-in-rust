@@ -3157,7 +3157,7 @@
           "date": "2026-12-15",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
           "samples": 28,
-          "options": "28 borrowed-row predictions: two and three classes, log loss and modified Huber, average from sample two. Compare labels, margins and probabilities against a fresh ordered scikit-learn prefix before each update.",
+          "options": "28 borrowed-row predictions: two and three classes, log loss and modified Huber, average from sample two. Compare labels, margins, owned and caller-buffer probabilities against a fresh ordered scikit-learn prefix before each update.",
           "command": "cargo xtask reference online_classifier_reference",
           "report": "docs/reliability/runs/online-2026-12-15.txt"
         },
@@ -5023,6 +5023,21 @@
           "path": "proofs/Streaming.lean",
           "name": "forecast_restart",
           "scope": "Given a lossless round trip of the complete state, restarting at any row boundary and processing the suffix in order gives the uninterrupted result."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "rolling_retention",
+          "scope": "Appending new errors to the retained history and trimming again yields the same suffix as processing the entire error history."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "rolling_at_issue",
+          "scope": "Any rank computed from the retained suffix of answers available at issuance is independent of future labels."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "band_history_bounds",
+          "scope": "With fewer than h earlier questions outstanding, the first 19 comparable forecasts lack calibration history and forecast 19+h has enough."
         },
         {
           "path": "proofs/Streaming.lean",
