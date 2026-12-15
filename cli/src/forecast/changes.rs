@@ -268,23 +268,25 @@ impl Changes {
 }
 
 impl Experiment for Changes {
-    const COLUMNS: &'static [&'static str] = &[
-        "issue_row",
-        "answer_row",
-        "issued",
-        "measured",
-        "current",
-        "observed",
-        "answers",
-        "changes",
-        "online",
-        "frequency",
-        "status",
-        "changed",
-        "scored",
-    ];
+    fn columns(&self) -> &'static [&'static str] {
+        &[
+            "issue_row",
+            "answer_row",
+            "issued",
+            "measured",
+            "current",
+            "observed",
+            "answers",
+            "changes",
+            "online",
+            "frequency",
+            "status",
+            "changed",
+            "scored",
+        ]
+    }
 
-    fn empty() -> Result<Self> {
+    fn empty(_: &Policy) -> Result<Self> {
         Ok(Self {
             model: None,
             pending: None,
@@ -445,8 +447,9 @@ mod tests {
             issued: Some("at".into()),
             max_gap: Some(10),
             interval: None,
+            bands: false,
         };
-        let mut state = Changes::empty()?;
+        let mut state = Changes::empty(&cfg)?;
         for row in 1..=7 {
             let clock = Some(row as i64);
             let obs = Observation {

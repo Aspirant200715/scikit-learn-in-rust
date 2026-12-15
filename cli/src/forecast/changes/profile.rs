@@ -18,7 +18,7 @@ fn pass(
     classify: impl Fn(&SgdClassifierFit, &[f64; 3]) -> sklearn_rust::Result<f64>,
     mut inspect: impl FnMut(&Question),
 ) -> Result<Changes> {
-    let mut state = Changes::empty()?;
+    let mut state = Changes::empty(cfg)?;
     for &obs in rows {
         let prev = state.latest();
         let gap =
@@ -62,6 +62,7 @@ fn profile_transport_probabilities() -> Result<()> {
             issued: Some("issued_ms".into()),
             max_gap: Some(180000),
             interval: None,
+            bands: false,
         };
         let rows: Vec<_> = polls
             .iter()

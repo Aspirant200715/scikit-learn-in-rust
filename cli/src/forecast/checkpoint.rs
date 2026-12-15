@@ -131,6 +131,13 @@ pub(super) fn check(cfg: &Policy, s: &Forecasts) -> Result<()> {
             );
         }
     }
+    ensure!(
+        s.bands.is_some() == cfg.bands && s.pending.iter().all(|p| p.bands.is_some() == cfg.bands),
+        "inconsistent band settings"
+    );
+    if let Some(bands) = &s.bands {
+        bands.check(cfg, s)?;
+    }
     Ok(())
 }
 
@@ -190,6 +197,7 @@ fn structurally_invalid_state_fails_even_with_a_fresh_checksum() -> Result<()> {
         issued: Some("at".into()),
         max_gap: Some(5),
         interval: None,
+        bands: false,
     };
     let mut s = Forecasts::default();
     for row in 1..=7 {

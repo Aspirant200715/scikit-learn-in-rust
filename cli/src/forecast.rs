@@ -16,6 +16,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+mod bands;
 mod changes;
 mod checkpoint;
 
@@ -32,6 +33,9 @@ pub struct Settings {
     #[arg(long, requires = "issued", conflicts_with = "steps", num_args = 2, action = clap::ArgAction::Set,
           value_names = ["MIN", "MAX"], value_parser = clap::value_parser!(u64).range(1..))]
     lead: Vec<u64>,
+    /// Compare fixed and rolling forecast widths from 19 past errors (steps only).
+    #[arg(long, conflicts_with = "lead")]
+    bands: bool,
 }
 
 #[derive(Args)]
@@ -90,6 +94,9 @@ struct Policy {
     /// For regular samples, reset on any time increment other than this one.
     #[arg(long, requires = "time", conflicts_with = "max_gap", value_parser = clap::value_parser!(u64).range(1..))]
     interval: Option<u64>,
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    bands: bool,
 }
 
 impl Policy {
@@ -125,8 +132,8 @@ type Trace = Option<Writer<NamedTempFile>>;
 // Both experiments advance on identical checked clocks. Each owns what it
 // must remember between rows, including predictions from before a restart.
 trait Experiment: Serialize + DeserializeOwned + Sized {
-    const COLUMNS: &'static [&'static str];
-    fn empty() -> Result<Self>;
+    fn columns(&self) -> &'static [&'static str];
+    fn empty(cfg: &Policy) -> Result<Self>;
     fn check(&self, cfg: &Policy) -> Result<()>;
     fn latest(&self) -> Option<Observation>;
     fn observe(
@@ -150,6 +157,8 @@ struct Issue {
     online: f64,
     frozen: Option<f64>,
     persistence: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bands: Option<bands::AtIssue>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -164,12 +173,18 @@ struct Forecasts {
     expired: usize,
     training_only: usize,
     distinct_answers: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bands: Option<bands::Bands>,
 }
 
 impl Forecasts {
     fn learn(&mut self, cfg: &Policy, issue: Issue, observed: f64) -> Result<()> {
+        let include = issue.row as u64 >= cfg.score_from_row;
+        if let Some(bands) = &mut self.bands {
+            bands.answer(&issue, observed, include)?;
+        }
         if let Some(frozen) = issue.frozen
-            && issue.row as u64 >= cfg.score_from_row
+            && include
         {
             let saved = [issue.online, frozen, issue.persistence];
             for (stats, forecast) in self.errors.iter_mut().zip(saved) {
@@ -239,7 +254,14 @@ impl Forecasts {
             }
             let p = self.pending.pop_front().unwrap();
             if let Some(writer) = trace {
-                writer.serialize((p.row, row, observed, p.online, p.frozen, p.persistence))?;
+                let fields = (p.row, row, observed, p.online, p.frozen, p.persistence);
+                if let Some(bands) = &self.bands {
+                    let at = p.bands.context("missing pending band")?;
+                    let include = p.row as u64 >= cfg.score_from_row && p.frozen.is_some();
+                    writer.serialize((fields, bands.trace(at, include)))?;
+                } else {
+                    writer.serialize(fields)?;
+                }
             }
             self.learn(cfg, p, observed)
                 .with_context(|| format!("learning at record {row}"))?;
@@ -282,23 +304,40 @@ impl Forecasts {
             online: self.model.as_ref().map_or(Ok(level), predict)?,
             frozen: self.frozen.as_ref().map(predict).transpose()?,
             persistence: level,
+            bands: self.bands.as_ref().map(bands::Bands::snapshot),
         });
         Ok(())
     }
 }
 
 impl Experiment for Forecasts {
-    const COLUMNS: &'static [&'static str] = &[
-        "issue_row",
-        "answer_row",
-        "observed",
-        "online",
-        "frozen",
-        "persistence",
-    ];
+    fn columns(&self) -> &'static [&'static str] {
+        const COLUMNS: &[&str] = &[
+            "issue_row",
+            "answer_row",
+            "observed",
+            "online",
+            "frozen",
+            "persistence",
+            "available",
+            "online_fixed_width",
+            "online_rolling_width",
+            "persistence_fixed_width",
+            "persistence_rolling_width",
+            "band_scored",
+        ];
+        if self.bands.is_some() {
+            COLUMNS
+        } else {
+            &COLUMNS[..6]
+        }
+    }
 
-    fn empty() -> Result<Self> {
-        Ok(Self::default())
+    fn empty(cfg: &Policy) -> Result<Self> {
+        Ok(Self {
+            bands: cfg.bands.then(bands::Bands::new).transpose()?,
+            ..Self::default()
+        })
     }
 
     fn check(&self, cfg: &Policy) -> Result<()> {
@@ -347,7 +386,7 @@ impl Experiment for Forecasts {
         }
         let steps = cfg.lead.is_empty().then_some(cfg.steps);
         let target_row = steps.and_then(|n| last.row.checked_add(n as usize));
-        Ok(json!({
+        let mut result = json!({
             "target":cfg.target, "time":cfg.time, "issued":cfg.issued,
             "max_gap":cfg.max_gap, "interval":cfg.interval, "steps":steps,
             "lead":(!cfg.lead.is_empty()).then_some(&cfg.lead), "score_from_row":cfg.score_from_row,
@@ -360,7 +399,12 @@ impl Experiment for Forecasts {
             "scores":scores,
             "latest":{"issue_row":last.row, "target_row":target_row, "issued":last.issued,
                 "online":last.online, "frozen":last.frozen, "persistence":last.persistence}
-        }))
+        });
+        if let Some(bands) = &self.bands {
+            result["bands"] = bands.report(scored);
+            result["latest"]["bands"] = bands.latest();
+        }
+        Ok(result)
     }
 }
 
@@ -376,6 +420,7 @@ pub fn run(settings: Settings) -> Result<()> {
     let mut series = settings.series;
     series.policy.steps = settings.steps;
     series.policy.lead = settings.lead;
+    series.policy.bands = settings.bands;
     process::<Forecasts>(series)
 }
 
@@ -416,12 +461,12 @@ fn process<S: Experiment>(settings: Ordered) -> Result<()> {
     }
     let mut series = match &settings.resume {
         Some(path) => checkpoint::load::<S>(path, &cfg)?,
-        None => S::empty()?,
+        None => S::empty(&cfg)?,
     };
     let mut trace = settings
         .trace
         .as_deref()
-        .map(|path| trace(path, S::COLUMNS))
+        .map(|path| trace(path, series.columns()))
         .transpose()?;
     let start = series.latest().map_or(0, |p| p.row);
     let mut row = start;

@@ -22,6 +22,151 @@ fn report(dir: &Path, args: &[&str]) -> Value {
 }
 
 #[test]
+fn bands_use_the_history_at_issue_even_across_a_pause_and_a_gap() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let rows: Vec<String> = (1..=33)
+        .map(|i| match i {
+            26..=28 => format!("{i},{i},{}", (i - 25) * 10),
+            29..=33 => format!("{},{},0", i + 11, (i + 11).max(43)),
+            _ => format!("{i},{i},0"),
+        })
+        .collect();
+    let input = |part: &[String]| {
+        fs::write(dir.join("s.csv"), format!("t,at,v\n{}\n", part.join("\n"))).unwrap();
+    };
+    let args = [
+        "forecast",
+        "s.csv",
+        "--target",
+        "v",
+        "--time",
+        "t",
+        "--issued",
+        "at",
+        "--interval",
+        "1",
+        "--level-scale",
+        "100",
+        "--change-scale",
+        "10",
+        "--warmup",
+        "1",
+        "--steps",
+        "3",
+        "--score-from-row",
+        "24",
+        "--bands",
+    ];
+    let run = |extra: &[&str]| report(dir, &[&args[..], extra].concat());
+    input(&rows[..24]);
+    let early = run(&[]);
+    assert_eq!(early["latest"]["bands"]["available"], 18);
+    assert!(early["latest"]["bands"]["online"].is_null());
+    input(&rows[..25]);
+    let ready = run(&[]);
+    assert_eq!(ready["latest"]["bands"]["available"], 19);
+    assert_eq!(ready["latest"]["bands"]["online"]["rolling_width"], 0.);
+    assert!(ready["bands"]["online"].is_null());
+    // Issue 25 has 19 previous zero errors. By the time its own answer
+    // arrives, two more errors of 10 and 20 have arrived. Neither may
+    // widen the band issued at 25.
+    input(&rows[..28]);
+    let at = run(&[]);
+    assert_eq!(at["bands"]["shared"], 2);
+    assert_eq!(at["bands"]["insufficient_history"], 1);
+    assert_eq!(at["bands"]["scored"], 1);
+    for method in ["online", "persistence"] {
+        assert_eq!(at["bands"][method]["rolling"]["mean_width"], 0.);
+        assert_eq!(at["bands"][method]["rolling"]["mean_score"], 600.);
+    }
+    assert_eq!(at["latest"]["bands"]["persistence"]["rolling_width"], 40.);
+    input(&rows);
+    let full = run(&["--save", "full"]);
+    // Gap discards three questions but preserves error history. The next
+    // answer has zero lead. The one after that hits the fixed radius of 0.
+    assert_eq!(full["discarded"], 3);
+    assert_eq!(full["nonpositive_lead"], 1);
+    let bands = &full["bands"];
+    assert_eq!(bands["scored"], 2);
+    assert_eq!(bands["persistence"]["fixed"]["covered"], 1);
+    assert_eq!(bands["persistence"]["rolling"]["covered"], 1);
+    assert_eq!(bands["persistence"]["mean_score_delta"], 20.);
+    assert_eq!(full["latest"]["bands"]["available"], 23);
+    assert_eq!(run(&["--trace", "trace.csv"]), full);
+    let mut csv = csv::Reader::from_path(dir.join("trace.csv")).unwrap();
+    let trace: Vec<_> = csv.records().map(Result::unwrap).collect();
+    assert_eq!(trace.len(), 26);
+    for (i, n) in [(22, "17"), (23, "18")] {
+        assert_eq!(&trace[i][6], n);
+        assert!(trace[i].iter().skip(7).take(4).all(str::is_empty));
+        assert_eq!(&trace[i][11], "false");
+    }
+    assert_eq!(&trace[24][10], "0.0");
+    assert_eq!(&trace[25][0], "30");
+    assert_eq!(&trace[25][10], "40.0");
+    assert_eq!(&trace[25][11], "true");
+    let bytes = fs::read(dir.join("full")).unwrap();
+    for split in [1, 4, 24, 25, 27, 28, 29, 32] {
+        input(&rows[..split]);
+        let before = format!("prefix-{split}");
+        let after = format!("end-{split}");
+        run(&["--save", &before]);
+        input(&rows[split..]);
+        assert_eq!(run(&["--resume", &before, "--save", &after]), full);
+        assert_eq!(fs::read(dir.join(&after)).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn bands_require_the_original_step_policy_and_reject_oversized_errors() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let args = [
+        "forecast",
+        "s.csv",
+        "--target",
+        "v",
+        "--time",
+        "t",
+        "--issued",
+        "at",
+        "--level-scale",
+        "1",
+        "--change-scale",
+        "1",
+        "--warmup",
+        "1",
+    ];
+    let input = |data| fs::write(dir.join("s.csv"), format!("t,at,v\n{data}")).unwrap();
+    input("1,1,0\n2,2,0\n3,3,0.0000005\n");
+    report(dir, &[&args[..], &["--bands", "--save", "banded"]].concat());
+    report(dir, &[&args[..], &["--save", "plain"]].concat());
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join("banded")).unwrap()).unwrap();
+    assert_eq!(saved["state"]["bands"]["recent"][0]["errors"], json!([1.]));
+    input("4,4,0\n");
+    for flags in [
+        &["--bands", "--resume", "plain"][..],
+        &["--resume", "banded"],
+        &["--bands", "--lead", "1", "2"],
+    ] {
+        run(dir, &[&args[..], flags].concat(), false);
+    }
+    input("4,4,1e15\n");
+    let failed = run(
+        dir,
+        &[
+            &args[..],
+            &["--bands", "--resume", "banded", "--trace", "bad"],
+        ]
+        .concat(),
+        false,
+    );
+    assert!(failed.contains("rescale the series"));
+    assert!(!dir.join("bad").exists());
+}
+
+#[test]
 fn change_forecasts_use_only_earlier_eligible_answers_and_resume_at_every_split() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();
