@@ -107,7 +107,8 @@ div[data-study]:not([data-study=ready]){min-height:20rem}
 #recent-history .change{height:100%;background:var(--mint)}
 #recent-history .unknown{background:var(--line)}
 @media(prefers-reduced-motion:no-preference){#recent-history span:last-child{animation:grow .25s ease-out}}
-#gaussian-panel .player,#clues{max-width:700px}
+#gaussian-panel .player,#clues,#blend-panel .player,#blend-plot{max-width:700px}
+#blend-scores{font-variant-numeric:tabular-nums}
 #clues div{display:grid;grid-template-columns:6ch 1fr 7ch;gap:10px;align-items:center;font:14px/2 var(--mono)}
 #clues span{background:var(--orange);height:10px}
 #clues div+div span{background:var(--mint)}
@@ -158,6 +159,7 @@ footer p{margin-right:auto}
   .clocks div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
   svg{height:212px}
   .player{gap:6px}
+  #blend-panel .player label{width:auto;max-width:40%;font-size:12px}
   output{font-size:12px}
   button{padding:8px;min-width:70px}
   table{font-size:clamp(10px,3.2vw,13px)}

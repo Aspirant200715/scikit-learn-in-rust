@@ -253,6 +253,33 @@
         <p class="note">Every scored question has equal weight. The button picks an extreme example after scoring. The recording cannot tell us whether related inputs caused its error. <a href="gaussian.json" download>Inputs, questions and answers ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/102">Experiment plan ↗</a></p>
         <pre><code>cargo xtask streams gaussian</code></pre>
       </details>
+      <details id="blend-panel" hidden>
+        <summary>Should we split the difference?</summary>
+        <p>Two models disagree. Try averaging their probabilities, then move the weight toward either one. Can a model learn a useful weight from earlier answers?</p>
+        <p id="blend-scope"></p>
+        <p class="key"><b>Weight on last 32</b> <i>Equal split</i></p>
+        <svg id="blend-plot" role="img" aria-label="Weight learned before each issue, compared with a fixed half"></svg>
+        <div class="player">
+          <input id="blend-index" type="range" aria-label="Blended forecast question" min="1" max="1" value="1">
+          <output id="blend-position" for="blend-index"></output>
+        </div>
+        <p id="blend-question"></p>
+        <div class="player">
+          <label for="blend-weight">Your weight on last 32</label>
+          <input id="blend-weight" type="range" min="0" max="100" value="50">
+          <output id="blend-share" for="blend-weight"></output>
+        </div>
+        <table>
+          <caption>Chance of change · lower Brier is better</caption>
+          <thead><tr><th>Method</th><th>Chance</th><th>Loss here</th><th>Brier</th></tr></thead>
+          <tbody id="blend-scores"></tbody>
+        </table>
+        <p id="blend-answer"></p>
+        <p class="note">Your slider explores one question with the answer visible. The two recorded blends used only earlier information. The equal split always saves a quarter of the squared disagreement over the average of the two losses. It can still lose to either model.</p>
+        <p id="blend-result"></p>
+        <p class="note">A one-coefficient Ridge fit starts at half and keeps updating. We fixed this rule before the last hour after seeing earlier data. <a href="blend.json" download>Weights and paired answers ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/120">Experiment plan ↗</a></p>
+        <pre><code>cargo xtask streams blend</code></pre>
+      </details>
       <details id="warning-panel" hidden>
         <summary>How much time did we have to act?</summary>
         <p>Suppose the next reading was measured 40 seconds after our forecast, then took 25 seconds to arrive. We waited 65 seconds for the answer, but had only 40 seconds of warning.</p>
@@ -792,6 +819,7 @@ cargo xtask streams intervals
 cargo xtask streams changes
 cargo xtask streams recent
 cargo xtask streams gaussian
+cargo xtask streams blend
 cargo xtask streams compare-load docs/streams/paced docs/streams/optimized
 cargo xtask streams drift
 cargo xtask streams drift --repeat-seeds

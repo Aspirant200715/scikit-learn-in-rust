@@ -475,6 +475,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const changes = await json('changes.json');
             const recent = await json('recent.json');
             const gaussian = await json('gaussian.json');
+            const blend = await json('blend.json');
             for (const feed of ['weather','traffic','bikes']) {
                 select('feed', feed);
                 el('band-panel').open = true;
@@ -518,7 +519,8 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                 }
                 if(el('horizon-panel').hidden !== (feed === 'weather') ||
                     el('recent-panel').hidden !== (feed === 'weather') ||
-                    el('gaussian-panel').hidden !== (feed === 'weather') ||
+                     el('gaussian-panel').hidden !== (feed === 'weather') ||
+                     el('blend-panel').hidden !== (feed === 'weather') ||
                    el('probability-panel').hidden !== (feed === 'weather'))
                     throw Error('wrong transport experiment visibility');
                 if(feed !== 'weather') {
@@ -645,6 +647,39 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                            (p.status === 'pending' && !ans.includes('waiting')) ||
                            document.documentElement.scrollWidth > innerWidth)
                             throw Error('Gaussian answer, selection or layout '+feed+' '+i);
+                    }
+                }
+                if(feed !== 'weather') {
+                    const {forecasts, scores} = blend.feeds[feed];
+                    el('blend-panel').open = true;
+                    const cells = el('blend-scores').rows;
+                    const matches = (cell,v) => v == null ? cell.textContent==='—' :
+                        Math.abs(+cell.textContent-v) <= 0.000000501;
+                    const chance = (cell,v) => Math.abs(parseFloat(cell.textContent)-100*v) <= 0.050001;
+                    if (+el('blend-index').max !== Math.max(1,forecasts.length))
+                        throw Error('wrong blend issue count '+feed);
+                    for(const i of [0, Math.floor(forecasts.length/2), forecasts.length-1]) {
+                        const p = forecasts[i];
+                        if(!p) continue;
+                        move('blend-index', i+1);
+                        checkPlot('blend-plot', 2, forecasts.length===1);
+                        if(cells.length!==5 || !el('blend-question').textContent.includes(`${p.prior_updates} earlier answers`))
+                            throw Error('wrong Ridge training history '+feed);
+                        const loss = v => p.scored ? (Number(p.changed)-v)**2 : null;
+                        for(const [j,key] of ['recent','gaussian','equal','adaptive'].entries()) {
+                            const row = cells[j].cells;
+                            if(!chance(row[1],p[key]) || !matches(row[2],loss(p[key])) || !matches(row[3],scores?.[key]))
+                                throw Error('wrong blend table '+feed+' '+key);
+                        }
+                        for(const weight of [0, 50, 100, 37]) {
+                            move('blend-weight',weight);
+                            const trial = p.gaussian + weight/100*(p.recent-p.gaussian);
+                            const row = cells[4].cells;
+                            if (!chance(row[1],trial) || !matches(row[2],loss(trial)) || row[3].textContent!=='—' ||
+                                !matches(cells[3].cells[3], scores?.adaptive) ||
+                                document.documentElement.scrollWidth > innerWidth)
+                                throw Error('blend slider or layout '+feed+' '+i+' '+weight);
+                        }
                     }
                 }
                 if(feed !== 'weather') {
@@ -1081,6 +1116,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "changes.json",
         "recent.json",
         "gaussian.json",
+        "blend.json",
         "load-comparison.json",
         "together/comparison.json",
         "together/a/windows.jsonl",
@@ -1139,7 +1175,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         );
     }
     println!(
-        "Verified three replays, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
+        "Verified three replays, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, Ridge blend, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
         downloads.len()
     );
     Ok(())
@@ -1481,6 +1517,7 @@ pub fn live() -> Result<()> {
         "streams/timing-varying.txt",
         "streams/timing-fields.txt",
         "streams/timing-errors.txt",
+        "streams/timing-indexed.txt",
         "streams/checkpoints/README.md",
         "streams/before.json",
         "streams/after.json",

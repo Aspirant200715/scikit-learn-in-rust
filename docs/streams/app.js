@@ -399,6 +399,54 @@ function pairedStudy(study, feed, method) {
   show();
 }
 
+function blendStudy(study, feed) {
+  const {forecasts, scores, later} = study.feeds[feed];
+  const slider = el('blend-index'), weight = el('blend-weight');
+  const format = x => x == null ? '—' : number(x, 6);
+  const percent = x => `${number(x * 100, 1)}%`;
+  slider.max = Math.max(1, forecasts.length);
+  slider.value = 1;
+  slider.disabled = forecasts.length < 2;
+  weight.value = 50;
+  weight.disabled = !forecasts.length;
+  text('blend-scope', `Learn from minute ${study.train_from_minute}. From minute ${study.from_minute}, ${later.scored} of ${later.issued} questions scored, ${later.pending} pending, ${later.issued - later.scored - later.pending} skipped.`);
+  text('blend-result', scores ? `Mean paired Brier difference, learned minus equal: ${format(scores.mean_brier_delta)}. Negative favors the learned weight.` : 'No eligible answers to compare.');
+  function draw() {
+    if (!el('blend-panel').open || el('blend-panel').hidden) return;
+    chart('blend-plot', forecasts.map(p => p.issue_minute),
+      [forecasts.map(p => p.recent_weight), forecasts.map(() => .5)],
+      {label: m => `Min ${m}`, cursor:+slider.value - 1});
+  }
+  function show() {
+    const p = forecasts[+slider.value - 1], w = +weight.value / 100;
+    text('blend-position', p ? `${slider.value} / ${forecasts.length}` : '—');
+    text('blend-share', `${weight.value}%`);
+    weight.setAttribute('aria-valuetext', `${weight.value}% on last 32`);
+    el('blend-scores').replaceChildren();
+    text('blend-answer', '');
+    slider.removeAttribute('aria-valuetext');
+    if (!p) return text('blend-question', 'No questions issued in this period.');
+    text('blend-question', `Minute ${p.issue_minute} · ${clock(p.issued_ms)} UTC. After ${p.prior_updates} earlier answers the learned weight on the last 32 was ${percent(p.recent_weight)}. The rest went to GaussianNB.`);
+    slider.setAttribute('aria-valuetext', el('blend-question').textContent);
+    const guess = w * p.recent + (1 - w) * p.gaussian;
+    const loss = v => p.scored ? (v - Number(p.changed)) ** 2 : null;
+    for (const [key, label] of [['recent','Last 32'],['gaussian','Gaussian'],['equal','Equal'],['adaptive','Learned'],['guess','Yours']]) {
+      const chance = key === 'guess' ? guess : p[key];
+      row('blend-scores', [label, percent(chance), format(loss(chance)), format(scores?.[key])], key === 'guess');
+    }
+    if (p.scored) {
+      const average = (loss(p.recent) + loss(p.gaussian)) / 2;
+      text('blend-answer', `${p.changed ? 'Change' : 'Repeat'}: ${number(p.current)} → ${number(p.observed)}. The two losses average ${format(average)}. Averaging the forecasts first costs ${format(loss(p.equal))}, saving ${format((p.recent - p.gaussian) ** 2 / 4)}.`);
+    } else text('blend-answer', p.status === 'pending' ? 'No answer before the recording ended.' : 'This question was not eligible for scoring.');
+  }
+  slider.oninput = () => { show(); draw(); };
+  weight.oninput = show;
+  el('blend-panel').ontoggle = draw;
+  show();
+  draw();
+  return draw;
+}
+
 function holdoutStudy(panel, holdout, report) {
   const split = holdout.feeds[report.feed];
   if (!split.later) throw Error('No later targets for this source');
@@ -896,7 +944,7 @@ function onlineTimings(files) {
     direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat',
     gaussian:'GaussianNB loop', likelihood:'GaussianNB score staging',
     constant:'GaussianNB constant sensors', varying:'GaussianNB varying inputs',
-    fields:'CSV trimming', errors:'Regression scores', reproduce:'Rebuild the lesson'
+    fields:'CSV trimming', errors:'Regression scores', indexed:'Rank index', reproduce:'Rebuild the lesson'
   };
   const menu = el('timing-group'), kind = el('timing-kind'), slider = el('timing-index');
   const experiments = [];
@@ -1052,7 +1100,7 @@ function study(id, paths, mount, available) {
   panel.append(status);
   panel.dataset.study = 'idle';
   const feed = () => el('feed').value;
-  let data, source;
+  let data, source, draw;
   async function show() {
     if (panel.hidden || (fold && !panel.open) || panel.dataset.study === 'loading') return;
     if (data && (!available || source === feed())) return;
@@ -1069,7 +1117,8 @@ function study(id, paths, mount, available) {
       }
       panel.dataset.study = 'ready';
       status.hidden = true;
-      const draw = mount(...data);
+      if (draw) window.removeEventListener('resize', draw);
+      draw = mount(...data);
       source = feed();
       if (draw) window.addEventListener('resize', draw);
     } catch (error) {
@@ -1123,6 +1172,7 @@ function optionalStudies(reports) {
     duplicateClue();
     pairedStudy(data, feed(), 'gaussian');
   }, transport);
+  study('blend-panel', ['blend.json'], data => blendStudy(data, feed()), transport);
   study('drift-example', ['drift.json'], drift);
   study('seed-panel', ['drift-seeds.json'], compareSeeds);
   study('batch-panel', ['drift-batches.json'], compareDelivery);

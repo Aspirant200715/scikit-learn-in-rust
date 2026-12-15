@@ -847,6 +847,51 @@ exactly one in floating point. This time it was right; a repeat would
 have cost a full Brier point and about 36 nats of clipped log loss.
 Look at the later blocks before judging how useful that confidence was.
 
+### Should we split the difference?
+
+Suppose two forecasts give a change a 20% and an 80% chance. If the
+reading changes, their Brier losses are 0.64 and 0.04. The mean loss is
+0.34. **Average the probabilities first** and you get 50%, with loss
+0.25. A repeat swaps the individual losses but leaves the saving at
+0.09. In general the saving over the mean of the two losses is a quarter
+of the squared disagreement. Neither outcome makes 50% the best of
+the three forecasts in this example.
+
+Can we learn which model to trust? We [fixed a rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/120)
+after seeing earlier observations and before the final hour. Use the
+last-32 forecast `r` and the GaussianNB forecast `g`. Their midpoint is
+`m = (r + g) / 2` and the gap is `d = r − g`. For each feed separately:
+
+1. Start with two sums at zero. For the next question use
+   `w = clip(0.5 + cross / (1 + squares), 0, 1)`. Issue `w r + (1 − w) g`
+   alongside `m`. A weight of 1 picks the last 32, and 0 picks GaussianNB.
+2. When an eligible answer `y` arrives, add `d (y − m)` to `cross` and
+   `d²` to `squares`, using the **original** probabilities. Train this
+   weight on issues from minute 450. The two component models have been
+   learning since the start.
+3. Only score issues from **540–599**, updating as answers arrive. Subtract
+   the equal blend's loss from the learned blend's on each shared answer.
+   Negative favors learning. Compare both half hours separately and look
+   at the weight **before** each answer in [the replay](blend.json).
+
+With the 20% and 80% example and a first answer of 1, the next weight
+on 20% would be `0.5 − 0.3 / 1.36 ≈ 0.2794`. The extra 1 in the denominator
+pulls the fit toward an even split when evidence is scarce. This is
+one-variable Ridge regression on `d` against `y − m` with a unit penalty,
+no intercept and a final clip. The [Lean identities](../../proofs/Streaming.lean)
+`equal_blend`, `blend_quadratic` and `blend_minimum` concern past answers.
+They give no guarantee about future ones.
+
+```sh
+cargo xtask streams blend
+cargo xtask reference stream_reference
+```
+
+The [reference check](../../benchmarks/tests/stream_reference/changes/blend.rs)
+refits scikit-learn Ridge on each earlier prefix after checking both
+components against the measurements. To add this separate study to the
+eight-study replay, run `cargo xtask streams blend target/field-notes/capture --output target/field-notes/blend.json`.
+
 ### How wide should a forecast be?
 
 Predict 60 with a radius of 12. The interval is 48–72. If we observe
