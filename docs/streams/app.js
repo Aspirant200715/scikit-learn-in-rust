@@ -537,6 +537,7 @@ function compareTrials(studies) {
     const offered = pairs.length * (first.completed + first.dropped);
     text('wait-result', `B had lower response p99 in ${lower} of ${pairs.length} pairs. Median difference: ${number(median(changes) / 1e6, 3)} ms. Each side was offered ${number(offered)} rows.`);
     el('burst-note').hidden = !burst || control;
+    el('heavy-note').hidden = length.value !== 'heavy' || control;
     el('wait-cost').replaceChildren();
     const sides = [pairs.map(p => p.baseline), pairs.map(p => p.candidate)];
     const sum = (trials, get) => trials.reduce((s, t) => s + get(t), 0);

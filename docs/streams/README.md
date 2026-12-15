@@ -754,6 +754,34 @@ using borrowed inputs. Use the [trial summaries](waits-burst.json) to
 compare the waits within each pair. The next experiment tested two
 different builds on the same offer at an earlier time.
 
+**The typical response improved, but more rows missed their deadline.**
+Across eight pairs, split minus single response p99 was −2.359 ms
+[−2.392, −1.769], lower in seven. The same-wait control gave 0.000 ms
+[−0.131, +0.066], lower in three. Each side received 48 million offered
+rows. Times are medians of trial p99s; counts sum over eight trials.
+
+| Wait | Predict ns | Update ns | Response ms | Late | Dropped | On time | Sleeps |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Single | 42 | 83 | 5.112 | 0 | 4,000 | 99.992% | 23,998 |
+| Split | 42 | 85 | 2.753 | 26,847 | 44,000 | 99.852% | 30,956 |
+| Control · A | 42 | 84 | 5.112 | 44,915 | 70,000 | 99.761% | 23,929 |
+| Control · A again | 42 | 85 | 5.112 | 22,723 | 32,000 | 99.886% | 23,962 |
+
+All **70,847** misses for the split policy occurred in comparison
+pair eight. Its response p99 rose to 17.826 ms against 5.112 ms.
+The single-wait side dropped two groups in pair five. The controls also
+saw interruptions: their last two paired changes were +8.651 ms and
+−4.981 ms. Builds, other trials and long runs shared this host. We
+cannot isolate the cause of the stalls. We kept all trials and the
+single-sleep default.
+
+Allowing for histogram rounding alone, the median change was between
+−2,424,831 and −2,228,225 ns. Seven pairs were lower and one higher.
+The control range was −131,071 to +131,071 ns, with three lower, two
+higher and three unresolved. The independent scalar replay checks all
+32 scores, including the five distinct completed lengths from 5,930,000
+to 6,000,000 rows.
+
 ### Does a quicker update help in a burst?
 
 An active-loop benchmark leaves out the time waiting for the next group.

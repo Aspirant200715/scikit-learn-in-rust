@@ -341,6 +341,7 @@
         <p id="wait-method"></p>
         <p id="wait-result" aria-live="polite"></p>
         <p id="burst-note" hidden>Look at pair seven. B had its largest improvement in response p99, but dropped an entire 2,000-row group. A dropped row never enters the latency chart. Check the counts below before deciding which build you prefer.</p>
+        <p id="heavy-note" hidden>The split wait lowered p99 in seven pairs. In pair eight, 26,847 rows finished late and 44,000 were dropped on that side. The same-wait controls also stalled. A better median did not mean more rows finished on time.</p>
         <table>
           <caption>Scheduled response p99 · one trial per side</caption>
           <thead><tr><th>Pair</th><th>First</th><th>A ms</th><th>B ms</th><th>B − A ms</th></tr></thead>

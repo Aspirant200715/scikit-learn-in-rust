@@ -82,7 +82,7 @@ fn trial(early_ms: u64, seconds: u64, rate: u64) -> Result<Trial> {
 }
 
 impl Study {
-    fn check(&self) -> Result<()> {
+    fn check(&self) -> Result<f64> {
         let seconds = self.trial_seconds;
         ensure!(
             self.pairs.len() == 2 * PAIRS
@@ -129,15 +129,14 @@ impl Study {
                 windows.push(w);
             }
         }
-        audit::check_prefixes(windows)?;
-        Ok(())
+        audit::check_prefixes(windows)
     }
 
     fn print(&self) -> Result<()> {
-        self.check()?;
+        let gap = self.check()?;
         let seconds = self.trial_seconds;
         println!(
-            "{PAIRS} pairs each · {seconds} seconds/trial · {} offered rows/s",
+            "{PAIRS} pairs each · {seconds} seconds/trial · {} offered rows/s · worst absolute prefix RMSE difference {gap:e}",
             self.rows_per_second
         );
         for control in [true, false] {
@@ -183,7 +182,8 @@ pub(in crate::streams) fn archive(root: &Path) -> Result<()> {
     );
     short.check()?;
     long.check()?;
-    burst.check()
+    burst.check()?;
+    Ok(())
 }
 
 pub(in crate::streams) fn run(output: &Path, long: bool, burst: bool) -> Result<()> {
