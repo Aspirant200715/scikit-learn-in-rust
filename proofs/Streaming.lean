@@ -344,6 +344,25 @@ theorem forecast_prefix {Row State Output : Type}
     predict (seen.foldl step init) := by
   simp
 
+-- A post clock records just the start of a second. A statement about
+-- ordering must hold for every possible instant in that half-open range.
+-- A measurement exactly at its end is strictly later than the post.
+theorem posted_second (start event : Int) :
+    (start + 1000 ≤ event ↔
+      ∀ post : Int, start ≤ post → post < start + 1000 → post < event) ∧
+    (event < start ↔
+      ∀ post : Int, start ≤ post → post < start + 1000 → event < post) := by
+  constructor
+  · constructor
+    · intros; omega
+    · intro all
+      have := all (start + 999) (by omega) (by omega)
+      omega
+  · constructor
+    · intros; omega
+    · intro all
+      exact all start (by omega) (by omega)
+
 -- Predicting the change d instead of repeating the last reading. The
 -- difference is negative precisely when the new forecast has lower SSE.
 theorem forecast_excess (last d target : Int) :

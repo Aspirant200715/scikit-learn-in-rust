@@ -64,7 +64,9 @@ All **21** issue times preceded measurement. Of the posted examples,
 **19** preceded measurement, **two** followed it, and all **21** preceded
 receipt. None of the post seconds contained the measurement or receipt.
 The last weather example is close: its post second ends exactly at
-02:30:00. We use the recorded times; the clocks need not be synchronized.
+02:30:00. The [Lean check `posted_second`](../../../proofs/Streaming.lean)
+shows why these two ordering rules hold for every millisecond in a post
+second. We use the recorded times; the clocks need not be synchronized.
 This check cannot establish that the observations were unavailable
 elsewhere or authenticate a sensor.
 
