@@ -283,9 +283,9 @@ mod tests {
             (q.later.gap, q.later.nonpositive_lead, q.later.warmup),
             (1, 1, 12)
         );
-        for i in 30..=32 {
-            assert_eq!(q.forecasts[i].recent, 31. / 32.);
-            assert_eq!(q.forecasts[i].last_answer_ms, Some(30 * 60_000 + 5));
+        for issue in &q.forecasts[30..=32] {
+            assert_eq!(issue.recent, 31. / 32.);
+            assert_eq!(issue.last_answer_ms, Some(30 * 60_000 + 5));
         }
         assert_eq!((q.blocks[0].scored, q.blocks[0].changes), (18, 18));
         assert_eq!((q.blocks[1].scored, q.blocks[1].changes), (1, 0));
