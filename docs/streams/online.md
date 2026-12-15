@@ -18,12 +18,15 @@ RAYON_NUM_THREADS=1 cargo run --locked --release --example online_probability
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_buffer
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo test --locked --release -p sklearn-cli --bin sklearn-rust profile_transport_probabilities -- --ignored --nocapture
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_rank
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_ap
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_log_loss
 ```
 
 Measured on 15 December 2026, Apple M5 Pro, macOS 26.4.1 arm64, Rust
 1.100.1 release, one Rayon thread. [First three examples](https://github.com/dmoliveira/scikit-learn-in-rust/commit/06b74e2) ·
 [sections 4–6](https://github.com/dmoliveira/scikit-learn-in-rust/commit/d6569ab) ·
-[buffer, transport and rank implementations](https://github.com/dmoliveira/scikit-learn-in-rust/tree/3d4519e).
+[buffer, transport and rank implementations](https://github.com/dmoliveira/scikit-learn-in-rust/tree/3d4519e) ·
+[average precision and log loss](https://github.com/dmoliveira/scikit-learn-in-rust/tree/95e250e).
 For each paired comparison, first run correctness checks. Start each measured
 trial with the same inputs and state. Alternate A/B and B/A eight times
 in total, interleaving eight controls running B twice. Balance which pair
@@ -357,6 +360,69 @@ The comparison assumes one query **per update**. If a report needs
 only one rank at the end of a long stream, a ring and a single selection
 avoid the work of maintaining any index.
 
+## 10. Rank questions even if no probability exceeds 50%
+
+Suppose four forecasts are 40%, 30%, 30%, 10% and their answers are
+**change, repeat, change, repeat**. At 40%, the first question is right.
+At 30%, two of the three selected questions are right. The two 30%
+forecasts enter **together**, regardless of file order. Each threshold
+finds half of all changes, so average precision (AP) is
+`½ × 1 + ½ × ⅔ = 5/6`. The last threshold adds no positives. A constant
+score admits everyone at once and gives the prevalence, here 1/2.
+
+`metrics::native::average_precision_score` accepts finite scores, including
+negative margins, and binary labels. It returns zero when all labels are
+negative. [Lean](../../proofs/Streaming.lean) checks the grouped precision
+bound and the constant-score identity for a nonzero number of positives.
+
+The [example](../../examples/online_ap.rs) scores 4,096 rows with 208
+positives, seed 91. A discovers the distinct thresholds and counts every
+row afresh at each. B sorts once, then scans tied groups. Both include
+threshold discovery and use O(n) temporary storage. A spends O(nk) on
+recounting for k thresholds after sorting; B takes O(n log n) in total.
+These are two Rust algorithms on prepared inputs. The large ratio for
+continuous scores illustrates the cost of repeated counting.
+
+| Scores · AP | A | B | Throughput ratio [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| Continuous · 0.434880 | 11,364.51 | 22.36 | 506.204 [405.757, 578.684] | 0.997 [0.859, 1.061] |
+| Rounded down to eight levels · 0.408032 | 31.74 | 7.94 | 3.500 [2.883, 4.005] | 0.994 [0.812, 1.024] |
+
+B was faster in 8/8 pairs in both cases. [All AP pairs](timing-ap.txt).
+Rounding the scores made computation cheaper here and also **changed
+the ranking**. It is a different prediction, even for the same rows.
+
+## 11. How expensive is a confident mistake?
+
+A 90% chance of change followed by a repeat costs `0.9² = 0.81` in
+Brier loss or `−ln(0.1) ≈ 2.303` nats in log loss. Raise confidence to
+99% and those become `0.9801` and `4.605`. At 100%, Brier reaches one.
+To keep the logarithm finite, `metrics::native::binary_log_loss` clips
+the probability of the **observed** class to `[ε, 1 − ε]`, where `ε` is
+`f64::EPSILON`. This caps each log loss at about 36.044 nats.
+
+For a long stream, `BinaryLogLoss` keeps a count and a compensated sum.
+`partial_fit_one`, `partial_fit` and `merge` need constant state. To
+combine shards, add their sums and counts before dividing. A one-row
+shard with loss 4 and a nine-row shard with mean loss 0.2 give a mean
+of `(4 + 9 × 0.2)/10 = 0.58`, not `2.1`. The [Lean identity](../../proofs/Streaming.lean)
+`shard_mean_gap` checks this weighting in exact arithmetic. The numerical
+tests exercise floating-point accumulation and restart.
+
+The [example](../../examples/online_log_loss.rs) scored 131,072 forecasts
+with 3,399 positives, seed 92. A calls the scalar method. B uses prebuilt
+256-row batches. Both returned **0.062951950 nats** with identical counts
+and scores in every trial.
+
+| Input | A | B | Throughput ratio [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| Single row vs 256 | 14.04 | 7.31 | 1.818 [1.764, 1.926] | 0.995 [0.933, 1.006] |
+
+B was faster in 8/8 pairs. [All log-loss pairs](timing-log_loss.txt).
+This excludes assembling batches or waiting for labels. Scoring a saved
+batch preserves its probabilities, while delaying **training** can change
+the next forecasts. Try [both metrics on transport data](README.md#how-much-history-should-we-keep).
+
 ## Independent checks
 
 ```sh
@@ -372,6 +438,9 @@ cargo test --locked --features serde --test online_classifier_restart --test onl
 cargo xtask reference online_classifier_restart_reference
 cargo test --locked --features serde --test online_rank
 cargo xtask reference online_rank_reference
+cargo test --locked --features serde --test online_ap --test online_log_loss
+cargo xtask reference online_ap_reference
+cargo xtask reference online_log_loss_reference
 ```
 
 The [recorded checks](../reliability/runs/online-2026-12-15.txt) use
@@ -401,3 +470,10 @@ owned vector and scikit-learn, for both log loss and modified Huber.
 The rank check independently builds and sorts **43,480** complete
 sliding windows with NumPy 2.3.5, including endpoint ranks, ties and
 restarts. Every selected value agreed exactly.
+
+Average precision agreed with scikit-learn to absolute error below
+`1e-12` on 11 rankings, including both signs of zero, reversed scores,
+ties, extreme margins and one-class inputs. Direct enumeration also
+checked 4,096 four-row cases. Log loss agreed within `1e-12` relative
+error at 14 prefixes of two 4,104-row streams, including single classes,
+exact zero and one, scalar updates, batches and merged, reloaded shards.
