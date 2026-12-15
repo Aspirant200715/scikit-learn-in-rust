@@ -483,6 +483,35 @@ theorem brier_bin_pair (p q a b : Int) :
     2*((p-a)*(p-a) + (q-b)*(q-b)) =
     (p+q-a-b)*(p+q-a-b) + (p-q-a+b)*(p-q-a+b) := by grind
 
+-- Scale probabilities and outcomes by d. In a bin of n rows, k outcomes
+-- equal d. Substituting the bin mean forecast m gives uncertainty around
+-- the global fraction g, minus resolution, plus reliability. Sum over bins.
+theorem brier_group (n k d m f g : Int) (frequency : n*f = k*d) :
+    k*(d-m)*(d-m) + (n-k)*m*m =
+    k*(d-g)*(d-g) + (n-k)*g*g - n*(f-g)*(f-g) + n*(m-f)*(m-f) := by
+  grind
+
+-- Keep p and y paired. The difference from the grouped score contains
+-- the within-bin variance of p AND minus twice its covariance with y.
+private theorem brier_shift (rows : List (Int × Int)) (m f : Int) :
+    (rows.map fun (p,y) => (p-y)*(p-y)).sum -
+      (rows.map fun (_,y) => (m-y)*(m-y)).sum =
+    (rows.map fun (p,y) => (p-m)*(p-m) - 2*(p-m)*(y-f)).sum +
+      2*(m-f)*(rows.map fun (p,_) => p-m).sum := by
+  induction rows with
+  | nil => simp
+  | cons r rs ih =>
+    obtain ⟨p, y⟩ := r
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
+theorem brier_within (rows : List (Int × Int)) (m f : Int)
+    (centered : (rows.map fun (p,_) => p-m).sum = 0) :
+    (rows.map fun (p,y) => (p-y)*(p-y)).sum -
+      (rows.map fun (_,y) => (m-y)*(m-y)).sum =
+    (rows.map fun (p,y) => (p-m)*(p-m) - 2*(p-m)*(y-f)).sum := by
+  rw [brier_shift rows m f, centered, Int.mul_zero, Int.add_zero]
+
 -- After n readings, exactly one question remains open. The earlier
 -- resolved questions come first, even across a restart. Of the answers
 -- after the cutoff, only those beyond the initial warm-up are scored.
