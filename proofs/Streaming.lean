@@ -28,6 +28,24 @@ theorem centered_merge (a b x y u v : Int) :
       a*b*(y-x)*(v-u) := by
   grind
 
+-- For GaussianNB, append x to n earlier observations with sum s and
+-- sum of squares q. The centered sum of squares was (n*q-s*s)/n.
+-- Updating it adds n/(n+1) times the squared gap to the old mean.
+-- This applies separately to the whole population and the chosen class.
+theorem gaussian_append (n s q x : Int) :
+    n * ((n+1)*(q+x*x) - (s+x)*(s+x)) =
+      (n+1)*(n*q - s*s) + (n*x-s)*(n*x-s) := by
+  grind
+
+-- Equal priors, likelihoods a > b > 0. Counting the same observation
+-- twice under conditional independence increases a/(a+b) to a²/(a²+b²).
+-- We clear the positive denominators; neither class gained any information.
+theorem duplicate_likelihood (a b : Int) (pos : 0 < b) (larger : b < a) :
+    a * (a*a+b*b) < a*a * (a+b) := by
+  have gap := Int.mul_pos (Int.mul_pos (Int.lt_trans pos larger) pos)
+    (Int.sub_pos_of_lt larger)
+  grind
+
 -- Two constant segments, one scored row each. A perfectly predicted
 -- target can still have arbitrarily large scatter. Checking only the
 -- residual sum of squares cannot protect a multi-metric checkpoint.
