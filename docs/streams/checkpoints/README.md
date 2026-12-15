@@ -97,3 +97,40 @@ was 0.207305. The trace shows full widths of 0.985654 and **0.964002**:
 both bands covered the reading. Using the newest rolling radius at restart
 would have produced a width of 0.692288. That would give question 51 the
 benefit of two more answers than were available when it was asked.
+
+## Restart with a change probability
+
+We [chose the pause](https://github.com/dmoliveira/scikit-learn-in-rust/issues/86#issuecomment-7720625986)
+before the scoring period began. Train from the first reading and start
+scoring **issues** from minute 300. Stop after minute 360, inclusive.
+The two classifiers each have a pending probability, counts of earlier
+answers and changes, and cumulative scores including calibration bins.
+
+We [posted both probabilities and file hashes](https://github.com/dmoliveira/scikit-learn-in-rust/issues/86#issuecomment-7721981504)
+before receiving the next readings. The prefix of 843 polls, including
+rejections, has SHA-256 `950ff041087a2880c4c44e9e711c7c6a48b730c52aca1479d17fae70b0ce6327`.
+
+| State | Issue row | Earlier scores | Current | P(change) SGD | Full history | Bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| [Traffic](traffic-changes.json) | 241 | 40 | 180 vehicles/hour | 0.772222 | 191/241 | 2,990 |
+| [Bikes](bikes-changes.json) | 361 | 60 | 1,052 bikes | 0.201522 | 82/362 | 2,949 |
+
+Traffic had 239 eligible answers, 190 of them changes. One earlier
+question had no positive lead. Adding one change and one repeat for
+smoothing gives `(190 + 1) / (239 + 2)`. The denominator equals the
+row number here by coincidence.
+
+```sh
+cargo xtask streams series docs/streams/capture --through-minute 360 --output target/before-pause
+cargo ml changes target/before-pause/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 201 --save target/before-pause/traffic-changes.json
+cargo ml changes target/before-pause/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301 --save target/before-pause/bikes-changes.json
+```
+
+Resume using the published states and only observations from minute 361.
+The policy still specifies rows 201 and 301 in the **original** files.
+
+```sh
+cargo xtask streams series docs/streams/capture --from-minute 361 --output target/after-pause
+cargo ml changes target/after-pause/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 201 --resume docs/streams/checkpoints/traffic-changes.json --trace target/traffic-changes.csv
+cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301 --resume docs/streams/checkpoints/bikes-changes.json --trace target/bike-changes.csv
+```
