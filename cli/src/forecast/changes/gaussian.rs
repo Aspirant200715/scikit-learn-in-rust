@@ -243,9 +243,10 @@ mod tests {
             interval: None,
             bands: false,
             recent: true,
+            gaussian: true,
         };
         let cfg = policy();
-        let mut state = Changes::<true>::empty(&cfg)?;
+        let mut state = Changes::empty(&cfg)?;
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("bad");
         for row in 1..=4 {
@@ -260,8 +261,7 @@ mod tests {
             state.check(&cfg)?;
             if row == 3 {
                 // A single-class shortcut must not hide an invalid feature width.
-                let mut wrong: Changes<true> =
-                    serde_json::from_slice(&serde_json::to_vec(&state)?)?;
+                let mut wrong: Changes = serde_json::from_slice(&serde_json::to_vec(&state)?)?;
                 let mut model = GaussianNB::fit_one(&[0.], 0).unwrap();
                 model.partial_fit_one(&[0.], 0).unwrap();
                 wrong.gaussian.as_mut().unwrap().model = Some(model);
@@ -270,7 +270,7 @@ mod tests {
             }
         }
         let saved = serde_json::to_vec(&state)?;
-        type Edit = fn(&mut Changes<true>);
+        type Edit = fn(&mut Changes);
         let edits: &[Edit] = &[
             |s| s.gaussian = None,
             |s| s.pending.as_mut().unwrap().gaussian = None,

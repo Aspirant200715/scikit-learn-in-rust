@@ -55,6 +55,7 @@ fn gaussian_is_opt_in_even_before_the_first_answer() {
         }
         let mut edited: Value =
             serde_json::from_slice(&fs::read(dir.join("new")).unwrap()).unwrap();
+        assert_eq!(edited["policy"]["gaussian"], true);
         edited["state"]["pending"]["gaussian"] = json!(0.25);
         fs::write(dir.join("edited"), edited.to_string()).unwrap();
         let err = run(dir, &[&new[..], &["--resume", "edited"]].concat(), false);

@@ -133,7 +133,7 @@ impl Scores {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Changes<const GAUSSIAN: bool = false> {
+pub(super) struct Changes {
     model: Option<SgdClassifierFit>,
     pending: Option<Question>,
     positives: usize,
@@ -143,10 +143,10 @@ pub(super) struct Changes<const GAUSSIAN: bool = false> {
     #[serde(skip_serializing_if = "Option::is_none")]
     recent: Option<Recent>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    gaussian: Option<Gaussian>,
+    gaussian: Option<Box<Gaussian>>,
 }
 
-impl<const GAUSSIAN: bool> Changes<GAUSSIAN> {
+impl Changes {
     fn updates(&self) -> usize {
         self.model
             .as_ref()
@@ -291,7 +291,7 @@ impl<const GAUSSIAN: bool> Changes<GAUSSIAN> {
     }
 }
 
-impl<const GAUSSIAN: bool> Experiment for Changes<GAUSSIAN> {
+impl Experiment for Changes {
     fn columns(&self) -> impl Iterator<Item = &'static str> {
         const COLUMNS: &[&str] = &[
             "issue_row",
@@ -320,7 +320,7 @@ impl<const GAUSSIAN: bool> Experiment for Changes<GAUSSIAN> {
         COLUMNS[..count]
             .iter()
             .copied()
-            .chain(GAUSSIAN.then_some("gaussian"))
+            .chain(self.gaussian.is_some().then_some("gaussian"))
     }
 
     fn empty(cfg: &Policy) -> Result<Self> {
@@ -332,7 +332,7 @@ impl<const GAUSSIAN: bool> Experiment for Changes<GAUSSIAN> {
             later_skipped: Skips::default(),
             scores: [Scores::new()?, Scores::new()?, Scores::new()?],
             recent: cfg.recent.then(Recent::new).transpose()?,
-            gaussian: GAUSSIAN.then(Gaussian::new).transpose()?,
+            gaussian: cfg.gaussian.then(Gaussian::new).transpose()?.map(Box::new),
         })
     }
 
@@ -356,8 +356,8 @@ impl<const GAUSSIAN: bool> Experiment for Changes<GAUSSIAN> {
         // The optional comparison is present even before its first label.
         // Its presence and the pending scalar are both covered by the checksum.
         ensure!(
-            self.gaussian.is_some() == GAUSSIAN && q.gaussian.is_some() == GAUSSIAN,
-            "forecast settings differ from the checkpoint (--gaussian)"
+            self.gaussian.is_some() == cfg.gaussian && q.gaussian.is_some() == cfg.gaussian,
+            "inconsistent Gaussian settings"
         );
         let obs = q.obs;
         let n = self.updates();
@@ -512,8 +512,9 @@ mod tests {
             interval: None,
             bands: false,
             recent: false,
+            gaussian: false,
         };
-        let mut state = Changes::<false>::empty(&cfg)?;
+        let mut state = Changes::empty(&cfg)?;
         for row in 1..=7 {
             let clock = Some(row as i64);
             let obs = Observation {

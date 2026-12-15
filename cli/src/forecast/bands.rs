@@ -279,6 +279,7 @@ mod tests {
             max_gap: None,
             bands: true,
             recent: false,
+            gaussian: false,
         };
         let cfg = policy();
         let mut state = Forecasts::empty(&cfg)?;

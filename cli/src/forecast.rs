@@ -112,6 +112,9 @@ struct Policy {
     #[arg(skip)]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     recent: bool,
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    gaussian: bool,
 }
 
 impl Policy {
@@ -445,11 +448,8 @@ pub fn run(settings: Settings) -> Result<()> {
 
 pub fn changes(mut settings: ChangeSettings) -> Result<()> {
     settings.series.policy.recent = settings.recent;
-    if settings.gaussian {
-        process::<changes::Changes<true>>(settings.series)
-    } else {
-        process::<changes::Changes<false>>(settings.series)
-    }
+    settings.series.policy.gaussian = settings.gaussian;
+    process::<changes::Changes>(settings.series)
 }
 
 fn process<S: Experiment>(settings: Ordered) -> Result<()> {

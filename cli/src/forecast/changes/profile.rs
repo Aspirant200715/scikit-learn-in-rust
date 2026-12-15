@@ -64,6 +64,7 @@ fn profile_transport_probabilities() -> Result<()> {
             interval: None,
             bands: false,
             recent: false,
+            gaussian: false,
         };
         let rows: Vec<_> = polls
             .iter()
