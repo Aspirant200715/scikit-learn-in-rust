@@ -1,37 +1,100 @@
 use crate::Result;
-use std::collections::VecDeque;
+use heaps::Heaps;
+
+mod heaps;
+
+const SORTED_LIMIT: usize = 8_192;
 
 /// Exact one-based order statistic of the last `window` absolute errors.
-/// Ties occupy separate ranks. The first result is available when the window
-/// fills; no interpolation is performed.
+/// Ties occupy separate ranks. Ordering follows [`f64::total_cmp`], so `-0.0`
+/// precedes `0.0`. The first result is available when the window fills;
+/// no interpolation is performed.
 ///
-/// Storage is O(window) and allocated up front. Each update takes O(window)
-/// time in the worst case; querying the selected error takes O(1).
+/// A window of size `W` reserves `W` errors in a ring. For `W <= 8192`,
+/// a sorted vector reserves another `W` errors (`16 * W` bytes of buffers
+/// in total). Updates take O(W) worst case. Larger windows use two heaps
+/// sharing `W` slot IDs and an inverse map of `W` positions, all `u16`
+/// (`12 * W` bytes including the ring). Updates then take O(log W) worst
+/// case. Neither path allocates during updates. Queries take O(1).
 ///
 /// With `serde`, checkpoints store the parameters, total count and retained
 /// errors from oldest to newest. Use a format that round-trips `f64` for
-/// exact continuation. Loading rebuilds the sorted index.
-#[derive(Debug, PartialEq)]
+/// exact continuation. Loading rebuilds the index.
+#[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct RollingErrorRank {
     window: usize,
     rank: usize,
     count: usize,
-    errors: VecDeque<f64>,
+    errors: Ring,
     #[cfg_attr(feature = "serde", serde(skip))]
-    sorted: Vec<f64>,
+    index: Index,
+}
+
+#[derive(Debug)]
+enum Index {
+    Sorted(Vec<f64>),
+    Heaps(Heaps),
+}
+
+// Each error stays in the same ring slot even as it moves through the heaps.
+#[derive(Debug)]
+struct Ring {
+    values: Vec<f64>,
+    oldest: usize,
+}
+
+impl Ring {
+    fn push(&mut self, window: usize, error: f64) -> (usize, Option<f64>) {
+        if self.values.len() < window {
+            let slot = self.values.len();
+            self.values.push(error);
+            return (slot, None);
+        }
+        let slot = self.oldest;
+        self.oldest = if slot + 1 == window { 0 } else { slot + 1 };
+        (slot, Some(std::mem::replace(&mut self.values[slot], error)))
+    }
+
+    fn iter(&self) -> impl ExactSizeIterator<Item = f64> + DoubleEndedIterator {
+        let (newer, older) = self.values.split_at(self.oldest);
+        (0..self.values.len()).map(move |i| {
+            if i < older.len() {
+                older[i]
+            } else {
+                newer[i - older.len()]
+            }
+        })
+    }
+}
+
+impl PartialEq for RollingErrorRank {
+    fn eq(&self, other: &Self) -> bool {
+        // Ring offsets and heap layouts can change on a checkpoint round trip.
+        self.window == other.window
+            && self.rank == other.rank
+            && self.count == other.count
+            && self.errors().eq(other.errors())
+    }
 }
 
 impl Clone for RollingErrorRank {
     fn clone(&self) -> Self {
         // Keep the spare capacity even when cloning a partially filled window.
-        let mut errors = VecDeque::with_capacity(self.window);
-        errors.extend(&self.errors);
-        let mut sorted = Vec::with_capacity(self.window);
-        sorted.extend_from_slice(&self.sorted);
+        let copy = |values: &[f64]| {
+            let mut buffer = Vec::with_capacity(self.window);
+            buffer.extend_from_slice(values);
+            buffer
+        };
         Self {
-            errors,
-            sorted,
+            errors: Ring {
+                values: copy(&self.errors.values),
+                ..self.errors
+            },
+            index: match &self.index {
+                Index::Sorted(sorted) => Index::Sorted(copy(sorted)),
+                Index::Heaps(heaps) => Index::Heaps(heaps.clone()),
+            },
             ..*self
         }
     }
@@ -60,8 +123,15 @@ impl RollingErrorRank {
             window,
             rank,
             count: 0,
-            errors: VecDeque::with_capacity(window),
-            sorted: Vec::with_capacity(window),
+            errors: Ring {
+                values: Vec::with_capacity(window),
+                oldest: 0,
+            },
+            index: if window <= SORTED_LIMIT {
+                Index::Sorted(Vec::with_capacity(window))
+            } else {
+                Index::Heaps(Heaps::new(window))
+            },
         })
     }
 
@@ -70,30 +140,22 @@ impl RollingErrorRank {
     pub fn partial_fit_one(&mut self, error: f64) -> Result<()> {
         validate_error(error)?;
         let count = self.count.checked_add(1).ok_or("sample count overflow")?;
-        let position = |v| self.sorted.partition_point(|x| x.total_cmp(&v).is_lt());
-        let insert = position(error);
-        if self.errors.len() == self.window {
-            // Both positions refer to the old index. Shift only the interval
-            // between them, removing exactly one copy even when values tie.
-            let remove = position(self.errors.pop_front().unwrap());
-            if remove < insert {
-                self.sorted.copy_within(remove + 1..insert, remove);
-                self.sorted[insert - 1] = error;
-            } else {
-                self.sorted.copy_within(insert..remove, insert + 1);
-                self.sorted[insert] = error;
-            }
-        } else {
-            self.sorted.insert(insert, error);
+        let (slot, expired) = self.errors.push(self.window, error);
+        match &mut self.index {
+            Index::Sorted(sorted) => update_sorted(sorted, error, expired),
+            Index::Heaps(heaps) => heaps.update(&self.errors.values, self.rank, slot),
         }
-        self.errors.push_back(error);
         self.count = count;
         Ok(())
     }
 
     /// The selected error, or `None` until the window is full.
+    #[inline]
     pub fn value(&self) -> Option<f64> {
-        (self.errors.len() == self.window).then(|| self.sorted[self.rank - 1])
+        (self.errors.values.len() == self.window).then(|| match &self.index {
+            Index::Sorted(sorted) => sorted[self.rank - 1],
+            Index::Heaps(heaps) => heaps.value(&self.errors.values),
+        })
     }
 
     pub fn window(&self) -> usize {
@@ -111,18 +173,44 @@ impl RollingErrorRank {
 
     /// Retained errors in chronological order, oldest first.
     pub fn errors(&self) -> impl ExactSizeIterator<Item = f64> + DoubleEndedIterator {
-        self.errors.iter().copied()
+        self.errors.iter()
+    }
+}
+
+#[inline]
+fn update_sorted(sorted: &mut Vec<f64>, error: f64, expired: Option<f64>) {
+    let position = |v| sorted.partition_point(|x| x.total_cmp(&v).is_lt());
+    let insert = position(error);
+    if let Some(old) = expired {
+        // Both positions refer to the old index. Shift only the interval
+        // between them, removing exactly one copy even when values tie.
+        let remove = position(old);
+        if remove < insert {
+            sorted.copy_within(remove + 1..insert, remove);
+            sorted[insert - 1] = error;
+        } else {
+            sorted.copy_within(insert..remove, insert + 1);
+            sorted[insert] = error;
+        }
+    } else {
+        sorted.insert(insert, error);
     }
 }
 
 #[cfg(feature = "serde")]
 mod checkpoint {
-    use super::{RollingErrorRank, validate_error};
+    use super::{Index, Ring, RollingErrorRank, validate_error};
     use serde::{
-        Deserialize, Deserializer,
+        Deserialize, Deserializer, Serialize, Serializer,
         de::{Error, SeqAccess, Visitor},
     };
     use std::fmt;
+
+    impl Serialize for Ring {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            serializer.collect_seq(self.iter())
+        }
+    }
 
     // Bound decoding even when errors precede the parameters or the format
     // provides no sequence length.
@@ -176,9 +264,18 @@ mod checkpoint {
             }
             let mut state = Self::new(window, rank).map_err(D::Error::custom)?;
             state.count = count;
-            state.errors.extend(&errors);
-            state.sorted.extend_from_slice(&errors);
-            state.sorted.sort_unstable_by(f64::total_cmp);
+            state.errors.values.extend_from_slice(&errors);
+            match &mut state.index {
+                Index::Sorted(sorted) => {
+                    sorted.extend_from_slice(&errors);
+                    sorted.sort_unstable_by(f64::total_cmp);
+                }
+                Index::Heaps(heaps) => {
+                    for slot in 0..errors.len() {
+                        heaps.update(&errors[..=slot], rank, slot);
+                    }
+                }
+            }
             Ok(state)
         }
     }
