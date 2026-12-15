@@ -53,6 +53,18 @@ enum Command {
     Pairs { file: PathBuf },
     /// Inspect a CSV scaling run or measure a local release build of sklearn-rust.
     CsvScale(csv_scale::Settings),
+    /// Compare two local CLI builds on narrow and wide ordered CSV files.
+    CsvPairs {
+        /// Local release sklearn-rust binary for A.
+        #[arg(long)]
+        baseline: PathBuf,
+        /// Local release sklearn-rust binary for B and both controls.
+        #[arg(long)]
+        candidate: PathBuf,
+        /// Save raw, balanced wall times for `streams timings --read`.
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Recompute online example timings, including paired controls and trial order.
     Timings {
         /// Review one saved SKLEARN_PROFILE_PAIRS=1 log instead of the archived suite.
@@ -271,6 +283,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         Command::Paired(settings) => bench::paired::run(settings),
         Command::Pairs { file } => bench::paired::review(&file),
         Command::CsvScale(settings) => csv_scale::run(settings),
+        Command::CsvPairs {
+            baseline,
+            candidate,
+            output,
+        } => csv_scale::pairs::run(&baseline, &candidate, &output),
         Command::Timings { read, output } => timings::run(read.as_deref(), output.as_deref()),
         Command::Holdout {
             directory,

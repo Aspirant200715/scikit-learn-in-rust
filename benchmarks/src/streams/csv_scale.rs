@@ -14,6 +14,7 @@ use std::{
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
+pub(super) mod pairs;
 mod workload;
 
 const SIZES: [usize; 3] = [32_768, 262_144, 2_097_152];
