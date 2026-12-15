@@ -3263,6 +3263,16 @@
           "options": "Two eight-row streams with two and three classes, fixed class weights, log loss and inverse scaling. Reload after each update. Compare class order, learning clock, predicted label, margins and probabilities with uninterrupted scikit-learn.",
           "command": "cargo xtask reference online_classifier_restart_reference",
           "report": "docs/reliability/runs/online-2026-12-15.txt"
+        },
+        {
+          "test": "recorded_forecasts_and_delayed_updates",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 977,
+          "options": "Separate Espoo and Oslo histories, 387 and 590 answers. Compare ordered binary logistic SGD at constant rate 0.05, change decisions, probabilities, calibration and Brier decomposition. Score from issue minute 300 on 188 and 290 answers.",
+          "command": "cargo xtask reference stream_reference",
+          "report": "docs/reliability/runs/streams-2026-12-15.txt"
         }
       ],
       "benchmarks": [
@@ -5266,6 +5276,16 @@
           "options": "Two seeds × four streams of 2,048 rows. Check sample clocks and next predictions at 16-row boundaries, including a fresh fit strictly after the first alarm.",
           "command": "cargo xtask reference alarm_replay",
           "report": "docs/reliability/runs/sgd-alarms-2026-12-15.txt"
+        },
+        {
+          "test": "recorded_forecasts_and_delayed_updates",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 1065,
+          "options": "Three feeds with 88, 387 and 590 delayed updates. Reconstruct accepted inputs and check online and frozen predictions at issue, gaps, held-out rate choice, traffic lookback, 300–390 s warning, half-hour omissions and interval scores.",
+          "command": "cargo xtask reference stream_reference",
+          "report": "docs/reliability/runs/streams-2026-12-15.txt"
         }
       ],
       "benchmarks": [
@@ -5941,6 +5961,16 @@
           "options": "Reload three prefixes with two constant sensors and one varying feature. Compare both Rust prediction paths on four probes at five offsets against fresh scikit-learn fits on the varying feature alone, tolerance 1e-12. Also check the all-constant case against class counts.",
           "command": "cargo xtask reference online_gaussian_reference",
           "report": "docs/reliability/runs/online-2026-12-15.txt"
+        },
+        {
+          "test": "recorded_forecasts_and_delayed_updates",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 977,
+          "options": "Espoo and Oslo, 387 and 590 earlier answers in separate histories. Refit scikit-learn on each training prefix for global variance smoothing. Check probabilities, log loss, Brier and confident errors on 91 and 140 answers from issue minute 450.",
+          "command": "cargo xtask reference stream_reference",
+          "report": "docs/reliability/runs/streams-2026-12-15.txt"
         }
       ],
       "benchmarks": []

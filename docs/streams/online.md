@@ -63,7 +63,8 @@ cargo xtask streams timings --output target/checked-pairs.json
 ```
 
 The first command reads one log. The second checks every archived
-example with raw pairs, including [command-line CSV trials](README.md#what-if-the-sensor-file-contains-29-extra-columns),
+example with raw pairs, including [command-line CSV trials](README.md#what-if-the-sensor-file-contains-29-extra-columns)
+and [replaying the whole recording](README.md#how-much-time-does-one-command-save),
 and writes the [interactive data](timings.json)
 to a new file. The reader requires eight balanced rounds per group,
 including all controls. It computes the medians, quartiles and faster

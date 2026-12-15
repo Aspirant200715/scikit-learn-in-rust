@@ -734,6 +734,16 @@
           "status": "passed",
           "test": "ordered_predictions_after_each_classifier_restart",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference stream_reference",
+          "date": "2026-12-15",
+          "options": "Separate Espoo and Oslo histories, 387 and 590 answers. Compare ordered binary logistic SGD at constant rate 0.05, change decisions, probabilities, calibration and Brier decomposition. Score from issue minute 300 on 188 and 290 answers.",
+          "report": "docs/reliability/runs/streams-2026-12-15.txt",
+          "samples": 977,
+          "status": "passed",
+          "test": "recorded_forecasts_and_delayed_updates",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "linear_model",
@@ -873,6 +883,16 @@
           "samples": 16384,
           "status": "passed",
           "test": "sgd_before_and_after_reset_at_each_window_boundary",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference stream_reference",
+          "date": "2026-12-15",
+          "options": "Three feeds with 88, 387 and 590 delayed updates. Reconstruct accepted inputs and check online and frozen predictions at issue, gaps, held-out rate choice, traffic lookback, 300–390 s warning, half-hour omissions and interval scores.",
+          "report": "docs/reliability/runs/streams-2026-12-15.txt",
+          "samples": 1065,
+          "status": "passed",
+          "test": "recorded_forecasts_and_delayed_updates",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
@@ -1382,6 +1402,16 @@
           "samples": 8,
           "status": "passed",
           "test": "moving_a_constant_sensor_preserves_the_reduced_posterior",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference stream_reference",
+          "date": "2026-12-15",
+          "options": "Espoo and Oslo, 387 and 590 earlier answers in separate histories. Refit scikit-learn on each training prefix for global variance smoothing. Check probabilities, log loss, Brier and confident errors on 91 and 140 answers from issue minute 450.",
+          "report": "docs/reliability/runs/streams-2026-12-15.txt",
+          "samples": 977,
+          "status": "passed",
+          "test": "recorded_forecasts_and_delayed_updates",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ]

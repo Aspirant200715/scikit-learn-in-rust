@@ -81,11 +81,14 @@ For a small batch exercise, run `cargo run --locked -p sklearn-bench --example t
 Fit five models on two prefixes and [compare their forecasts on the same 11 issues](docs/streams/README.md#five-frozen-models-on-one-road).
 The optional `cargo xtask reference sensor_reference` checks both fits against scikit-learn.
 
-For a compact review, run `cargo xtask streams scorecard`. Every row
+Read the [overnight scorecard](docs/streams/SCORES.md) or regenerate
+it with `cargo xtask streams scorecard`. Each follow-up row
 compares two methods on the same answers. The last-32 frequency, GaussianNB
 and learned blend start scoring at different times. Use the
 [cutoff guide](docs/streams/README.md#which-readings-count) before comparing
 scores. To inspect each answer, [rebuild the observation studies](docs/streams/README.md#reproduce-the-evidence).
+For the [workflow timing](docs/streams/README.md#how-much-time-does-one-command-save),
+we compared ten fresh processes with one on the same checked input.
 
 Run `cargo xtask streams verify` to check the archived NYC air temperatures,
 Espoo traffic and Oslo bike totals, reproduce a known change in distribution,

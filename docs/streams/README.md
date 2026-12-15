@@ -18,6 +18,13 @@ you approach them. If one file is unavailable, use **Retry** there; the
 replay stays usable. A shared window log is fetched just once per page.
 To work without a connection, use `cargo xtask streams view` below.
 
+With a cold browser at 390 px, the [earlier page](https://github.com/dmoliveira/scikit-learn-in-rust/commit/785cf26)
+requested 29 data files (2,990,707 decoded bytes) before the first
+playable forecast. On the same completed archive, the new page needed
+three (274,840 bytes), **90.8% fewer data bytes**. We checked each size
+against its local file. This excludes scripts, styles and compression.
+`cargo xtask lessons` checks the requests, retry and shared reads.
+
 **Try a forecast** before looking at the answer. Pick a source and enter
 your own estimate, or choose **Use last reading**. The clues are the last
 readings known at up to five scored issue times, including the current one.
@@ -40,6 +47,19 @@ Markdown table you can paste into an issue. It rebuilds the scores offline
 from the recorded events. Each comparison names both methods, how many
 answers they shared and when scoring began. A negative difference favors
 the first method.
+
+**What happened on 14–15 December 2026?** Repeating the latest reading
+gave the lowest mean absolute error on all three feeds. But the best
+choice depended on the question. In Oslo, online SGD had lower **root
+mean squared error** (0.803 vs 0.815 bikes), which gives larger misses
+more weight. And when asked only whether the count would change, logistic
+SGD gave better probabilities than the running change rate.
+
+The ten-hour schedule ran from 21:10 to 07:09 UTC. Of 1,400 slots,
+19 were [skipped during a restart](#what-if-the-recorder-stops), 299
+returned duplicate timestamps and 1,082 produced new observations.
+These are dependent readings from a single night. The comparisons below
+use the available answers; none fills in the missing eight minutes.
 
 | What would you like to do? | Where to start |
 |---|---|
@@ -637,6 +657,16 @@ The [rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/49)
 was fixed before inspecting later scores. Reusing those later scores to
 pick new settings would turn them into development data too.
 
+| Feed | Early / crossing / later | Early MAE 0.05 / 0.10 | Chosen | Later MAE 0.05 / 0.10 | Last |
+|---|---:|---:|---:|---:|---:|
+| °C | 0 / 0 / 74 | — / — | 0.05 | 0.192 / 0.204 | 0.177 |
+| Vehicles/h | 23 / 1 / 351 | 18.469 / 18.429 | 0.10 | 36.953 / 37.488 | 36.581 |
+| Bikes | 41 / 1 / 536 | 0.309 / 0.340 | 0.05 | 0.434 / 0.453 | 0.394 |
+
+The larger step won the early traffic comparison by just 0.041 vehicles/h.
+It lost by 0.535 later. Weather had no shared answers in time to make
+a choice. One traffic and one bike question crossed the cutoff.
+
 **Where did those later errors come from?** Split the later targets by
 whether their value differs from the last observation available at issue.
 This grouping is retrospective. We never supply it to a model or use it
@@ -652,6 +682,12 @@ For example, three unchanged readings with misses 0, 1 and 2 contribute
 `3 / 4 = 0.75` to MAE if there are four targets. The fourth reading changed
 and its miss was 4. The total MAE is `0.75 + 1 = 1.75`. The two group
 averages, 1 and 4, have different denominators.
+
+In Oslo, the selected learner helped on the 161 changes: its MAE was
+1.280 bikes versus 1.311 for the last reading. Across **all** 536 later
+questions, that saving was 0.009 bikes per question. Predicting small
+moves on the 375 repeats cost 0.050 per question. That explains the
+net loss of 0.041 bikes.
 
 ### Could one half hour change the result?
 
@@ -688,6 +724,17 @@ Adjacent errors can be related, and the remaining sets largely overlap.
 The [range](sensitivity.json) is neither a confidence interval nor a reason
 to discard a difficult period.
 
+At the end of the recording, **no single omission reversed the result**
+for either learner. Each range is the smallest to largest remaining
+MAE difference from the last reading, in the row's units. Three
+weather blocks had no shared answers to remove.
+
+| Feed | Nonempty omissions | Online − last | Frozen − last |
+|---|---:|---:|---:|
+| °C | 17 | +0.009424 to +0.017951 | +0.025116 to +0.041995 |
+| Vehicles/h | 20 | +0.113057 to +0.589895 | +0.145311 to +0.182652 |
+| Bikes | 20 | +0.038194 to +0.046872 | +0.029683 to +0.030788 |
+
 The [Rust implementation](../../benchmarks/src/streams/replay/sensitivity.rs)
 adds each block's preceding and following totals, in linear time. A
 [separate check](../../benchmarks/tests/stream_reference/sensitivity.rs)
@@ -709,6 +756,14 @@ weather. Compare in milliseconds, including exact equality. Count targets
 by source time and again by receipt. Only the first count supplies the
 denominator for the selected online, matching frozen and last-reading MAEs.
 No qualifying targets means no MAE. The subsets overlap; do not add them.
+
+For a minute's warning on the road, just **8 of 351** later forecasts
+qualified by measurement, versus all 351 by receipt. For bikes the
+counts were **0 of 536** versus 349. None of the 74 weather measurements
+was still 15 minutes away, though all 74 arrived at least that late.
+This is why the [four-clock audit](checkpoints/CLOCKS.md) distinguishes
+when we issued and shared a prediction from when the provider measured
+the answer and the recorder received it.
 
 This is a descriptive check after seeing early lead times. Actual lead
 is only known retrospectively. It never changes which forecasts are made,
@@ -752,6 +807,16 @@ This task has its own delayed labels. Compare the three methods *within*
 it. Differences from the next-reading scores combine the change in
 forecast horizon, the available targets and the period being scored.
 
+| Feed | Issued | Expired / gap / pending | Scored / distinct answers | Online MAE | Frozen MAE | Last MAE |
+|---|---:|---:|---:|---:|---:|---:|
+| Vehicles/h | 232 | 97 / 8 / 4 | 123 / 118 | 83.455 | 84.915 | 82.439 |
+| Bikes | 352 | 0 / 6 / 6 | 340 / 340 | 1.724 | 1.662 | 1.626 |
+
+Both learners had warmed up before minute 240. In Espoo, 97 questions
+expired because no new reading landed in the allowed window. Treating
+each expired forecast as a correct prediction of no change would make
+the task look much easier.
+
 ### A five-minute traffic feature
 
 Fintraffic reports a rolling five-minute flow. Adjacent readings overlap.
@@ -775,6 +840,13 @@ Blocks cover 30 minutes of issue times. The overall MAE weights each target
 equally, so a block with more answers has more influence. The extra feature
 was reconstructed from information available at issuance; it did not run
 in the collector. These are dependent observations from one station.
+
+The extra feature lowered MAE in seven of the 14 blocks, including the
+first two. Across **267 targets**, it raised MAE from 42.479 to 42.986
+vehicles/h and RMSE from 62.553 to 62.790. Frozen MAE was 42.362 and
+repeating the last reading cost 42.157. Five questions lacked a usable
+lookback, including two after the restart. Counting block wins alone
+would hide the size of the losses.
 
 ### Can we predict a change before seeing the answer?
 
@@ -833,6 +905,13 @@ using the 703 polls through minute 300. The traffic classifier gave an
 302 repeated **1,049 bikes**, measured 42.922 seconds after issue. These
 are two individual outcomes. Use the entire later period for comparison.
 
+From minute 300, both logistic SGD and the running frequency predicted
+**change on all 188** scored traffic questions. Both got 162 right.
+Their probabilities differed: SGD reduced Brier from 0.120301 to
+0.108687. For bikes, SGD called just 13 changes, 11 correctly, out of
+100 actual changes. It was 68.6% accurate but caught only 11% of the
+changes. The running frequency never crossed 50% on those 290 questions.
+
 ```sh
 cargo ml changes docs/streams/series/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 201
 cargo ml changes docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301
@@ -878,6 +957,11 @@ The [reference](../../benchmarks/tests/stream_reference/changes.rs)
 instead scores the grouped probabilities with scikit-learn and evaluates
 the centered expression for `D` row by row. See `brier_group` and
 `brier_within` in [Lean](../../proofs/Streaming.lean).
+
+On those same Oslo questions, the five groups give
+`0.225922 − 0.020224 + 0.009504 = 0.215202` for SGD. Keeping the
+original probabilities subtracts another 0.008094, giving **0.207108**.
+The signed difference for traffic was −0.001387.
 
 ### How much history should we keep?
 
@@ -940,6 +1024,14 @@ cost `(1 − 32/34)² ≈ 0.00346`. Available bikes stayed at **1,055**. Here
 the cost was `(5/34)² ≈ 0.02163`. These are individual answers, not the
 comparison across all three hours.
 
+On 111 traffic answers the last 32 beat the full history by **0.009786**
+in Brier score. On 170 bike answers they saved **0.061232**. Look at
+the [six half hours](recent.json): Oslo changed 8 times in the first
+30 answers and 16 times in the last 20. A recent history responded to
+the increase. Yet its average precision was **lower** there, 0.610 vs
+0.640. The probabilities were closer to the outcomes on average without
+putting the changes in a better order.
+
 ```sh
 cargo ml changes docs/streams/series/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 280 --recent
 cargo ml changes docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 421 --recent
@@ -974,11 +1066,12 @@ at least 17 changes for **above 50%**: 16 would be a tie. For **above
 See `threshold_step`, `alert_cost` and `recent_alert_cuts` in
 [Lean](../../proofs/Streaming.lean).
 
-Try the bikes. [Through minute 512](https://github.com/dmoliveira/scikit-learn-in-rust/issues/124),
-the 50% cutoff raised no alerts and missed 32 changes in 92 answers.
-At 25% it raised 40 false alarms and missed eight changes. **Fewer
-calls were correct** (44 instead of 60), yet the cost fell from 96
-to 64. The forecasts, Brier score and training path stayed the same.
+Try the [bike exercise](https://github.com/dmoliveira/scikit-learn-in-rust/issues/124)
+on all 170 answers. At 50% there were 15 false alarms and 51 missed
+changes. At 25% there were 70 false alarms and eight misses. **Fewer
+calls were correct** (92 instead of 104), yet the cost fell from 168
+to 94. Every traffic probability exceeded both cutoffs, so both rules
+cost eight. The forecasts, Brier score and training path stayed the same.
 We chose the example after seeing the data. The costs are illustrative;
 the lowest cost on this recording need not carry over to a new one.
 
@@ -1058,6 +1151,15 @@ both change features now zero, the next probability was 0.999999991.
 Minute 504 brought another **1,488**. Those two confident errors cost
 almost two Brier points in total. A repeated timestamp would have cost
 nothing: it would not have answered either question.
+
+Over 91 traffic answers, GaussianNB made seven confident errors. Its
+Brier score was close to the full history (0.087345 vs 0.086630), but
+its log loss exceeded **one nat** per answer (1.042 vs 0.325). Over 140
+bike answers, GaussianNB had four confident errors. It improved Brier
+(0.282679 vs 0.314974) while worsening log loss (0.896 vs 0.841).
+Neither comparator made a confident error on either feed. The scores
+disagree because log loss penalizes an almost impossible actual outcome
+much more heavily.
 
 ### Should we split the difference?
 
@@ -1148,6 +1250,20 @@ history **after** scoring that mistake. The bike count did change, so
 the slightly more confident equal blend did better there. These are
 two worked answers; the comparison uses the entire eligible hour.
 
+| Feed | Changed / scored | Learned | Equal | Recent | Gaussian | Learned − equal, first / last half hour |
+|---|---:|---:|---:|---:|---:|---:|
+| Traffic | 29 / 32 | 0.087237 | 0.083317 | 0.090939 | 0.090389 | −0.000909 / +0.011968 |
+| Bikes | 35 / 50 | 0.229281 | 0.241348 | 0.226453 | 0.287176 | −0.013290 / −0.010234 |
+
+In traffic, the first 20 answers slightly favored learning. The last
+12 reversed that result: the full-hour Brier difference was **+0.003920**.
+For bikes it was **−0.012067**, but recent frequency alone did better
+still. The [weight on recent answers](blend.json) went from 0.693 to
+0.610 for traffic and 0.861 to 0.916 for bikes. Each feed lost one
+question to the gap and ended with one pending. The two half hours have
+different numbers of answers; the overall difference weights each answer
+equally.
+
 ### How wide should a forecast be?
 
 Predict 60 with a radius of 12. The interval is 48–72. If we observe
@@ -1199,6 +1315,23 @@ the issue clock and the eventual receipt. The independent check sorts
 the scikit-learn errors again at each issue and scores in integer
 millionths. To see why the receipt cutoff matters, compare weather’s
 three outstanding questions with the single-step traffic task.
+
+All shared answers from minute 300 had enough history. Read each pair
+as **fixed → rolling**. Scores and widths are in the original units.
+
+| Center | Covered | Mean width | Mean score |
+|---|---:|---:|---:|
+| Online · °C | 35 → 33 of 38 | 0.986 → 0.845 | 0.996 → 1.183 |
+| Last · °C | 35 → 34 of 38 | 0.800 → 0.826 | 0.958 → 1.195 |
+| Online · vehicles/h | 108 → 167 of 188 | 94.254 → 221.243 | 518.366 → 325.094 |
+| Last · vehicles/h | 118 → 171 of 188 | 96.000 → 223.021 | 517.277 → 328.979 |
+| Online · bikes | 237 → 253 of 290 | 2.070 → 3.052 | 5.252 → 4.648 |
+| Last · bikes | 261 → 273 of 290 | 2.000 → 2.993 | 5.310 → 4.579 |
+
+In traffic, the online rolling band cost more than twice as much in
+width but missed only 21 times instead of 80. Misses below fell from
+35 to 12; misses above fell from 45 to nine. For weather, the narrower
+rolling band missed two more low readings and cost more overall.
 
 #### Which end missed?
 
@@ -1321,6 +1454,8 @@ cargo xtask streams drift --repeat-seeds
 cargo xtask streams drift --batches
 cargo xtask streams drift --alarms
 cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
+cargo test --locked -p sklearn-bench --test stream_archive
+cargo test --locked -p sklearn-cli --test stream_series
 ```
 
 `verify` checks the SHA-256 of [events.jsonl](capture/events.jsonl) against the
@@ -1360,7 +1495,9 @@ cargo xtask reference stream_reference
 lake build
 ```
 
-The [Rust reference tests](../../benchmarks/tests/stream_reference.rs) use
+The [four reference results and eight CSV checks](../reliability/runs/streams-2026-12-15.txt)
+cover the completed recording, including the restart. The
+[Rust reference tests](../../benchmarks/tests/stream_reference.rs) use
 `uv` and PyO3 to call pinned scikit-learn 1.10.0. This optional check can
 download dependencies. It compares the online and frozen predictions at
 each step, with independent feature construction, delayed-label handling and
@@ -1387,6 +1524,29 @@ unpenalized step on stored entries leaves absent coordinates unchanged.
 `row_step_at` checks the updated value at any column visited exactly once.
 These are mathematical identities.
 The Rust tests exercise the implementation and clock ordering.
+
+### How much time does one command save?
+
+On the 1,381 polls above, the ten separate commands took a median
+**136.61 ms** and one `reproduce` took **21.10 ms**. Each trial included
+starting the release executable, copying inputs, checking observations,
+writing the 16 files and exiting. We checked every file against an
+untimed reference **after** stopping the clock. The [log](timing-reproduce.txt)
+includes the machine, executable hash, output hashes and raw times per
+poll, including rejected polls.
+
+```sh
+cargo xtask streams timings --read docs/streams/timing-reproduce.txt
+cargo xtask streams reproduce-cost docs/streams/capture --output target/replay-cost.txt
+```
+
+The first command rechecks the arithmetic. The second measures your own
+machine. With one Rayon thread and balanced ordering, the combined command
+finished first in **8/8 pairs**. The median within-pair ratio was 6.669×
+(middle half 6.194–7.113×), versus 0.967× (0.885–1.012×) comparing the
+combined command with itself. One launch and shared histories save work.
+These are workflow costs; the learner's speed per update is a
+[separate measurement](online.md).
 
 ## What counts as a forecast?
 
@@ -1421,6 +1581,20 @@ publication delay shortens the useful lead. Network outages and missing
 observations affect actual intervals. A skipped schedule slot, a failed
 request, a rejected observation, a gap reset and a nonpositive lead describe
 different events. No interpolation is used. Host and provider clocks can differ.
+
+Here is the [recorder's own timing](capture/report.json). Each cell shows
+**p50 / p99**. Lead uses scored targets, source age uses accepted readings
+and fetch time includes all attempts. Model calls only count when run.
+
+| Feed | Lead (s) | Age (s) | Fetch (ms) | Predict (µs) | Update (µs) |
+|---|---:|---:|---:|---:|---:|
+| Weather | 644.5 / 644.9 | 435.5 / 795.9 | 816 / 2,594 | 1.46 / 89.63 | 5.38 / 1,128.13 |
+| Traffic | 42.8 / 102.8 | 35.4 / 84.2 | 665 / 1,141 | 1.25 / 9.92 | 5.00 / 33.63 |
+| Bikes | 43.6 / 59.1 | 16.4 / 30.9 | 1,288 / 1,994 | 1.21 / 13.21 | 4.63 / 45.08 |
+
+Among only 88 weather updates, p99 is the slowest one. Polling is far
+too infrequent to estimate sustained throughput. For that, see the
+[separate load experiment](#load-and-memory).
 
 ## One known change
 

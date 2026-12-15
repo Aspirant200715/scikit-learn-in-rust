@@ -4,6 +4,29 @@ Can the answer be in the past while the question is still open?
 [Follow the four clocks](CLOCKS.md) for 21 forecasts, from the model
 issue time to the moment the measurement reached the recorder.
 
+## Did the saved models make it to the end?
+
+Yes. We resumed each published file using only later readings, including
+the [gap in collection](../README.md#what-if-the-recorder-stops). Each run
+matched uninterrupted processing on the same host through minute 599.
+The numbers below count **all scored answers**, including those before
+the pause. Bytes describe the final states, not the files at the pause.
+
+| Forecast | Pause through minute | Traffic: scores / bytes | Bikes: scores / bytes |
+|---|---:|---:|---:|
+| 300–390 s ahead | 240 | 123 / 2,867 | 340 / 3,202 |
+| Change probability | 360 | 188 / 3,012 | 290 / 3,050 |
+| With last 32 answers | 480 | 111 / 3,688 | 170 / 3,765 |
+| With GaussianNB | 510 | 91 / 4,178 | 140 / 4,303 |
+| With both and a learned weight | 570 | 32 / 5,096 | 50 / 5,120 |
+
+Weather resumed from minute 240 with three open questions and finished
+with 74 scores, two pending forecasts and a 2,574-byte state. Its
+separate minute-318 restart reproduced all 38 band scores. Run
+`cargo test --locked -p sklearn-cli --test stream_series -- --nocapture`
+to check the [traces and summaries](../../reliability/runs/streams-2026-12-15.txt).
+Floating-point probabilities can round differently across platforms.
+
 ## Restart after four hours
 
 The first three files were saved on 15 December 2026 **through scheduled
