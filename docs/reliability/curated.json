@@ -732,6 +732,16 @@
           "status": "passed",
           "test": "sgd_mixed_singletons_and_shuffled_batches",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference solver_reference",
+          "date": "2026-12-15",
+          "options": "Ordered, inverse scaling, average from sample three. Reload the Rust fitted state between 16 singleton updates and compare four predictions and the clock after each update.",
+          "report": "docs/reliability/runs/sgd-resume-2026-12-15.txt",
+          "samples": 16,
+          "status": "passed",
+          "test": "averaged_regression_after_each_snapshot",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "linear_model",
@@ -741,6 +751,7 @@
         "benchmarks/tests/stream_reference.rs",
         "benchmarks/tests/stream_reference/horizon.rs",
         "benchmarks/tests/stream_reference/sparse.rs",
+        "tests/checkpoints.rs",
         "tests/stochastic.rs"
       ],
       "theorems": [
@@ -798,6 +809,11 @@
           "name": "horizon_warmup",
           "path": "proofs/Streaming.lean",
           "scope": "With a fixed delay and no gaps, the comparable issue interval, answered warm-up forecasts and pending tail partition the input rows."
+        },
+        {
+          "name": "averaging_clock",
+          "path": "proofs/Streaming.lean",
+          "scope": "For one iterate per row, adding eligible iterates in the next batch to a saved count gives the same averaging clock as processing the stream uninterrupted."
         },
         {
           "name": "batch_missing_labels",

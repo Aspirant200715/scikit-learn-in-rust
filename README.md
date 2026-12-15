@@ -228,8 +228,10 @@ exports use Chrome or Chromium. [Setup and all commands →](CONTRIBUTING.md)
 ### Save and resume training
 
 Enable `--features serde` to checkpoint `RidgeStats`, `StandardScaler`,
-`GaussianNB` or `MiniBatchClusters`. Each supports `partial_fit` after
-loading. Mini-batch clustering saves the random generator and effective
+`GaussianNB`, `MiniBatchClusters`, `SgdRegressorFit` or `RegressionStats`.
+Each supports `partial_fit` after loading. [Online regression](docs/streams/README.md#resume-an-online-model)
+saves the last iterate separately from the prediction average.
+Mini-batch clustering saves the random generator and effective
 center weights so reassignment can resume with the same sequence of draws.
 For lossless JSON round trips enable
 `serde_json`’s `float_roundtrip` feature. [Round-trip checks](tests/checkpoints.rs)

@@ -321,6 +321,63 @@ fn weighted_sgd_epochs_and_patience() -> PyResult<()> {
 
 #[test]
 #[ignore = "requires the pinned scikit-learn benchmark environment"]
+fn averaged_regression_after_each_snapshot() -> PyResult<()> {
+    use sklearn_rust::linear_model::SgdRegressorFit;
+    reference(|py| {
+        let rows = array![[0.1, 0.], [0.3, -1.], [0., 1.], [-0.5, 0.8]];
+        let labels = array![0.25, -0.5, 0.2, 0.75];
+        let config = SGDRegressor {
+            options: SgdOptions {
+                average: Some(3),
+                shuffle: false,
+                ..SGDRegressor::default().options
+            },
+            ..Default::default()
+        };
+        let kwargs = PyDict::new(py);
+        kwargs.set_item("average", 3)?;
+        kwargs.set_item("shuffle", false)?;
+        let reference = py
+            .import("sklearn.linear_model")?
+            .getattr("SGDRegressor")?
+            .call((), Some(&kwargs))?;
+        let queries = rows.clone().into_pyarray(py);
+        let mut fit: Option<SgdRegressorFit> = None;
+        for step in 0..16 {
+            let i = step % rows.nrows();
+            let x = rows.row(i);
+            reference.call_method1(
+                "partial_fit",
+                (
+                    x.to_owned().insert_axis(Axis(0)).into_pyarray(py),
+                    array![labels[i]].into_pyarray(py),
+                ),
+            )?;
+            let next = if let Some(old) = fit.take() {
+                let bytes = serde_json::to_vec(&old).unwrap();
+                let mut loaded: SgdRegressorFit = serde_json::from_slice(&bytes).unwrap();
+                loaded.partial_fit_one(x, labels[i]).unwrap();
+                loaded
+            } else {
+                config.partial_fit_one(x, labels[i]).unwrap()
+            };
+            let predictions = values(&reference.call_method1("predict", (&queries,))?)?;
+            for (&a, &b) in next.predict(&rows).unwrap().iter().zip(&predictions) {
+                near(a, b, 1e-12);
+            }
+            assert_eq!(next.samples_seen(), step + 1);
+            assert_eq!(
+                reference.getattr("t_")?.extract::<f64>()?,
+                (step + 2) as f64
+            );
+            fit = Some(next);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned scikit-learn benchmark environment"]
 fn sgd_mixed_singletons_and_shuffled_batches() -> PyResult<()> {
     use sklearn_rust::linear_model::{SgdClassifierFit, SgdOutlierFit, SgdRegressorFit};
     reference(|py| {

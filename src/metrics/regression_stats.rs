@@ -17,7 +17,8 @@ pub enum RegressionMetric {
 
 // Keep the mean relative to the first nonzero-weight value. A large
 // constant offset then cancels before any small increments are added.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct Moments {
     base: f64,
     offset: f64,
@@ -32,7 +33,8 @@ impl Moments {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct Output {
     truth: Moments,
     error: Moments,
@@ -74,11 +76,55 @@ impl Output {
 
 /// Weighted per-target metrics for dense regression batches. Clone or merge
 /// this state rather than concatenating predictions. A default state is empty.
+/// The `serde` feature supports resuming finite summaries, including
+/// all-zero-weight batches, without saving the individual samples.
 #[derive(Clone, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct RegressionStats {
     rows: usize,
     mass: f64,
     outputs: Vec<Output>,
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for RegressionStats {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Snapshot {
+            rows: usize,
+            mass: f64,
+            outputs: Vec<Output>,
+        }
+        let Snapshot {
+            rows,
+            mass,
+            outputs,
+        } = Snapshot::deserialize(d)?;
+        let nonnegative = |v: f64| v.is_finite() && v >= 0.;
+        let moments =
+            |m: Moments| m.base.is_finite() && m.offset.is_finite() && nonnegative(m.scatter);
+        if !nonnegative(mass)
+            || (rows == 0) != outputs.is_empty()
+            || (rows == 0 && mass != 0.)
+            || outputs.iter().any(|o| {
+                !moments(o.truth)
+                    || !moments(o.error)
+                    || ![o.under, o.over, o.squared, o.relative]
+                        .into_iter()
+                        .all(nonnegative)
+                    || (mass == 0. && *o != Output::default())
+            })
+        {
+            return Err(serde::de::Error::custom(
+                "invalid regression metric summary",
+            ));
+        }
+        Ok(Self {
+            rows,
+            mass,
+            outputs,
+        })
+    }
 }
 
 impl RegressionStats {

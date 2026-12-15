@@ -4917,6 +4917,7 @@
         "benchmarks/tests/stream_reference.rs",
         "benchmarks/tests/stream_reference/horizon.rs",
         "benchmarks/tests/stream_reference/sparse.rs",
+        "tests/checkpoints.rs",
         "tests/stochastic.rs"
       ],
       "theorems": [
@@ -4974,6 +4975,11 @@
           "path": "proofs/Streaming.lean",
           "name": "horizon_warmup",
           "scope": "With a fixed delay and no gaps, the comparable issue interval, answered warm-up forecasts and pending tail partition the input rows."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "averaging_clock",
+          "scope": "For one iterate per row, adding eligible iterates in the next batch to a saved count gives the same averaging clock as processing the stream uninterrupted."
         },
         {
           "path": "proofs/Streaming.lean",
@@ -5041,6 +5047,16 @@
           "options": "Squared error; two borrowed single-row updates around a six-row batch, shuffled and ordered, seed 173. Compare predictions and sample clocks at each boundary.",
           "command": "cargo xtask reference solver_reference",
           "report": "docs/reliability/runs/sgd-2026-12-15.txt"
+        },
+        {
+          "test": "averaged_regression_after_each_snapshot",
+          "status": "passed",
+          "date": "2026-12-15",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16",
+          "samples": 16,
+          "options": "Ordered, inverse scaling, average from sample three. Reload the Rust fitted state between 16 singleton updates and compare four predictions and the clock after each update.",
+          "command": "cargo xtask reference solver_reference",
+          "report": "docs/reliability/runs/sgd-resume-2026-12-15.txt"
         }
       ],
       "benchmarks": [

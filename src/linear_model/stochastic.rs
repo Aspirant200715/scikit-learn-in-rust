@@ -12,6 +12,7 @@ mod optimizer;
 use optimizer::{Solver, State, seed};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SgdLoss {
     SquaredError,
     Huber(f64),
@@ -25,6 +26,7 @@ pub enum SgdLoss {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SgdPenalty {
     None,
     L2,
@@ -34,6 +36,7 @@ pub enum SgdPenalty {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SgdRate {
     Optimal,
     Constant(f64),
@@ -48,7 +51,8 @@ pub enum SgdRate {
     Pa2(f64),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SgdOptions {
     pub alpha: f64,
     pub penalty: SgdPenalty,
@@ -93,7 +97,8 @@ fn validate(x: Features<'_>, w: Option<&Vector>) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SGDRegressor {
     pub loss: SgdLoss,
     pub options: SgdOptions,
@@ -114,11 +119,16 @@ impl Default for SGDRegressor {
     }
 }
 
+/// A fitted regressor. With the `serde` feature a snapshot retains both
+/// the weights used for prediction and the last iterate used for updates.
+/// Resume with the same feature order and the next `partial_fit` batch.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct SgdRegressorFit {
     config: SGDRegressor,
     state: State,
     // A full solver call invalidates the singleton norm bound.
+    #[cfg_attr(feature = "serde", serde(skip))]
     coefficients_bounded: bool,
 }
 
@@ -226,6 +236,11 @@ impl SGDRegressor {
     }
 }
 impl SgdRegressorFit {
+    /// Settings used for the initial fit and subsequent online updates.
+    pub fn config(&self) -> &SGDRegressor {
+        &self.config
+    }
+
     /// Learn one unweighted dense observation. A rejected observation leaves
     /// the fitted model and sample count intact.
     ///

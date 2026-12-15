@@ -469,6 +469,19 @@ theorem ordered_issue_queue (head measured low high : Int) (rest : List Int)
   · intro expired next advances
     omega
 
+-- With one iterate per observation and a one-based averaging threshold,
+-- a saved count plus the eligible iterates in the next batch equals
+-- the count for the uninterrupted stream. PA-I can skip zero-norm rows.
+theorem averaging_clock (seen start n : Nat) (positive : 0 < start) :
+    seen - (start - 1) +
+      ((List.range n).filter (fun i => decide (start ≤ seen + i + 1))).length =
+    seen + n - (start - 1) := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.range_succ, List.filter_append, List.length_append]
+    by_cases h : start ≤ seen + n + 1 <;> simp [h] <;> omega
+
 -- Subtract opposite bin endpoints. A smaller reported upper bound
 -- alone does not certify a smaller measured duration.
 theorem p99_difference (aLo a aHi bLo b bHi : Int)

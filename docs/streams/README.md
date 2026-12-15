@@ -140,6 +140,42 @@ earlier rows in the input. The trace includes every update.
   exceed 10,000 pending forecasts. The latest `target_row` is `null`
   in time-window mode because the future row number is unknown.
 
+### Resume an online model
+
+Suppose the last two slopes were 1 and 3. Their average is 2. A saved
+prediction using 2 can be exactly right, yet starting the next update
+at 2 would be wrong. SGD must continue from **3**. With `--features serde`
+the Rust `SgdRegressorFit` snapshot includes the most recent iterate, the
+prediction average and its count, the sample clock, settings and stopping
+metadata. Save `RegressionStats` too if you want to continue a running
+score. Both summaries take space independent of the number of rows.
+
+```rust
+use sklearn_rust::linear_model::{SGDRegressor, SgdRegressorFit};
+
+let fit = SGDRegressor::default().partial_fit_one(&[1., 0.], 2.)?;
+let bytes = serde_json::to_vec(&fit)?;
+let mut next: SgdRegressorFit = serde_json::from_slice(&bytes)?;
+next.partial_fit_one(&[0., 1.], -1.)?;
+assert_eq!(next.samples_seen(), 2);
+```
+
+Use `serde_json` with `float_roundtrip` and the same library version.
+Keep feature definitions, column order, pending forecasts and delayed
+labels with the caller. For a like-for-like restart, keep the same future
+batch boundaries, weights and dense or sparse representation. CSR uses
+a smaller intercept step. Loading checks the model settings, dimensions,
+finite values and clocks. It does not reconstruct the training history.
+
+```sh
+cargo test --locked --features serde --test checkpoints
+cargo xtask reference solver_reference
+```
+
+[`averaging_clock`](../../proofs/Streaming.lean) checks the count when
+each observation adds one iterate. Passive-aggressive I can skip rows of
+zero norm, so its count is bounded above by that formula.
+
 ## Iterate in seconds
 
 ```sh

@@ -50,6 +50,7 @@ pub use ferrolearn_linear::sgd;
 
 /// Why an iterative solver returned a model. Invalid inputs return `Err`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[non_exhaustive]
 pub enum SolverStop {
     /// The solver's stopping test passed, possibly on the last allowed step.
@@ -67,6 +68,7 @@ pub enum SolverStop {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LinearModel {
     pub coef: Vector,
     pub intercept: f64,
