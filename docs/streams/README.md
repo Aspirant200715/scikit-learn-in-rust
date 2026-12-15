@@ -1533,6 +1533,50 @@ even in the same second. `--read` checks every window against its own
 completed prefix. Memory figures use all windows, including the two
 excluded from matching. A flat median alone cannot rule out a leak.
 
+#### Two hours side by side · 15 December 2026 UTC
+
+**A faster update did not translate into fewer missed deadlines.** B's
+update p99 was lower than A's in all 22 comparisons. Yet B missed **55
+more offers**: it dropped 60 more and finished five fewer late. C, running
+the same code as B, missed **34 fewer** than B. The median paired change
+in response p99 was zero for both comparisons.
+
+| Windows 2–23 | Dropped | Late | Missed | On time | Completed/s |
+|---|---:|---:|---:|---:|---:|
+| A · owned | 360 | 19 | 379 | 99.994258% | 999.9457 |
+| B · borrowed | 420 | 14 | 434 | 99.993424% | 999.9364 |
+| C · same as B | 380 | 20 | 400 | 99.993939% | 999.9426 |
+
+| Paired difference in window p99 | Median in ns [bin bounds] | Lower / tied / higher |
+|---|---:|---:|
+| B − A · predict | −40 [−47, −29] | 14 / 7 / 1 |
+| B − A · update | −424 [−439, −393] | 22 / 0 / 0 |
+| B − A · scheduled response | 0 [−131,071, +131,071] | 1 / 20 / 1 |
+| C − B · predict | 0 [−7, +7] | 5 / 17 / 0 |
+| C − B · update | +48 [+33, +63] | 0 / 2 / 20 |
+| C − B · scheduled response | 0 [−131,071, +131,071] | 1 / 20 / 1 |
+
+Try **Biggest B/C miss gap**. In window 20, A, B and C dropped 80,
+120 and 80 offers respectively. None finished late. B's reported
+response p99 was **262,144 ns lower** than A's, even though B missed
+40 more deadlines. We can measure how quickly completed rows finished
+without learning anything about the latency of a row we dropped.
+
+| All 24 windows · 7,200,000 offers each | Completed | Dropped / late | Completed/s | Median end RSS · first → last 6 (MiB) | Peak MiB | RMSE |
+|---|---:|---:|---:|---:|---:|---:|
+| [A](together/a/report.json) | 7,199,600 | 400 / 19 | 999.9439 | 6.336 → 6.344 | 7.766 | 0.405342215 |
+| [B](together/b/report.json) | 7,199,540 | 460 / 14 | 999.9356 | 6.141 → 6.219 | 7.719 | 0.405343903 |
+| [C](together/c/report.json) | 7,199,560 | 440 / 20 | 999.9385 | 6.203 → 6.219 | 7.750 | 0.405343340 |
+
+All three starts read **03:53:55.287 UTC**. Each matched window shared
+300 seconds on these clocks. End clocks were 14, 14 and 12 ms past
+schedule. The [recorded hashes](together/recording.json) matched the
+[prespecified executables](https://github.com/dmoliveira/scikit-learn-in-rust/issues/106#issuecomment-7722826770).
+The seeded scalar calculation agreed exactly with every window and each
+whole-run RMSE. The [independent reconstruction](../../benchmarks/tests/stream_archive/matched.rs)
+also checks the drop and late counts, clock overlap and rounding bounds.
+One concurrent run cannot isolate a code effect from scheduling.
+
 ### Is waiting the bottleneck?
 
 The [short scheduling experiment](https://github.com/dmoliveira/scikit-learn-in-rust/issues/58)

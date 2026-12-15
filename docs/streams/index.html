@@ -632,6 +632,7 @@ cargo xtask streams intervals</code></pre>
           <tbody id="together-values"></tbody>
         </table>
         <p id="together-note" class="note"></p>
+        <p>Try <strong>Biggest B/C miss gap</strong>, then switch to response p99. B dropped 40 more rows than A in that window but its completed rows had a lower p99. Across the 22 windows, B’s update p99 was lower than A’s every time.</p>
         <p class="note">Both lines use B. If only B misses 20 extra rows, orange goes up by 20 and mint goes down by 20. That does not mean the code caused either change. The scheduler, collection and builds also shared this machine.</p>
         <p class="files"><a href="together/comparison.json" download>Both comparisons ↓</a> <a href="together/a/windows.jsonl" download>Log A ↓</a> <a href="together/b/windows.jsonl" download>Log B ↓</a> <a href="together/c/windows.jsonl" download>Log C ↓</a> <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/106">Experiment plan ↗</a></p>
         <pre><code>cargo xtask streams together --read docs/streams/together</code></pre>
