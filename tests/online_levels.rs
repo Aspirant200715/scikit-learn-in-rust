@@ -1,13 +1,30 @@
 use sklearn_rust::{
     Labels, Result, Vector,
-    metrics::native::{DiscreteBinaryRanking, average_precision_score, roc_auc_score},
+    metrics::native::{
+        BinaryThreshold, DiscreteBinaryRanking, average_precision_score, roc_auc_score,
+    },
 };
+
+fn threshold(level: usize, counts: [[usize; 2]; 2]) -> BinaryThreshold {
+    let [
+        [true_negatives, false_positives],
+        [false_negatives, true_positives],
+    ] = counts;
+    BinaryThreshold {
+        level,
+        true_negatives,
+        false_positives,
+        false_negatives,
+        true_positives,
+    }
+}
 
 #[test]
 fn one_level_has_prevalence_ap_and_half_credit_auc() -> Result<()> {
     for (first, positives) in [(0, 1.), (1, 31.)] {
         let mut state = DiscreteBinaryRanking::new(1)?;
         assert_eq!(state.count(), 0);
+        assert_eq!(state.confusion_matrix_at_thresholds().next(), None);
         assert!(state.average_precision_score().is_err());
         assert!(state.roc_auc_score().is_err());
         for _ in 0..31 {
@@ -24,7 +41,7 @@ fn one_level_has_prevalence_ap_and_half_credit_auc() -> Result<()> {
 }
 
 #[test]
-fn every_four_row_three_level_ranking_matches_both_sorts() -> Result<()> {
+fn every_four_row_three_level_ranking_matches_both_sorts_and_direct_recounts() -> Result<()> {
     let mut actual = Labels::zeros(4);
     let mut scores = Vector::zeros(4);
     for mut code in 0..6_usize.pow(4) {
@@ -44,6 +61,20 @@ fn every_four_row_three_level_ranking_matches_both_sorts() -> Result<()> {
             state.roc_auc_score().ok(),
             roc_auc_score(&actual, &scores).ok()
         );
+
+        let mut matrices = state.confusion_matrix_at_thresholds();
+        for level in (0..3).rev() {
+            if !scores.iter().any(|&score| score == level as f64) {
+                continue;
+            }
+            let mut counts = [[0; 2]; 2];
+            for (&label, &score) in actual.iter().zip(&scores) {
+                let predicted = usize::from(score >= level as f64);
+                counts[label][predicted] += 1;
+            }
+            assert_eq!(matrices.next(), Some(threshold(level, counts)));
+        }
+        assert_eq!(matrices.next(), None);
     }
     Ok(())
 }
@@ -61,6 +92,17 @@ fn class_shards_share_ties_across_sparse_levels() -> Result<()> {
     }
     negatives.merge(&positives)?;
     assert_eq!(negatives.count(), 7);
+    assert_eq!(
+        negatives
+            .confusion_matrix_at_thresholds()
+            .collect::<Vec<_>>(),
+        [
+            threshold(65_535, [[3, 1], [1, 2]]),
+            threshold(400, [[2, 2], [1, 2]]),
+            threshold(1, [[1, 3], [0, 3]]),
+            threshold(0, [[0, 4], [0, 3]]),
+        ]
+    );
     // Two positives enter at precision 2/3, one at 3/6. Of 12 pairs,
     // seven are strict wins and three are ties.
     assert!((negatives.average_precision_score()? - 11. / 18.).abs() < 1e-15);
@@ -113,6 +155,22 @@ fn large_pair_counts_and_atomic_overflow() -> Result<()> {
     assert_eq!(state.average_precision_score()?, 1.);
     assert_eq!(state.roc_auc_score()?, 1.);
     Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn thresholds_count_every_positive_at_usize_max() {
+    let max = usize::MAX;
+    let checkpoint = format!(r#"{{"rows":{max},"levels":[[0,1],[0,{}]]}}"#, max - 1);
+    let state: DiscreteBinaryRanking = serde_json::from_str(&checkpoint).unwrap();
+    assert_eq!(
+        state.confusion_matrix_at_thresholds().collect::<Vec<_>>(),
+        [
+            threshold(1, [[0, 0], [1, max - 1]]),
+            threshold(0, [[0, 0], [0, max]]),
+        ]
+    );
+    assert_eq!(serde_json::to_string(&state).unwrap(), checkpoint);
 }
 
 #[cfg(feature = "serde")]

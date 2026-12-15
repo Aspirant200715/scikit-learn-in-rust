@@ -35,6 +35,16 @@ pub(super) fn roc_auc_from_counts(
     Ok(twice_wins as f64 / (2 * positives * negatives) as f64)
 }
 
+/// Confusion matrix for predicting class 1 at or above an observed score level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BinaryThreshold {
+    pub level: usize,
+    pub true_negatives: usize,
+    pub false_positives: usize,
+    pub false_negatives: usize,
+    pub true_positives: usize,
+}
+
 /// Exact binary ranking scores for integer levels in `0..levels`, with larger
 /// levels favoring label 1. Equal levels share one threshold.
 ///
@@ -105,6 +115,48 @@ impl DiscreteBinaryRanking {
     /// empty levels. Useful when checking a saved ranking against other scores.
     pub fn class_counts(&self) -> impl ExactSizeIterator<Item = [usize; 2]> + DoubleEndedIterator {
         self.levels.iter().copied()
+    }
+
+    /// One confusion matrix per distinct observed level, highest first.
+    /// Predict class 1 when `score >= level`, so tied scores enter together.
+    /// An empty stream yields nothing. A single observed class is valid.
+    ///
+    /// Takes O(levels) time and O(1) extra space without allocating.
+    ///
+    /// ```
+    /// use sklearn_rust::metrics::native::DiscreteBinaryRanking;
+    ///
+    /// let mut ranking = DiscreteBinaryRanking::new(4)?;
+    /// for (label, level) in [(1, 3), (0, 1), (1, 1)] {
+    ///     ranking.partial_fit_one(label, level)?;
+    /// }
+    /// // Lowering the threshold to 1 catches another positive but adds a false alarm.
+    /// let mut results = ranking.confusion_matrix_at_thresholds()
+    ///     .map(|t| (t.level, t.true_positives, t.false_positives));
+    /// assert_eq!(results.next(), Some((3, 1, 0)));
+    /// assert_eq!(results.next(), Some((1, 2, 1)));
+    /// assert_eq!(results.next(), None);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn confusion_matrix_at_thresholds(&self) -> impl Iterator<Item = BinaryThreshold> {
+        let positives: usize = self.class_counts().map(|counts| counts[1]).sum();
+        let negatives = self.rows - positives;
+        let (mut false_positives, mut true_positives) = (0, 0);
+        self.class_counts()
+            .enumerate()
+            .rev()
+            .filter(|(_, counts)| *counts != [0, 0])
+            .map(move |(level, [zeros, ones])| {
+                false_positives += zeros;
+                true_positives += ones;
+                BinaryThreshold {
+                    level,
+                    true_negatives: negatives - false_positives,
+                    false_positives,
+                    false_negatives: positives - true_positives,
+                    true_positives,
+                }
+            })
     }
 
     /// Non-interpolated average precision. Returns zero with no positives

@@ -22,7 +22,7 @@ pub mod native {
         BinaryCalibration, BrierDecomposition, ReliabilityBin, brier_score_loss,
     };
     pub use super::binary_log_loss::{BinaryLogLoss, binary_log_loss};
-    pub use super::binary_ranking::DiscreteBinaryRanking;
+    pub use super::binary_ranking::{BinaryThreshold, DiscreteBinaryRanking};
     pub use super::classification_stats::ClassificationStats;
     pub use super::deviance::{
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
