@@ -1,5 +1,5 @@
 //! Feature transformations, categorical encodings and incremental scaling.
-use crate::{Axis, Matrix, Result, Vector, check};
+use crate::{Axis, Matrix, Result, Vector, check, linear_model::LinearModel};
 use ndarray::{ArrayView1, ArrayViewMut1};
 use rayon::prelude::*;
 
@@ -111,7 +111,8 @@ pub(crate) fn quantile(sorted: &[f64], q: f64) -> f64 {
 ///
 /// Changing the mean and scale moves the origin and units of the features.
 /// Downstream weights and intercepts still use the old coordinates. Freeze the
-/// scaler after warm-up or adjust the model when changing coordinates.
+/// scaler after warm-up or use [`Self::rebase_linear_model`] for a linear
+/// prediction snapshot.
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct StandardScaler {
@@ -300,6 +301,73 @@ impl StandardScaler {
 
     pub fn scale(&self) -> Vector {
         self.m2.mapv(|v| self.feature_scale(v))
+    }
+
+    /// Express a linear prediction fitted on `self`'s standardized features in
+    /// `next`'s coordinates. Both scalers must use the same feature order.
+    ///
+    /// Substitute `x = next_mean + next_scale * z_next` in the old predictor
+    /// `b + sum(w * (x - mean) / scale)`. The new parameters are:
+    ///
+    /// ```text
+    /// w_next[j] = w[j] * next_scale[j] / scale[j]
+    /// b_next    = b + sum_j w[j] * (next_mean[j] - mean[j]) / scale[j]
+    /// ```
+    ///
+    /// Constant features use the same unit scale as [`Self::transform`].
+    /// This preserves predictions on raw inputs up to floating-point rounding.
+    /// It converts a prediction snapshot only: optimizer state is not transferred
+    /// and future training steps in the new coordinates can follow a different path.
+    pub fn rebase_linear_model(&self, model: &LinearModel, next: &Self) -> Result<LinearModel> {
+        if self.mean.len() != next.mean.len() || self.mean.len() != model.coef.len() {
+            return Err("both scalers and the linear model must have the same feature count");
+        }
+        if !model.intercept.is_finite() || model.coef.iter().any(|w| !w.is_finite()) {
+            return Err("linear model parameters must be finite");
+        }
+        let mut coef = Vec::with_capacity(model.coef.len());
+        let mut intercept = model.intercept;
+        let mut correction = 0.;
+        for (j, &w) in model.coef.iter().enumerate() {
+            let scale = self.feature_scale(self.m2[j]);
+            let next_scale = next.feature_scale(next.m2[j]);
+            if scale == 0. || next_scale == 0. {
+                return Err("feature scale underflow");
+            }
+            // Divide first to preserve identity even for extreme weights.
+            // Reorder if the ratio alone overflows or loses precision.
+            let rescale = |value: f64| {
+                let ratio = value / scale;
+                if ratio.is_normal() || value == 0. {
+                    w * ratio
+                } else {
+                    (w * value) / scale
+                }
+            };
+            let weight = rescale(next_scale);
+            if !weight.is_finite() || (weight == 0. && w != 0.) {
+                return Err("rebased coefficient out of range");
+            }
+            coef.push(weight);
+            // Difference the means first, then use Neumaier summation so
+            // large opposing shifts do not erase a small intercept or term.
+            let shift = rescale(next.mean[j] - self.mean[j]);
+            let sum = intercept + shift;
+            correction += if intercept.abs() >= shift.abs() {
+                (intercept - sum) + shift
+            } else {
+                (shift - sum) + intercept
+            };
+            intercept = sum;
+        }
+        intercept += correction;
+        if !intercept.is_finite() {
+            return Err("rebased intercept overflow");
+        }
+        Ok(LinearModel {
+            coef: Vector::from_vec(coef),
+            intercept,
+        })
     }
 
     /// Standardize a borrowed row without learning it. For repeated calls,
