@@ -1167,6 +1167,30 @@ from the scores. Its work scales with processed rows, so it is opt-in.
 For at least four windows it also compares median window-end RSS for
 the first and last `floor(window count / 4)` windows.
 
+#### Completed runs · 14–15 December 2026 UTC
+
+| Run | Windows | Completed | Dropped | Late | On time | Completed/s | Peak RSS MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Unpaced · 30 s | 6 | 19,019,478 | — | — | — | 633,982.45 | 7.594 |
+| Ordered update · 6 h | 72 | 21,563,740 | 36,260 | 3,218 | 99.8172% | 998.32 | 7.609 |
+
+| Run · clock | p50 | p95 | p99 | Maximum | Worst window p99 |
+|---|---:|---:|---:|---:|---:|
+| Unpaced · predict (ns) | 41 | 42 | 42 | 14,496,167 | 42 |
+| Unpaced · update (ns) | 1,311 | 1,503 | 1,759 | 59,681,875 | 2,623 |
+| Ordered · predict (ns) | 42 | 463 | 2,431 | 96,393,250 | 3,583 |
+| Ordered · update (ns) | 85 | 1,343 | 4,607 | 131,627,917 | 7,295 |
+| Ordered · scheduled response (ms) | 3.670 | 4.981 | 8.651 | 154.630 | 19.399 |
+
+Every individual and pooled RMSE in these two recordings matched the
+scalar calculation exactly. Over six hours, median window-end RSS went
+from **6.203 to 6.156 MiB** (18 windows at each end), with 21,456 memory
+samples overall. The process missed 39,478 of 21,600,000 deadlines.
+34 windows had misses. In [window 55](optimized/windows.jsonl#L55)
+alone, 13,260 rows were dropped and 1,254 completed late. Its response
+p99 was still under 20 ms: the dropped rows never entered the histogram.
+That is why the on-time fraction uses **every offer** as its denominator.
+
 ### Faster updates and the scheduler
 
 ```sh
