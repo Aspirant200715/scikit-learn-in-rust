@@ -158,12 +158,25 @@ impl GaussianNB {
             }
             (g.count() as f64).ln() - 0.5 * log_var - 0.5 * d
         });
-        // Preflight before using the caller's buffer as score scratch.
-        if scores.clone().any(|score| !score.is_finite()) {
-            return Err("likelihood overflow; scale X");
-        }
-        for (slot, score) in out.iter_mut().zip(scores) {
-            *slot = score;
+        // Stage small class sets on the stack so a late overflow leaves
+        // `out` intact without evaluating the likelihoods a second time.
+        let mut scratch = [0.; 8];
+        if let Some(staged) = scratch.get_mut(..out.len()) {
+            for (slot, score) in staged.iter_mut().zip(scores) {
+                if !score.is_finite() {
+                    return Err("likelihood overflow; scale X");
+                }
+                *slot = score;
+            }
+            out.copy_from_slice(staged);
+        } else {
+            // Keep the allocation-free preflight for larger class sets.
+            if scores.clone().any(|score| !score.is_finite()) {
+                return Err("likelihood overflow; scale X");
+            }
+            for (slot, score) in out.iter_mut().zip(scores) {
+                *slot = score;
+            }
         }
         Self::normalize(out.into());
         Ok(())

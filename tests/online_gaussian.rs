@@ -144,6 +144,30 @@ fn bad_shapes_values_and_overflow_preserve_state_and_output() -> Result<()> {
 }
 
 #[test]
+fn strided_ties_and_last_class_overflow_at_the_inline_boundary() -> Result<()> {
+    for labels in [8, 9, 33] {
+        // All but the last label have identical nonzero variance. For
+        // the last, only the much smaller global smoothing term remains.
+        let mut fit = GaussianNB::fit_one(&[0., 0.], labels)?;
+        for label in (1..labels).rev() {
+            fit.partial_fit_one(&[0., -1.], label)?;
+            fit.partial_fit_one(&[0., 1.], label)?;
+        }
+        let mut out = vec![42.; labels];
+        let storage = array![[0., f64::NAN, 1e150], [0., f64::NAN, 0.25]];
+        let probes = storage.slice(s![.., ..;2]);
+        assert!(fit.predict_proba_one_into(probes.row(0), &mut out).is_err());
+        assert_eq!(out, vec![42.; labels]);
+        fit.predict_proba_one_into(probes.row(1), &mut out)?;
+        let expected = fit.predict_proba(&array![[0., 0.25]])?;
+        assert_eq!(out, expected.as_slice().unwrap());
+        assert!(out[..labels - 1].iter().all(|&p| p == out[0] && p > 0.));
+        assert_eq!(out[labels - 1], 0.);
+    }
+    Ok(())
+}
+
+#[test]
 fn late_class_overflow_rolls_back_global_and_earlier_classes_before_retry() -> Result<()> {
     let initial = GaussianNB::fit(&array![[1., -7e153], [3., 7e153]], &array![73, 5])?;
     // Both global merges fit. Only class 73 squares a delta of 1.4e154.
