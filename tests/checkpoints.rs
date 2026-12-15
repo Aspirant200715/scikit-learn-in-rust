@@ -118,6 +118,10 @@ fn weighted_regression_scores_continue_across_empty_and_nonempty_snapshots()
             stats.partial_fit_with_sample_weight(&y, &p, &weights)?;
         }
     }
+    let extreme = array![[0., 1e200]];
+    assert!(loaded.partial_fit(&extreme, &extreme).is_err());
+    assert_eq!(to_vec(&loaded)?, to_vec(&original)?);
+    loaded = from_slice(&to_vec(&loaded)?)?;
     for metric in [
         RegressionMetric::Mae,
         RegressionMetric::Rmse,

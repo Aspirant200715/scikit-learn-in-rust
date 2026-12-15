@@ -15,6 +15,10 @@ pub enum RegressionMetric {
     ExplainedVariance,
 }
 
+fn finite_nonnegative(v: f64) -> bool {
+    v.is_finite() && v >= 0.
+}
+
 // Keep the mean relative to the first nonzero-weight value. A large
 // constant offset then cancels before any small increments are added.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -26,6 +30,10 @@ struct Moments {
 }
 
 impl Moments {
+    fn is_valid(&self) -> bool {
+        self.base.is_finite() && self.offset.is_finite() && finite_nonnegative(self.scatter)
+    }
+
     fn merge(&mut self, other: Self, fraction: f64, correction: f64) {
         let d = (other.base - self.base) + (other.offset - self.offset);
         self.offset += fraction * d;
@@ -47,6 +55,18 @@ struct Output {
 }
 
 impl Output {
+    fn validate(&self) -> Result<()> {
+        if !self.truth.is_valid()
+            || !self.error.is_valid()
+            || ![self.under, self.over, self.squared, self.relative]
+                .into_iter()
+                .all(finite_nonnegative)
+        {
+            return Err("regression summary overflow; rescale targets or weights");
+        }
+        Ok(())
+    }
+
     fn observation(y: f64, p: f64, w: f64) -> Self {
         let d = y - p;
         Self {
@@ -100,20 +120,12 @@ impl<'de> serde::Deserialize<'de> for RegressionStats {
             mass,
             outputs,
         } = Snapshot::deserialize(d)?;
-        let nonnegative = |v: f64| v.is_finite() && v >= 0.;
-        let moments =
-            |m: Moments| m.base.is_finite() && m.offset.is_finite() && nonnegative(m.scatter);
-        if !nonnegative(mass)
+        if !finite_nonnegative(mass)
             || (rows == 0) != outputs.is_empty()
             || (rows == 0 && mass != 0.)
-            || outputs.iter().any(|o| {
-                !moments(o.truth)
-                    || !moments(o.error)
-                    || ![o.under, o.over, o.squared, o.relative]
-                        .into_iter()
-                        .all(nonnegative)
-                    || (mass == 0. && *o != Output::default())
-            })
+            || outputs
+                .iter()
+                .any(|o| o.validate().is_err() || (mass == 0. && *o != Output::default()))
         {
             return Err(serde::de::Error::custom(
                 "invalid regression metric summary",
@@ -183,6 +195,8 @@ impl RegressionStats {
         if !state.mass.is_finite() {
             return Err("sample weight overflow");
         }
+        // The batch is still private. Check its summaries once, outside the row loop.
+        state.outputs.iter().try_for_each(Output::validate)?;
         Ok(state)
     }
 
@@ -237,12 +251,29 @@ impl RegressionStats {
             return Err("sample weight overflow");
         }
         if self.mass == 0. {
+            // The incoming output may be a fresh observation from partial_fit_one.
+            outputs.iter().try_for_each(Output::validate)?;
             self.outputs.clear();
             self.outputs.extend_from_slice(outputs);
         } else if weight > 0. {
             let fraction = weight / mass;
-            for (a, &b) in self.outputs.iter_mut().zip(outputs) {
-                a.merge(b, fraction, self.mass * fraction);
+            let correction = self.mass * fraction;
+            let merged = |mut a: Output, b| {
+                a.merge(b, fraction, correction);
+                a
+            };
+            if let ([a], [b]) = (self.outputs.as_mut_slice(), outputs) {
+                let next = merged(*a, *b);
+                next.validate()?;
+                *a = next;
+            } else {
+                // Preflight every column before writing any, without a scratch vector.
+                for (&a, &b) in self.outputs.iter().zip(outputs) {
+                    merged(a, b).validate()?;
+                }
+                for (a, &b) in self.outputs.iter_mut().zip(outputs) {
+                    *a = merged(*a, b);
+                }
             }
         }
         self.rows = rows;
