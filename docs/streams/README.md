@@ -173,12 +173,14 @@ Repeat the same flags on resume and supply only new rows with their header.
 
 ### Does a larger file need a larger checkpoint?
 
-Read the [recorded measurements](csv-scale.json), or run the same
+Read the [original measurements](csv-scale.json) and the
+[selected-field run](csv-selected.json), or run the same
 [scaling exercise](https://github.com/dmoliveira/scikit-learn-in-rust/issues/109)
 on a local release build:
 
 ```sh
 cargo xtask streams csv-scale
+cargo xtask streams csv-scale --read docs/streams/csv-selected.json
 cargo build --locked --release -p sklearn-cli --bin sklearn-rust
 cargo xtask streams csv-scale --cli target/release/sklearn-rust --quick
 cargo xtask streams csv-scale --cli target/release/sklearn-rust --output target/local-csv.json
@@ -219,7 +221,7 @@ and the Brier score of the last-32 predictor. For that score each error
 is a multiple of `1/34`, so we can sum squared integer numerators and
 divide once at the end.
 
-#### Results · 15 December 2026
+#### Original reader · 15 December 2026
 
 | Command | Rows | Median ms | Rows/s | Peak MiB | RSS samples | Saved bytes |
 |---|---:|---:|---:|---:|---:|---:|
@@ -245,6 +247,55 @@ Rayon thread. The files were freshly written and likely cached. Startup
 weighs more on short inputs. Three memory samples on the shortest file
 are especially easy to overinterpret. These processes do different work
 from the [paced load test](#load-and-memory), including no per-call clocks.
+
+### What if the sensor file contains 29 extra columns?
+
+`forecast` and `changes` use one value and at most two clocks. The old
+reader copied the whole row to trim whitespace, even for clean input.
+The [new reader](../../cli/src/forecast.rs) trims the headers once, then
+trims borrowed strings only when it needs them. It still checks every
+row's width and UTF-8, including the ignored fields. On malformed text,
+the reported byte offset now includes any leading ASCII whitespace.
+
+We [fixed the decision rule before timing](https://github.com/dmoliveira/scikit-learn-in-rust/issues/111).
+For each command we read the 262,144-row input above and a second file
+with exactly the same observations. It moved the selected columns,
+added Unicode whitespace and included quoted commas. File sizes were
+4,423,725 and 42,434,901 bytes. Each of the 128 processes had to produce
+exactly the same summary and saved bytes as the first one for its
+command. All did.
+
+| [Wall times](timing-fields.txt) · ns/row | Original | Selected | Paired throughput [Q1, Q3] | Same-build control [Q1, Q3] | Faster |
+|---|---:|---:|---:|---:|---:|
+| Forecast · 3 columns | 259.83 | 138.80 | 1.876× [1.855, 1.915] | 0.998× [0.987, 1.026] | 8/8 |
+| Changes · 3 columns | 344.88 | 220.43 | 1.568× [1.562, 1.581] | 1.013× [0.998, 1.028] | 8/8 |
+| Forecast · 32 columns | 690.84 | 338.30 | 2.049× [2.008, 2.068] | 1.028× [0.989, 1.030] | 8/8 |
+| Changes · 32 columns | 780.18 | 435.63 | 1.807× [1.786, 1.827] | 1.005× [0.992, 1.019] | 8/8 |
+
+We kept this change. Both wide medians exceeded 1.10×, both lower
+quartiles exceeded 1×, the narrow medians exceeded 0.97× and the wide
+control medians fell within 0.95–1.05×. Try the first **forecast, 3 columns**
+control in the [trial viewer](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#timing-panel):
+the same build took 632.47 and 138.55 ns/row. A single timing can mislead.
+We kept every trial and used [balanced pairs](online.md#reproduce-the-measurements).
+
+To check the numbers offline, use the first command below. To measure,
+build `sklearn-rust` in two separate release directories (we used
+[A](https://github.com/dmoliveira/scikit-learn-in-rust/tree/cf89f5f)
+and [B](https://github.com/dmoliveira/scikit-learn-in-rust/tree/4692902)).
+Use the [paired runner](../../benchmarks/src/streams/csv_scale/pairs.rs)
+from this checkout, replacing both executable paths:
+
+```sh
+cargo xtask streams timings --read docs/streams/timing-fields.txt
+RAYON_NUM_THREADS=1 cargo xtask streams csv-pairs --baseline path/to/A/sklearn-rust --candidate path/to/B/sklearn-rust --output target/csv-pairs.txt
+```
+
+In a separate [scaling run](csv-selected.json), the selected reader
+processed the 2,097,152-row file in **318.37 ms** for forecasting and
+**472.06 ms** for changes (6,587,128 and 4,442,525 rows/s). Sampled peaks
+were 2.91 and 2.92 MiB. All six restarts reproduced the original scores
+and saved bytes. Use the paired trials above to compare speed.
 
 ### Replay all three feeds from CSV
 

@@ -769,9 +769,10 @@ function simultaneous(data) {
   return render;
 }
 
-function csvScale({trials}) {
-  const mode = el('csv-mode');
+function csvScale(original, selected) {
+  const mode = el('csv-mode'), reader = el('csv-reader');
   function show() {
+    const {trials} = reader.value === 'selected' ? selected : original;
     el('csv-costs').replaceChildren();
     for (const trial of trials) {
       const run = trial[mode.value];
@@ -784,7 +785,7 @@ function csvScale({trials}) {
     text('csv-trials', `Largest file: ${mib(last.csv_bytes)} MiB. Wall times: ${times} ms. The separate memory run collected ${number(run.rss_samples)} samples.`);
     text('csv-pause', `We paused after row ${number(last.pause)} with one open question. Processing the rest gave ${number(run.summary.scored)} scores in total and the exact same final bytes as reading the entire file at once.`);
   }
-  mode.onchange = show;
+  mode.onchange = reader.onchange = show;
   show();
 }
 
@@ -795,7 +796,8 @@ function onlineTimings(files) {
     summary:'Regression checks', repeat:'Regression checks · repeat',
     direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat',
     gaussian:'GaussianNB loop', likelihood:'GaussianNB score staging',
-    constant:'GaussianNB constant sensors', varying:'GaussianNB varying inputs'
+    constant:'GaussianNB constant sensors', varying:'GaussianNB varying inputs',
+    fields:'CSV trimming'
   };
   const menu = el('timing-group'), kind = el('timing-kind'), slider = el('timing-index');
   const experiments = [];
@@ -1035,7 +1037,7 @@ function optionalStudies(reports) {
   study('load-pairs', ['load-comparison.json', 'paced/windows.jsonl', 'optimized/windows.jsonl'], compareLoad);
   study('together-panel', ['together/comparison.json'], simultaneous);
   study('timing-panel', ['timings.json'], onlineTimings);
-  study('csv-panel', ['csv-scale.json'], csvScale);
+  study('csv-panel', ['csv-scale.json', 'csv-selected.json'], csvScale);
   study('wait-panel', ['waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json'],
     (short, long, heavy, burst) => compareTrials({short, long, heavy, burst}));
 

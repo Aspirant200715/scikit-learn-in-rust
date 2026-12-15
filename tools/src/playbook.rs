@@ -861,9 +861,11 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                 if(+el('together-index').value !== widest.window || el('together-metric').value !== 'misses')
                     throw Error('wrong largest control gap');
             }
-            const csvStudy = await json('csv-scale.json');
             el('csv-panel').open = true;
-            for(const mode of ['forecast','changes']) {
+            for(const reader of ['original','selected']) {
+              const csvStudy = await json(reader==='original' ? 'csv-scale.json' : 'csv-selected.json');
+              select('csv-reader',reader);
+              for(const mode of ['forecast','changes']) {
                 select('csv-mode', mode);
                 const costs = el('csv-costs').rows;
                 if(costs.length !== 3) throw Error('missing CSV scaling trial');
@@ -878,6 +880,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                 if(!el('csv-pause').textContent.includes(csvStudy.trials.at(-1).pause.toLocaleString('en-US')) ||
                    document.documentElement.scrollWidth > innerWidth)
                     throw Error('CSV scaling panel at '+innerWidth);
+              }
             }
             const timings = await json('timings.json');
             el('timing-panel').open = true;
@@ -1009,6 +1012,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "together/c/windows.jsonl",
         "timings.json",
         "csv-scale.json",
+        "csv-selected.json",
         "drift-batches.json",
         "drift-alarms.json",
         "waits.json",
@@ -1397,6 +1401,7 @@ pub fn live() -> Result<()> {
         "streams/timing-likelihood.txt",
         "streams/timing-constant.txt",
         "streams/timing-varying.txt",
+        "streams/timing-fields.txt",
         "streams/checkpoints/README.md",
         "streams/before.json",
         "streams/after.json",

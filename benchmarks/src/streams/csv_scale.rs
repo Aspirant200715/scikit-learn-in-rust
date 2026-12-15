@@ -336,6 +336,52 @@ impl Study {
 pub(super) fn archive(root: &Path) -> Result<()> {
     let study = Study::load(&root.join("csv-scale.json"))?;
     study.check(&SIZES)?;
+    let selected = Study::load(&root.join("csv-selected.json"))?;
+    selected.check(&SIZES)?;
+    let timings = read_bounded(&root.join("timing-fields.txt"), 64 * 1024)?;
+    let log = std::str::from_utf8(&timings)?;
+    for (name, hash) in [
+        ("CLI A", &study.cli_sha256),
+        ("CLI B", &selected.cli_sha256),
+        ("Source", &study.source_sha256),
+    ] {
+        let expected = format!("{name} SHA-256 {hash}");
+        ensure!(
+            log.lines().any(|line| line == expected),
+            "different {name} in CSV trials"
+        );
+    }
+    // The paired study includes a second encoding of the middle-sized input.
+    // Check both against the saved continuous and resumed runs.
+    for (a, b) in study.trials.iter().zip(&selected.trials) {
+        ensure!(
+            a.csv_sha256 == b.csv_sha256 && a.csv_bytes == b.csv_bytes,
+            "different CSV input in scaling trials"
+        );
+        for (before, after) in [(&a.forecast, &b.forecast), (&a.changes, &b.changes)] {
+            ensure!(
+                before.summary == after.summary
+                    && before.checkpoint_sha256 == after.checkpoint_sha256
+                    && before.checkpoint_bytes == after.checkpoint_bytes,
+                "selected columns changed an answer"
+            );
+            if a.rows == SIZES[1] {
+                let hash = replay::digest(format!("{}\n", before.summary).as_bytes());
+                let expected = format!(
+                    "Summary SHA-256 {hash} · checkpoint {} bytes · SHA-256 {}",
+                    before.checkpoint_bytes, before.checkpoint_sha256
+                );
+                ensure!(
+                    log.lines().filter(|&line| line == expected).count() == 2,
+                    "CSV pairs and scaling runs disagree"
+                );
+            }
+        }
+    }
+    ensure!(log.contains(&format!("full.csv · {} bytes · SHA-256 {}",
+        study.trials[1].csv_bytes, study.trials[1].csv_sha256)) &&
+        log.contains("wide.csv · 42434901 bytes · SHA-256 0c96f9e26d8b30e5343ee495cd6fac1687da9553f29274a5d11ff6a74dc2ec78"),
+        "unexpected paired CSV inputs");
     // Pin the exact generated inputs without materializing the large CSVs in CI.
     for (t, (bytes, hash)) in study.trials.iter().zip([
         (

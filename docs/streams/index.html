@@ -633,12 +633,20 @@ cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-s
         <summary>What happens when the CSV grows 64 times larger?</summary>
         <p>We repeated the 36 practice levels on an artificial clock with gaps. This tests the cost of reading, learning, scoring and saving. The repeated pattern makes it unsuitable for estimating future accuracy.</p>
         <p>Choose the level forecast with bands, or the change classifier with both the 32-answer history and GaussianNB.</p>
-        <label>Command
-          <select id="csv-mode">
-            <option value="forecast">forecast</option>
-            <option value="changes">changes</option>
-          </select>
-        </label>
+        <div class="controls">
+          <label>Command
+            <select id="csv-mode">
+              <option value="forecast">forecast</option>
+              <option value="changes">changes</option>
+            </select>
+          </label>
+          <label>Trim whitespace from
+            <select id="csv-reader">
+              <option value="selected">Only the fields used</option>
+              <option value="original">Every field</option>
+            </select>
+          </label>
+        </div>
         <table>
           <caption>Median of three processes · peak sampled memory in a separate run</caption>
           <thead><tr><th>Rows</th><th>Rows/s</th><th>RSS<br>MiB</th><th>Saved<br>bytes</th></tr></thead>
@@ -646,8 +654,10 @@ cargo ml changes target/after-pause/bikes.csv --target available_bikes --level-s
         </table>
         <p id="csv-trials"></p>
         <p id="csv-pause"></p>
-        <p class="note">RSS includes the rest of the process. Sampling can miss short spikes. The saved state includes the model, scores and unanswered question. Compare its size with the input size. <a href="csv-scale.json" download>Measurements and checksums ↓</a></p>
-        <pre><code>cargo xtask streams csv-scale</code></pre>
+        <p class="note">RSS includes process overhead. Sampling can miss short spikes. The saved state includes the model, scores and unanswered question. Both builds produced identical saved bytes. <a href="csv-selected.json" download>Selected fields ↓</a> · <a href="csv-scale.json" download>All fields ↓</a></p>
+        <p>These are separate runs. For a paired test that also includes 29 unused columns, select <b>CSV trimming</b> in the <a href="#timing-panel">trial comparison</a>. Both readers validate the entire row.</p>
+        <pre><code>cargo xtask streams csv-scale --read docs/streams/csv-selected.json
+cargo xtask streams timings --read docs/streams/timing-fields.txt</code></pre>
       </details>
       <p>Want a quick experiment? Save a baseline on the first 54 minutes, then double the learning rate. Does faster recovery also improve traffic and bike forecasts?</p>
       <pre><code>cargo xtask streams bench --output target/before.json
