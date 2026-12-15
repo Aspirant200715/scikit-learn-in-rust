@@ -2,6 +2,7 @@
 //! `full` also retains the original FerroLearn metric signatures at module level.
 mod average_precision;
 mod binary_calibration;
+mod binary_log_loss;
 mod classification_stats;
 pub(crate) mod deviance;
 pub mod pairwise;
@@ -15,6 +16,7 @@ pub use native::*;
 pub mod native {
     pub use super::average_precision::average_precision_score;
     pub use super::binary_calibration::{BinaryCalibration, ReliabilityBin, brier_score_loss};
+    pub use super::binary_log_loss::{BinaryLogLoss, binary_log_loss};
     pub use super::classification_stats::ClassificationStats;
     pub use super::deviance::{
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
