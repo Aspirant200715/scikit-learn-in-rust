@@ -121,6 +121,16 @@ fn run_width(width: usize) -> Result<WidthReport> {
     let weights = vec![1.0, 0.8, 1.2, 1.5, 1.1, 1.3, 1.4, 0.9];
     let parallel_fits = NonZeroUsize::new(width).context("width must be nonzero")?;
 
+    let (fit_phase, fitted) = measure(TRAIN_ROWS, REPEATS, || {
+        VotingRegressor::fit_bounded(&estimators, Some(&weights), parallel_fits, &x, &y)
+            .map_err(anyhow::Error::msg)
+    })?;
+
+    let (predict_phase, pred) = measure(TEST_ROWS, REPEATS, || {
+        fitted.predict(&test).map_err(anyhow::Error::msg)
+    })?;
+
+    drop(fitted);
     let serial_pred = {
         let serial_estimators: Vec<_> = make_sync_estimators()
             .into_iter()
@@ -134,15 +144,6 @@ fn run_width(width: usize) -> Result<WidthReport> {
         .map_err(anyhow::Error::msg)?;
         fitted.predict(&test).map_err(anyhow::Error::msg)?
     };
-
-    let (fit_phase, fitted) = measure(TRAIN_ROWS, REPEATS, || {
-        VotingRegressor::fit_bounded(&estimators, Some(&weights), parallel_fits, &x, &y)
-            .map_err(anyhow::Error::msg)
-    })?;
-
-    let (predict_phase, pred) = measure(TEST_ROWS, REPEATS, || {
-        fitted.predict(&test).map_err(anyhow::Error::msg)
-    })?;
 
     ensure!(
         pred.len() == serial_pred.len(),
