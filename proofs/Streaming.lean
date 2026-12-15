@@ -416,4 +416,30 @@ theorem sparse_untouched (row : List (Nat × Int)) (step : Int)
     rw [List.foldl_cons, ih _ absent.2]
     simp [absent.1]
 
+-- If a row uses each column at most once and the gradient step is fixed
+-- before writing, updating in place gives the same value as using the
+-- original weights at every stored position. Applies to dense rows too.
+theorem row_step_at (row : List (Nat × Int)) (step : Int)
+    (w : Nat → Int) (j : Nat) (v : Int)
+    (unique : (row.map Prod.fst).Nodup) (present : (j,v) ∈ row) :
+    (row.foldl (fun weights r k =>
+      if r.1 = k then weights k + step * r.2 else weights k) w) j = w j + step * v := by
+  induction row generalizing w with
+  | nil => simp at present
+  | cons head tail ih =>
+    simp only [List.map_cons, List.nodup_cons] at unique
+    rw [List.foldl_cons]
+    rcases List.mem_cons.mp present with here | later
+    · subst head
+      have absent : ∀ r ∈ tail, r.1 ≠ j := by
+        intro r hr eq
+        exact unique.1 (List.mem_map.mpr ⟨r, hr, eq⟩)
+      rw [sparse_untouched tail step _ j absent]
+      simp
+    · have other : head.1 ≠ j := by
+        intro eq
+        exact unique.1 (List.mem_map.mpr ⟨(j,v), later, eq.symm⟩)
+      rw [ih _ unique.2 later]
+      simp [other]
+
 end Streaming

@@ -1,12 +1,7 @@
 //! One online optimizer per response. Scaling the weight vector and
 //! averaging it both take constant work apart from the current row.
 use super::{LinearModel, SgdLoss, SgdOptions, SgdPenalty, SgdRate, SolverStop};
-use crate::{
-    Result, Vector,
-    csr::{CsrMatrix, Features},
-    logit::likelihood,
-    mt19937::Mt19937,
-};
+use crate::{Result, Vector, csr::Features, logit::likelihood, mt19937::Mt19937};
 
 const SPARSE_BIAS_RATE: f64 = 0.01;
 const GRADIENT_LIMIT: f64 = 1e12;
@@ -120,19 +115,17 @@ impl State {
 }
 
 impl super::SgdRegressorFit {
-    // With no penalty or averaging, a single CSR update leaves all absent
-    // coordinates unchanged. Return false *before writing anything* to use
-    // the transactional solver, including its validation and overflow errors.
-    pub(super) fn try_sparse_row(&mut self, x: &CsrMatrix, y: &Vector) -> bool {
+    // Return false *before writing anything* to use the general solver,
+    // including its validation and overflow errors.
+    pub(super) fn try_single_row(&mut self, x: Features<'_>, y: &Vector) -> bool {
         let cfg = self.config.options;
         let SgdRate::Constant(eta) = cfg.learning_rate else {
             return false;
         };
-        let model = &mut self.state.last;
         if self.config.loss != SgdLoss::SquaredError
             || cfg.penalty != SgdPenalty::None
             || cfg.average.is_some()
-            || x.shape() != (1, model.coef.len())
+            || x.shape() != (1, self.state.last.coef.len())
             || y.len() != 1
             || !y[0].is_finite()
             || self.state.seen == usize::MAX
@@ -140,34 +133,51 @@ impl super::SgdRegressorFit {
             return false;
         }
 
+        match x {
+            Features::Dense(row) => {
+                if row.iter().any(|v| !v.is_finite()) {
+                    return false;
+                }
+                self.single_step(|| row.iter().copied().enumerate(), y[0], eta, 1.)
+            }
+            Features::Sparse(row) => self.single_step(|| row.row(0), y[0], eta, SPARSE_BIAS_RATE),
+        }
+    }
+
+    fn single_step<I: Iterator<Item = (usize, f64)>>(
+        &mut self,
+        row: impl Fn() -> I,
+        target: f64,
+        eta: f64,
+        bias_rate: f64,
+    ) -> bool {
+        let model = &mut self.state.last;
         // The general solver checks the squared norm even with zero penalty.
         // At this conservative bound even 2^64 terms of size (2e100)^2
         // cannot overflow. Scan once, then maintain the bound on touched
         // coordinates. Extreme values still go through the general solver.
         const LIMIT: f64 = 1e100;
-        if !self.sparse_bounded && !model.coef.iter().all(|a| a.abs() <= LIMIT) {
+        if !self.coefficients_bounded && !model.coef.iter().all(|a| a.abs() <= LIMIT) {
             return false;
         }
-        let dot = x.row(0).fold(0., |d, (j, v)| d + model.coef[j] * v);
-        let (loss, gradient) = self.config.loss.step(y[0], dot + model.intercept);
+        let dot = row().fold(0., |d, (j, v)| d + model.coef[j] * v);
+        let (loss, gradient) = self.config.loss.step(target, dot + model.intercept);
         let step = eta * gradient.clamp(-GRADIENT_LIMIT, GRADIENT_LIMIT);
         let mut bias = model.intercept;
-        if cfg.fit_intercept {
-            bias += SPARSE_BIAS_RATE * step;
+        if self.config.options.fit_intercept {
+            bias += bias_rate * step;
         }
-        // CSR columns are distinct, so each candidate depends only on its
-        // old value. Preflight then recompute instead of cloning the vector.
+        // Dense and CSR rows both visit each column at most once. With a
+        // fixed step, every change depends only on its own old coefficient.
         if !loss.is_finite()
             || !step.is_finite()
             || !bias.is_finite()
-            || !x
-                .row(0)
-                .all(|(j, v)| (model.coef[j] + step * v).abs() <= LIMIT)
+            || !row().all(|(j, v)| (model.coef[j] + step * v).abs() <= LIMIT)
         {
             return false;
         }
         if step != 0. {
-            for (j, v) in x.row(0) {
+            for (j, v) in row() {
                 model.coef[j] += step * v;
             }
         }
@@ -175,7 +185,7 @@ impl super::SgdRegressorFit {
         self.state.seen += 1;
         self.state.iterations = 1;
         self.state.stop_reason = SolverStop::PartialFit;
-        self.sparse_bounded = true;
+        self.coefficients_bounded = true;
         true
     }
 }

@@ -39,6 +39,67 @@ fn streaming_predictions_match_averaged_batches_on_strided_rows() -> Result<()> 
 }
 
 #[test]
+fn dense_singletons_preserve_column_order_and_resume_after_errors() -> Result<()> {
+    // Positive stride two, reversed features and ordinary contiguous rows.
+    let storage = array![[1., 90., -2., 80., 3., 70.]];
+    let strided = storage.slice_move(ndarray::s![.., ..;2]);
+    let reversed = strided.clone().slice_move(ndarray::s![.., ..;-1]);
+    assert_eq!(strided.strides()[1], 2);
+    assert_eq!(reversed.strides()[1], -2);
+    let seed = array![[1., 4., 0.], [0., 3., 1.]];
+    let sparse = Features::from(&reversed).to_csr()?;
+    for fit_intercept in [false, true] {
+        let cfg = SGDRegressor {
+            options: SgdOptions {
+                penalty: SgdPenalty::None,
+                learning_rate: SgdRate::Constant(0.05),
+                fit_intercept,
+                shuffle: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut stream = cfg.partial_fit(&seed, &array![1., -2.], None)?;
+        let mut general = stream.clone();
+        for (x, label) in [
+            (Features::Dense(&strided), -0.75),
+            (Features::Sparse(&sparse), 1.),
+            (Features::Dense(&reversed), 5e13),
+            (Features::Dense(&array![[0., 0., 0.]]), -1.),
+        ] {
+            stream.partial_fit(x, &array![label], None)?;
+            // Unit weights keep the same gradient but use the full solver.
+            general.partial_fit(x, &array![label], Some(&array![1.]))?;
+            for (bad, y) in [
+                (array![[1., 2., f64::INFINITY]], 3.),
+                (array![[1., f64::NAN, 0.]], 1.),
+                (array![[1., 2.]], 1.),
+                (array![[1., 1., 1.]], f64::MAX),
+            ] {
+                assert!(stream.partial_fit(&bad, &array![y], None).is_err());
+            }
+            assert_eq!(stream.coef, general.coef);
+            assert_eq!(stream.intercept, general.intercept);
+            assert_eq!(stream.samples_seen(), general.samples_seen());
+            assert_eq!(stream.n_iter(), 1);
+            assert_eq!(stream.stop_reason(), SolverStop::PartialFit);
+        }
+        // The last coordinate overflows the norm after a valid first update.
+        // Choose fresh weights with a zero last slope to keep prediction finite.
+        let start = array![[1., 0., 0.]];
+        let mut fit = cfg.partial_fit(&start, &array![1.], None)?;
+        let huge = array![[2., 1., 1e200]];
+        assert!(fit.partial_fit(&huge, &array![4.], None).is_err());
+        fit.partial_fit(&start, &array![3.], None)?;
+        let batch = cfg.partial_fit(&array![[1., 0., 0.], [1., 0., 0.]], &array![1., 3.], None)?;
+        assert_eq!(fit.coef, batch.coef);
+        assert_eq!(fit.intercept, batch.intercept);
+        assert_eq!(fit.samples_seen(), 2);
+    }
+    Ok(())
+}
+
+#[test]
 fn single_sparse_steps_preserve_inactive_columns_and_match_the_ordered_batch() -> Result<()> {
     let offsets = [0, 2, 2, 4, 5, 7, 8];
     let ids = [1, 8, 2, 8, 1, 0, 4, 8];
