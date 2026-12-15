@@ -489,6 +489,28 @@ theorem equal_blend (p q y : Int) :
     2*((p-y)*(p-y) + (q-y)*(q-y)) - (p+q-2*y)*(p+q-2*y) = (p-q)*(p-q) := by
   grind
 
+-- Each row holds (recent, Gaussian, answer) with a common scale. Twice
+-- the Ridge cross product is the advantage of recent in squared loss.
+-- This gives a second way to reconstruct the numerator at a pause.
+theorem blend_loss_gap (rows : List (Int × Int × Int)) :
+    (rows.map fun (r,g,y) => (r-g)*(2*y-r-g)).sum =
+    (rows.map fun (_,g,y) => (g-y)*(g-y)).sum -
+      (rows.map fun (r,_,y) => (r-y)*(r-y)).sum := by
+  induction rows with
+  | nil => simp
+  | cons row rows ih =>
+    obtain ⟨r,g,y⟩ := row
+    simp only [List.map_cons, List.sum_cons]
+    grind
+
+-- Adding a suffix to a saved pair of sums is enough to recover the fit.
+-- Include the unit penalty once, not again at each process boundary.
+theorem blend_resume (past future : List (Int × Int)) (penalty : Int) :
+    let extend := fun (s : Int × Int) (rows : List (Int × Int)) =>
+      (s.1 + (rows.map fun (d,z) => d*z).sum, s.2 + (rows.map fun (d,_) => d*d).sum)
+    extend (extend (0, penalty) past) future = extend (0, penalty) (past ++ future) := by
+  simp [List.sum_append, Int.add_assoc]
+
 -- Shift the weight by 1/2. For each earlier answer, d is the difference
 -- of the forecasts and z the answer minus their midpoint. With denominators
 -- cleared, two sums determine the quadratic apart from a constant.

@@ -892,6 +892,14 @@ no intercept and a final clip. The [Lean identities](../../proofs/Streaming.lean
 `equal_blend`, `blend_quadratic` and `blend_minimum` concern past answers.
 They give no guarantee about future ones.
 
+There is another way to check the weight. Subtract the recent model's
+**total** Brier loss from GaussianNB's over the weight-training rows.
+Half that difference is `cross`: here `(0.04 − 0.64) / 2 = −0.30`.
+The separate score period starts later, so use the individual training
+answers rather than the displayed score averages. Across a restart the
+two sums continue, and the penalty is added just once. See `blend_loss_gap`
+and `blend_resume` in the same proof file.
+
 ```sh
 cargo xtask streams blend
 cargo xtask reference stream_reference
