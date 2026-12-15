@@ -108,6 +108,34 @@
           <p class="note">“Here” is one forecast. MAE averages absolute misses over all shared targets. RMSE gives large misses more weight. Lower is better for both.</p>
         </div>
       </div>
+      <details id="sensitivity-panel" hidden>
+        <summary>Could one half hour change the result?</summary>
+        <p>Leave one group of forecasts out of the score. Keep every prediction and every training update. A negative difference means the model beat the last reading on mean absolute error.</p>
+        <div class="controls">
+          <label>Compare with last reading
+            <select id="sensitivity-method">
+              <option value="online">Online SGD</option>
+              <option value="frozen">Frozen SGD</option>
+            </select>
+          </label>
+          <button type="button" id="sensitivity-jump">Largest change</button>
+        </div>
+        <p class="key"><b>Without this block</b> <i>All targets</i> <span>Tie</span></p>
+        <svg id="sensitivity-plot" role="img" aria-label="Mean absolute error difference when each half hour is omitted from scoring"></svg>
+        <div class="player">
+          <input id="sensitivity-index" type="range" min="1" max="1" value="1" aria-label="Half hour of forecast issues to omit">
+          <output id="sensitivity-position" for="sensitivity-index"></output>
+        </div>
+        <table>
+          <caption id="sensitivity-caption"></caption>
+          <thead><tr><th>Scored</th><th>Targets</th><th>Online Δ</th><th>Frozen Δ</th></tr></thead>
+          <tbody id="sensitivity-scores"></tbody>
+        </table>
+        <p id="sensitivity-answer" aria-live="polite"></p>
+        <p class="note">We explored this after seeing data. The range describes this recording, not uncertainty about future performance. Each remaining target counts once. Gaps in the orange line mean there was nothing to remove or nothing left to score.</p>
+        <p class="files"><a href="sensitivity.json" download>All half hours ↓</a> <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/122">Method ↗</a></p>
+        <pre><code>cargo xtask streams sensitivity</code></pre>
+      </details>
       <details id="split-panel" hidden>
         <summary>Would a different learning rate help later?</summary>
         <p>We replayed two possible learning rates on the same stream. A higher rate gives the newest error more influence. Choose using only early answers, then test on forecasts issued after that choice. Both models keep learning.</p>
@@ -818,6 +846,7 @@ cargo xtask streams compare docs/streams/borrowed-before.json docs/streams/borro
 cargo xtask streams replay docs/streams/capture
 cargo xtask streams view docs/streams/capture --output target/replay.html
 cargo xtask streams holdout
+cargo xtask streams sensitivity
 cargo xtask streams traffic
 cargo xtask streams horizon
 cargo xtask streams intervals

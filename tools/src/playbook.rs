@@ -467,6 +467,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             };
             const json = async path => (await fetch(path)).json();
             const data = await json('timeline.json');
+            const sensitivity = await json('sensitivity.json');
             const holdout = await json('holdout.json');
             const traffic = await json('traffic.json');
             const horizon = await json('horizon.json');
@@ -478,6 +479,41 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             const blend = await json('blend.json');
             for (const feed of ['weather','traffic','bikes']) {
                 select('feed', feed);
+                el('sensitivity-panel').open = true;
+                const omissions = sensitivity.feeds[feed];
+                if (+el('sensitivity-index').max !== omissions.blocks.length)
+                    throw Error('missing half hours '+feed);
+                for (const key of ['online','frozen']) {
+                    select('sensitivity-method',key);
+                    let best = -1, max = -1;
+                    for(const [index,block] of omissions.blocks.entries()) {
+                        move('sensitivity-index',index+1);
+                        const table = el('sensitivity-scores').rows;
+                        const keep = data[feed].filter(p=>p.issue_minute<block.from_minute || p.issue_minute>=block.until_minute);
+                        const read = table[2].cells[key==='online'?2:3].textContent;
+                        const omitted = data[feed].length-keep.length;
+                        if(+table[1].cells[1].textContent!==omitted || +table[2].cells[1].textContent!==keep.length ||
+                           el('sensitivity-position').value!==`Min ${block.from_minute}–${block.until_minute-1}` ||
+                           document.documentElement.scrollWidth>innerWidth)
+                            throw Error('wrong omission, count or layout '+feed+' '+index);
+                        if(!keep.length) {
+                            if(read!=='—') throw Error('empty remainder received a score');
+                            continue;
+                        }
+                        const score = keep.reduce((sum,p)=>sum+Math.abs(p[key]-p.observed)-Math.abs(p.persistence-p.observed),0)/keep.length;
+                        if(!(Math.abs(+read-score)<=0.000000501))
+                            throw Error('wrong retained MAE difference '+feed+' '+index);
+                        const change = Math.abs(block.without[key]-omissions.all[key]);
+                        if(omitted && change>max) {max=change;best=index;}
+                    }
+                    if (best>=0) {
+                        el('sensitivity-jump').click();
+                        if (+el('sensitivity-index').value!==best+1 ||
+                            !el('sensitivity-answer').textContent.includes(`${omissions[key].reversals} of ${omissions[key].omissions}`))
+                            throw Error('wrong largest half-hour change '+feed+' '+key);
+                        checkPlot('sensitivity-plot',3);
+                    }
+                }
                 el('band-panel').open = true;
                 el('endpoint-panel').open = true;
                 const q = bands.feeds[feed];
@@ -1109,6 +1145,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "el('feed').value='traffic'; el('feed').dispatchEvent(new Event('change')); return true",
     )?;
     let downloads = [
+        "sensitivity.json",
         "traffic.json",
         "horizon.json",
         "intervals.json",
@@ -1177,7 +1214,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         );
     }
     println!(
-        "Verified three replays, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, Ridge blend, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
+        "Verified three replays, half-hour omissions, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, Ridge blend, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
         downloads.len()
     );
     Ok(())

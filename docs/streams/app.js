@@ -447,6 +447,64 @@ function blendStudy(study, feed) {
   return draw;
 }
 
+function sensitivityStudy(study, report) {
+  const data = study.feeds[report.feed];
+  const {all, blocks} = data;
+  const slider = el('sensitivity-index'), method = el('sensitivity-method');
+  const jump = el('sensitivity-jump');
+  const format = v => v == null ? '—' : number(v, 6);
+  const label = b => `${b.from_minute}–${b.until_minute - 1}`;
+  const eligible = b => b.alone.targets > 0 && b.without.targets > 0;
+  slider.max = blocks.length;
+  slider.value = Math.max(1, blocks.findIndex(eligible) + 1);
+  slider.disabled = blocks.length < 2;
+  function draw() {
+    if (!el('sensitivity-panel').open) return;
+    const key = method.value;
+    chart('sensitivity-plot', blocks.map(b => b.from_minute), [
+      blocks.map(b => eligible(b) ? b.without[key] : null),
+      blocks.map(() => all[key]), blocks.map(() => 0)
+    ], {label:m => `Min ${m}`, cursor:+slider.value-1});
+  }
+  function show() {
+    const b = blocks[+slider.value-1], key = method.value, range = data[key];
+    text('sensitivity-position', `Min ${label(b)}`);
+    slider.setAttribute('aria-valuetext', `Issues in minutes ${label(b)}`);
+    text('sensitivity-caption', `Model MAE minus last reading MAE · ${report.unit}`);
+    el('sensitivity-scores').replaceChildren();
+    for (const [name, value] of [['All', all], ['This block', b.alone], ['Rest', b.without]]) {
+      row('sensitivity-scores', [name, value.targets, format(value.online), format(value.frozen)], value === b.without);
+    }
+    let answer = 'No shared targets in this block.';
+    if (b.alone.targets) {
+      if (!b.without.targets) answer = 'No shared targets would remain.';
+      else if (b.without[key] * all[key] < 0) answer = 'Omitting this block reverses the result.';
+      else if (!b.without[key] || !all[key]) answer = 'At least one comparison is a tie.';
+      else answer = 'The same forecast still has lower MAE.';
+    }
+    const span = range ? ` Range after omissions: ${format(range.min)} to ${format(range.max)} ${report.unit}. ${range.reversals} of ${range.omissions} omissions reversed the sign.` : '';
+    text('sensitivity-answer', `${methods[key]} vs last reading. ${answer}${span}`);
+    draw();
+  }
+  function select() {
+    const key = method.value;
+    let largest = -1, index = 0;
+    blocks.forEach((b, i) => {
+      if (!eligible(b)) return;
+      const change = Math.abs(b.without[key] - all[key]);
+      if (change > largest) { largest = change; index = i; }
+    });
+    jump.disabled = largest < 0;
+    jump.onclick = () => { slider.value = index + 1; show(); };
+    show();
+  }
+  slider.oninput = show;
+  method.onchange = select;
+  el('sensitivity-panel').ontoggle = draw;
+  select();
+  return draw;
+}
+
 function holdoutStudy(panel, holdout, report) {
   const split = holdout.feeds[report.feed];
   if (!split.later) throw Error('No later targets for this source');
@@ -1158,6 +1216,8 @@ function study(id, paths, mount, available) {
 function optionalStudies(reports) {
   const feed = () => el('feed').value;
   const all = () => true, transport = f => f !== 'weather';
+  study('sensitivity-panel', ['sensitivity.json'], data =>
+    sensitivityStudy(data, reports.find(r => r.feed === feed())), all);
   for (const key of ['split', 'change', 'warning']) {
     study(key+'-panel', ['holdout.json'], data =>
       holdoutStudy(key, data, reports.find(r => r.feed === feed())), all);

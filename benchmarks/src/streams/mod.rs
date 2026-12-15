@@ -89,6 +89,15 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Keep every forecast fixed and leave one half hour of issues out of the score.
+    Sensitivity {
+        /// A completed capture or immutable preview directory.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// Write the paired scores and omission ranges to a new JSON file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Compare a five-minute traffic feature with the original forecasts offline.
     Traffic {
         /// A completed capture or immutable preview.
@@ -327,6 +336,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             prefix_minutes,
             output,
         } => replay::holdout::run(&directory, prefix_minutes, output.as_deref()),
+        Command::Sensitivity { directory, output } => {
+            replay::sensitivity::run(&directory, output.as_deref())
+        }
         Command::Traffic {
             directory,
             from_minute,

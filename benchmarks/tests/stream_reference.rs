@@ -16,6 +16,8 @@ mod delivery;
 mod horizon;
 #[path = "stream_reference/intervals.rs"]
 mod intervals;
+#[path = "stream_reference/sensitivity.rs"]
+mod sensitivity;
 #[path = "stream_reference/sparse.rs"]
 mod sparse;
 #[path = "stream_reference/traffic.rs"]
@@ -338,6 +340,18 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
     let reports: Vec<serde_json::Value> =
         serde_json::from_slice(&fs::read(capture.join("report.json"))?).unwrap();
     let split_file = results.join("holdout.json");
+    let sensitivity_file = results.join("sensitivity.json");
+    let sensitivity: Option<serde_json::Value> =
+        if preview.is_none() || sensitivity_file.try_exists()? {
+            let study: serde_json::Value =
+                serde_json::from_slice(&fs::read(sensitivity_file)?).unwrap();
+            assert_eq!(study["minutes"], polls.last().unwrap().minute + 1);
+            assert_eq!(study["eta"], 0.05);
+            assert_eq!(study["block_minutes"], 30);
+            Some(study)
+        } else {
+            None
+        };
     let interval_file = results.join("intervals.json");
     let endpoint_file = results.join("endpoints.json");
     let endpoints: Option<serde_json::Value> = if preview.is_none() || endpoint_file.try_exists()? {
@@ -381,6 +395,7 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
             let mut faster = Reference::new(py, 0.1)?;
             let mut split = Split::default();
             let mut answers = vec![];
+            let mut scored = vec![];
             let mut segment: Vec<Example> = vec![];
             let mut accepted = 0;
             let mut compared = 0;
@@ -418,6 +433,11 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
                     if let Some(fixed) = p.frozen {
                         split.record(p, poll, r);
                         answers.push(intervals::Answer::new(p, poll.received_ms, r.value));
+                        scored.push(sensitivity::Row {
+                            issue_minute: p.minute,
+                            observed: r.value,
+                            predictions: [p.online, fixed, p.level],
+                        });
                         for (i, v) in [p.online, fixed, p.level].into_iter().enumerate() {
                             absolute[i] += (v - r.value).abs();
                             squares[i] += (v - r.value).powi(2);
@@ -459,6 +479,14 @@ fn recorded_forecasts_and_delayed_updates() -> PyResult<()> {
                 });
             }
             let report = reports.iter().find(|r| r["feed"] == feed).unwrap();
+            if let Some(saved) = &sensitivity {
+                sensitivity::check(
+                    py,
+                    &scored,
+                    &saved["feeds"][feed],
+                    polls.last().unwrap().minute + 1,
+                )?;
+            }
             if let Some(saved) = &intervals {
                 intervals::check(
                     py,

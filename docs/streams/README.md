@@ -483,12 +483,14 @@ cargo xtask streams compare docs/streams/before.json docs/streams/after.json --r
 cargo xtask streams pairs docs/streams/paired.json
 cargo xtask streams sparse
 cargo xtask streams holdout
+cargo xtask streams sensitivity
 cargo xtask streams traffic
 cargo xtask streams horizon
 cargo xtask streams intervals
 cargo xtask streams changes
 cargo xtask streams recent
 cargo xtask streams gaussian
+cargo xtask streams blend
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`
@@ -525,6 +527,48 @@ For example, three unchanged readings with misses 0, 1 and 2 contribute
 `3 / 4 = 0.75` to MAE if there are four targets. The fourth reading changed
 and its miss was 4. The total MAE is `0.75 + 1 = 1.75`. The two group
 averages, 1 and 4, have different denominators.
+
+### Could one half hour change the result?
+
+Imagine that the model beats the last reading by one unit on each of
+three targets. In the next half hour it loses by four on a single target.
+Overall it loses by `(−1 − 1 − 1 + 4) / 4 = 0.25`. Take just the last
+target out of the score and it wins by one. Averaging the two half-hour
+means would give `1.5`, which weights that single target like the other
+three combined.
+
+Try [moving the half-hour slider](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#sensitivity-panel).
+This [retrospective check](https://github.com/dmoliveira/scikit-learn-in-rust/issues/122)
+uses every shared target of the original rate-0.05 forecast. Compare the
+online and frozen models separately with the last reading. For each
+target subtract the last reading's absolute error from the model's.
+Group by **issue minute** in blocks 0–29, 30–59, and so on. Keep all
+training updates in place. Removing observations before training would
+change later predictions too.
+
+- **All** averages the signed differences across targets. Negative
+  favors the model.
+- **This block** averages only issues in that half hour, even when the
+  answers arrived later. A dash means there were no shared targets.
+- **Rest** averages everything outside the chosen block. The range and
+  reversal count use only blocks with targets both inside and outside.
+  A tie on either side is not a reversal.
+
+For example, [through minute 512](https://github.com/dmoliveira/scikit-learn-in-rust/issues/122)
+the traffic model lost by 0.046490 vehicles/hour across 325 targets.
+Leaving out the 18 issues scored from minutes 360–389 changed that to
+**−0.054886**. Leaving out the *next* block instead gave **+0.329436**.
+We had already seen much of this sample when we chose this exercise.
+Adjacent errors can be related, and the remaining sets largely overlap.
+The [range](sensitivity.json) is neither a confidence interval nor a reason
+to discard a difficult period.
+
+The [Rust implementation](../../benchmarks/src/streams/replay/sensitivity.rs)
+adds each block's preceding and following totals, in linear time. A
+[separate check](../../benchmarks/tests/stream_reference/sensitivity.rs)
+filters the independent predictions for each omission and asks scikit-learn
+for the three MAEs again. See `omission_total` and `omission_reversal`
+in [Lean](../../proofs/Streaming.lean).
 
 ### How much warning was left?
 
@@ -1069,7 +1113,8 @@ cargo test --locked -p sklearn-bench --bin sklearn-bench streams::
 [manifest](capture/manifest.json), validates poll order and reconstructs
 all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
-[rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
+[rate choices](holdout.json), [half-hour omissions](sensitivity.json),
+[traffic experiment](traffic.json), [five-minute warning](horizon.json),
 [forecast bands](intervals.json), [endpoint losses](endpoints.json), [change probabilities](changes.json),
 [recent histories](recent.json), [Gaussian change probabilities](gaussian.json), [Ridge weights](blend.json),
 [drift windows](drift.json), [repeated draws](drift-seeds.json),
@@ -1765,6 +1810,7 @@ pick individual studies as they become available:
 
 ```sh
 cargo xtask streams holdout target/streams/preview --output target/streams/preview/holdout.json
+cargo xtask streams sensitivity target/streams/preview --output target/streams/preview/sensitivity.json
 cargo xtask streams traffic target/streams/preview --output target/streams/preview/traffic.json
 cargo xtask streams horizon target/streams/preview --output target/streams/preview/horizon.json
 cargo xtask streams intervals target/streams/preview --output target/streams/preview/intervals.json

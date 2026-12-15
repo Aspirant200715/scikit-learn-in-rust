@@ -18,6 +18,7 @@ pub(super) mod changes;
 pub(super) mod holdout;
 pub(super) mod horizon;
 pub(super) mod intervals;
+pub(super) mod sensitivity;
 pub(super) mod traffic;
 
 pub(super) fn events(dir: &Path) -> Result<Vec<u8>> {

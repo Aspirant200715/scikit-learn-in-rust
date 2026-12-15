@@ -73,6 +73,14 @@ pub(super) fn archive(root: &Path) -> Result<()> {
         agrees(&serde_json::to_value(blend)?, &saved),
         "stale probability blend"
     );
+    let saved = serde_json::from_slice(&read_bounded(&root.join("sensitivity.json"), 128 * 1024)?)?;
+    ensure!(
+        agrees(
+            &serde_json::to_value(replay::sensitivity::evaluate(&input))?,
+            &saved
+        ),
+        "stale half-hour score sensitivity"
+    );
     for (path, result) in [
         (
             root.join("drift.json"),

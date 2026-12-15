@@ -398,6 +398,23 @@ theorem forecast_group_cost {Row : Type} (rows : List Row)
   | cons r rows ih =>
     by_cases h : last r = observed r <;> simp [h] <;> omega
 
+-- Scores refer to fixed forecasts. Removing an issue block removes exactly
+-- its paired losses; it does not replay training without those observations.
+theorem omission_total {Row : Type} (rows : List Row) (inside : Row → Bool)
+    (delta : Row → Int) :
+    ((rows.filter fun r => !(inside r)).map delta).sum =
+      (rows.map delta).sum - ((rows.filter inside).map delta).sum := by
+  induction rows with
+  | nil => simp
+  | cons r rows ih =>
+    cases h : inside r <;> simp [h] <;> omega
+
+-- Both means have positive denominators. A tie on either side is not
+-- a reversal. The block must exceed the entire margin in its direction.
+theorem omission_reversal (total block : Int) :
+    ((total < 0 ∧ 0 < total - block) ∨ (0 < total ∧ total - block < 0)) ↔
+    ((block < total ∧ total < 0) ∨ (0 < total ∧ total < block)) := by omega
+
 -- Pruning history at the oldest admissible traffic reading (300 + 90
 -- seconds ago) preserves every later candidate, including its order.
 theorem lookback_pruning (times : List Int) (now next : Int) (advances : now ≤ next) :

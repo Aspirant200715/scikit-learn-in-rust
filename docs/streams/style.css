@@ -109,6 +109,8 @@ div[data-study]:not([data-study=ready]){min-height:20rem}
 @media(prefers-reduced-motion:no-preference){#recent-history span:last-child{animation:grow .25s ease-out}}
 #gaussian-panel .player,#clues,#blend-panel .player,#blend-plot{max-width:700px}
 #blend-scores{font-variant-numeric:tabular-nums}
+#sensitivity-panel .controls,#sensitivity-panel .player,#sensitivity-plot{max-width:700px}
+#sensitivity-panel .controls{align-items:end}
 #clues div{display:grid;grid-template-columns:6ch 1fr 7ch;gap:10px;align-items:center;font:14px/2 var(--mono)}
 #clues span{background:var(--orange);height:10px}
 #clues div+div span{background:var(--mint)}
