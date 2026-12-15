@@ -681,6 +681,16 @@
           "status": "passed",
           "test": "averaged_binary_and_multiclass_predictions_before_each_update",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference online_class_updates_reference",
+          "date": "2026-12-15",
+          "options": "Six nine-row streams, two and three classes. Six strided singleton updates around a weighted three-row batch. Compare class order, clocks, coefficients and intercepts at 42 boundaries for log loss with and without intercept, plus modified Huber with intercept.",
+          "report": "docs/reliability/runs/online-2026-12-15.txt",
+          "samples": 54,
+          "status": "passed",
+          "test": "borrowed_updates_around_a_weighted_batch",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "linear_model",
@@ -688,7 +698,9 @@
       "tests": [
         "benchmarks/tests/solver_reference.rs",
         "benchmarks/tests/online_classifier_reference.rs",
-        "tests/online_classifier.rs"
+        "benchmarks/tests/online_class_updates_reference.rs",
+        "tests/online_classifier.rs",
+        "tests/online_class_updates.rs"
       ],
       "theorems": [
         {
@@ -1327,6 +1339,16 @@
           "status": "passed",
           "test": "transform_before_each_update_through_a_level_shift",
           "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        },
+        {
+          "command": "cargo xtask reference online_rebase_reference",
+          "date": "2026-12-15",
+          "options": "Six training rows, three features. At each of eight scaler updates, compare four probes against a frozen linear fit, using both Rust and scikit-learn standardized inputs. Prediction snapshots only.",
+          "report": "docs/reliability/runs/online-2026-12-15.txt",
+          "samples": 32,
+          "status": "passed",
+          "test": "rebased_snapshots_match_frozen_raw_predictions_through_drift",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
         }
       ],
       "module": "preprocessing",
@@ -1337,13 +1359,20 @@
       "tests": [
         "tests/checkpoints.rs",
         "tests/online_scaler.rs",
-        "benchmarks/tests/online_scaler_reference.rs"
+        "tests/online_rebase.rs",
+        "benchmarks/tests/online_scaler_reference.rs",
+        "benchmarks/tests/online_rebase_reference.rs"
       ],
       "theorems": [
         {
           "name": "centered_split",
           "path": "proofs/Streaming.lean",
           "scope": "Centered cross-products decompose across a split with fixed centers."
+        },
+        {
+          "name": "rebase_coordinate",
+          "path": "proofs/Streaming.lean",
+          "scope": "A change in a feature’s center and scale preserves its linear prediction with the corresponding coefficient and intercept change, after clearing denominators."
         }
       ]
     },

@@ -12,11 +12,15 @@ sensor, a label or the rest of a batch.
 RAYON_NUM_THREADS=1 cargo run --locked --release --example profile_online_classifier
 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_scaler
 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_scores
+RAYON_NUM_THREADS=1 cargo run --locked --release --example online_class_updates
+RAYON_NUM_THREADS=1 cargo run --locked --release --example online_rebase
+RAYON_NUM_THREADS=1 cargo run --locked --release --example online_probability
 ```
 
 Measured on 15 December 2026, Apple M5 Pro, macOS 26.4.1 arm64, Rust
-1.100.1 release, one Rayon thread. [Build and harness](https://github.com/dmoliveira/scikit-learn-in-rust/commit/06b74e2).
-Each path first runs untimed correctness checks. Start each measured
+1.100.1 release, one Rayon thread. [First three examples](https://github.com/dmoliveira/scikit-learn-in-rust/commit/06b74e2) ·
+[remaining examples](https://github.com/dmoliveira/scikit-learn-in-rust/commit/d6569ab).
+For each paired comparison, first run correctness checks. Start each measured
 trial with the same inputs and state. Alternate A/B and B/A eight times
 in total, interleaving eight controls running B twice. Balance which pair
 runs first. Each cell under A and B is the median trial time in **ns per
@@ -112,6 +116,92 @@ loader checks that the two counts for each label sum to at most the total
 mistakes. [`one_label_errors`](../../proofs/Streaming.lean) proves the
 bound for any ordered list of actual and predicted labels.
 
+## 4. Learn from the answer
+
+Declare the full list of possible labels, even if the first row only
+shows one of them. On a continuing `partial_fit_one`, one binary model
+or all the one-vs-rest models need updating. With constant-rate log loss,
+unit weights, no averaging and no penalty, Rust checks every proposed
+change before writing any of them. An error in the last class cannot leave
+the first one half a step ahead. Small class sets keep the temporary
+steps on the stack. Initialization, extreme values and other configurations
+use the general solver.
+
+The first row initializes the classifier. Then replay **2,048** prebuilt
+rows at rate 0.05 with intercept. A calls the general `partial_fit` on
+each singleton. B borrows each row and label. Every measured replay
+reproduced the general solver’s exact class order, weights, intercepts,
+sample and iteration counts and stopping reason. B finished faster in all
+eight pairs for every configuration.
+
+| Seed · features · classes | A | B | Throughput ratio [Q1, Q3] | B/B control [Q1, Q3] |
+|---|---:|---:|---:|---:|
+| 42 · 8 · 2 | 226.98 | 38.70 | 5.879 [5.590, 6.022] | 1.003 [0.991, 1.030] |
+| 42 · 8 · 7 | 6,215.83 | 191.67 | 32.260 [31.582, 32.852] | 1.000 [0.978, 1.023] |
+| 42 · 128 · 2 | 665.25 | 243.25 | 2.713 [2.683, 2.834] | 1.008 [0.989, 1.022] |
+| 42 · 128 · 7 | 9,175.52 | 1,618.03 | 5.627 [5.191, 5.693] | 0.999 [0.956, 1.025] |
+| 73 · 8 · 2 | 213.43 | 40.73 | 5.251 [5.077, 5.361] | 1.009 [0.970, 1.039] |
+| 73 · 8 · 7 | 6,749.40 | 197.00 | 33.840 [32.914, 35.234] | 1.034 [0.996, 1.074] |
+| 73 · 128 · 2 | 634.79 | 230.09 | 2.743 [2.713, 2.780] | 1.001 [0.983, 1.035] |
+| 73 · 128 · 7 | 7,834.32 | 1,592.35 | 4.923 [4.741, 5.184] | 1.009 [0.987, 1.025] |
+
+The largest differences occur with seven very short models. The general
+path sets up a parallel iterator and constructs replacement state for each
+call. The borrowed path updates fitted storage directly. The comparison
+includes all of those differences; it cannot isolate the cost of an
+allocation or predict speed on a large multi-row batch.
+
+## 5. Keep the same prediction when units change
+
+Take `b + w(x − m)/s`, and now standardize with mean `n` and scale `t`.
+Substitute `x = n + t z` and regroup. The coefficient becomes `w t/s`;
+add `w(n − m)/s` to the intercept for this coordinate. The
+[Lean calculation](../../proofs/Streaming.lean) `rebase_coordinate`
+clears the denominators to check the identity in exact arithmetic.
+Constant columns use unit scale.
+
+```rust
+let mut next = scaler.clone();
+next.partial_fit_one(&row)?;
+let converted = scaler.rebase_linear_model(&model, &next)?;
+```
+
+After five changes to the scaler, applying the old coefficients in the
+new units moved predictions by up to **36.691052** on a held-out 21 × 21
+grid. Converting the snapshot after each change reduced the largest
+difference from the original prediction to **1.421 × 10⁻¹⁴**. This
+preserves a prediction function. Future gradient steps depend on the
+units and can still diverge.
+
+For conversion alone, including allocating and dropping the snapshot,
+the median of nine runs was 31.6 ns [30.8, 31.6] at eight features
+(131,072 conversions per run), and 11,974.9 ns [11,969.6, 12,023.6]
+at 4,096 features (256 per run). No scaler updates were timed.
+
+## 6. The same decisions, different risks
+
+On eight questions the same six decisions are correct. If every decision
+has confidence 75%, the mean squared probability error is **0.1875**.
+At 99% confidence it rises to **0.2451**. We saved very little on the
+six correct predictions, and paid more for the two mistakes. A reliability
+diagram for the second case shows 1% predicted against 25% observed in
+one group and 99% predicted against 75% observed in the other.
+
+`BinaryCalibration` tracks the original binary Brier loss independently
+of the diagram. It keeps a count, positive count and compensated probability
+sum in each uniform bin. Exact boundary ties go to the lower bin. Empty
+bins have no mean. [`brier_bin_pair`](../../proofs/Streaming.lean)
+shows why even two errors from one bin can contain variation that the
+group means lose.
+
+Replay 4,096 prepared rows 64 times with 20 bins (seed 83). Each
+trial reproduced the count, Brier score and all 20 bin summaries.
+
+| Probability updates | A | B | Throughput ratio [Q1, Q3] | B faster |
+|---|---:|---:|---:|---:|
+| Scalar → batch | 5.84 | 3.97 | 1.458 [1.440, 1.469] | 8/8 |
+| Batch → batch | 3.93 | 3.92 | 0.995 [0.984, 1.004] | 3/8 |
+
 ## Independent checks
 
 ```sh
@@ -119,6 +209,10 @@ cargo test --locked --features serde --test online_classifier --test online_scal
 cargo xtask reference online_classifier_reference
 cargo xtask reference online_scaler_reference
 cargo xtask reference online_scores_reference
+cargo test --locked --features serde --test online_class_updates --test online_rebase --test online_probability
+cargo xtask reference online_class_updates_reference
+cargo xtask reference online_rebase_reference
+cargo xtask reference online_probability_reference
 ```
 
 The [recorded checks](../reliability/runs/online-2026-12-15.txt) use
@@ -129,3 +223,11 @@ two imbalanced 697-row streams. The latter reload Rust state before
 checking per-class precision, recall, F1, support, aggregate F1 and
 accuracy. These check numerical agreement on specific cases, separately
 from the timings.
+
+The remaining checks compare ordered classifier updates at 42 boundaries
+across six streams with a weighted batch in the middle. Four held-out
+probes at each of eight scaler updates agree with a frozen scikit-learn
+regression, using both implementations’ transformed coordinates. For the
+probability check, compare three 503-row streams after 6, 57, 60 and 503
+answers. Use 10, 7 and 49 bins, including empty bins, exact boundaries
+and the representable values directly on either side.
