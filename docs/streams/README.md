@@ -579,6 +579,19 @@ tests the score implementation without changing the comparison.
 See `rolling_at_issue` and `recent_change_update` in the
 [Lean checks](../../proofs/Streaming.lean).
 
+Try the [probabilities we posted](https://github.com/dmoliveira/scikit-learn-in-rust/issues/93#issuecomment-7723114572)
+before the first two answers arrived. At minute 420 we had 31 changes
+in the last 32 traffic readings and four for bikes. The next traffic
+measurement rose from **888 to 900** vehicles/hour, so the recent forecast
+cost `(1 − 32/34)² ≈ 0.00346`. Available bikes stayed at **1,055**. Here
+the cost was `(5/34)² ≈ 0.02163`. These are individual answers, not the
+comparison across all three hours.
+
+```sh
+cargo ml changes docs/streams/series/traffic.csv --target vehicles_per_hour --level-scale 6000 --change-scale 120 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 280 --recent
+cargo ml changes docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 421 --recent
+```
+
 ### Can a repeated clue make us too confident?
 
 Suppose both outcomes start equally likely. A clue occurs four times as
