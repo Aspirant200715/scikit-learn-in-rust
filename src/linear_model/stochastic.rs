@@ -8,6 +8,8 @@ use crate::{
 use ndarray::{ArrayView1, ArrayViewMut1, linalg::general_mat_vec_mul};
 use rayon::prelude::*;
 
+#[cfg(feature = "serde")]
+mod checkpoint;
 mod optimizer;
 use optimizer::{Solver, State, seed};
 
@@ -284,17 +286,25 @@ impl SgdRegressorFit {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SgdClassWeight {
     #[default]
     Uniform,
     Balanced,
     /// Positive-class multipliers in sorted class order. Binary models
     /// also use the negative class multiplier.
-    Values(Vec<f64>),
+    Values(
+        #[cfg_attr(feature = "serde", serde(deserialize_with = "checkpoint::weights"))] Vec<f64>,
+    ),
 }
 
-#[derive(Clone, Debug)]
+fn valid_class_weights(values: &[f64]) -> bool {
+    values.len() >= 2 && values.iter().all(|a| a.is_finite() && *a >= 0.)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct SGDClassifier {
     pub loss: SgdLoss,
     pub class_weight: SgdClassWeight,
@@ -311,7 +321,11 @@ impl Default for SGDClassifier {
     }
 }
 
+/// With `serde`, a snapshot retains the sorted class vocabulary and every
+/// binary solver's last iterate, optional average and learning clock.
+/// Resume with the same feature order.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct SgdClassifierFit {
     config: SGDClassifier,
     classes: Vec<usize>,
@@ -399,11 +413,7 @@ impl SGDClassifier {
                 .iter()
                 .map(|&n| y.len() as f64 / k as f64 / n as f64)
                 .collect(),
-            SgdClassWeight::Values(v)
-                if v.len() == k && v.iter().all(|a| a.is_finite() && *a >= 0.) =>
-            {
-                v.clone()
-            }
+            SgdClassWeight::Values(v) if v.len() == k && valid_class_weights(v) => v.clone(),
             _ => return Err("expected one finite nonnegative weight per class"),
         };
         let solver = Solver {
@@ -457,6 +467,11 @@ impl SGDClassifier {
 }
 
 impl SgdClassifierFit {
+    /// Settings used for the initial fit and subsequent online updates.
+    pub fn config(&self) -> &SGDClassifier {
+        &self.config
+    }
+
     /// Learn one dense observation with unit sample weight. A rejected row
     /// leaves all class models and their sample counts intact.
     ///

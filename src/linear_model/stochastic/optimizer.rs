@@ -115,7 +115,7 @@ fn shuffle(order: &mut [usize], seed: u32) {
 pub(super) struct State {
     last: LinearModel,
     mean: Option<LinearModel>,
-    averaged: usize,
+    pub(super) averaged: usize,
     pub iterations: usize,
     pub stop_reason: SolverStop,
     pub seen: usize,
@@ -124,6 +124,40 @@ pub(super) struct State {
 impl State {
     pub fn model(&self) -> &LinearModel {
         self.mean.as_ref().unwrap_or(&self.last)
+    }
+
+    // Call after validating the options, including the one-based average start.
+    #[cfg(feature = "serde")]
+    pub(super) fn valid_snapshot(&self, cfg: SgdOptions, width: usize) -> bool {
+        let valid = |m: &LinearModel| {
+            m.coef.len() == width
+                && m.coef.iter().all(|v| v.is_finite())
+                && m.intercept.is_finite()
+                && (cfg.fit_intercept || m.intercept == 0.)
+        };
+        let it = self.iterations;
+        let stop_ok = match self.stop_reason {
+            SolverStop::PartialFit => it == 1,
+            SolverStop::FixedEpochs => cfg.tol.is_none() && it == cfg.max_iter,
+            SolverStop::IterationLimit => cfg.tol.is_some() && it == cfg.max_iter,
+            SolverStop::Converged => cfg.tol.is_some() && it > cfg.n_iter_no_change,
+            _ => false,
+        };
+        let limit = cfg
+            .average
+            .map_or(0, |start| self.seen.saturating_sub(start - 1));
+        // PA-I may skip zero-norm rows. They count towards the public sample
+        // clock but do not add an iterate to the running average.
+        width > 0
+            && valid(&self.last)
+            && stop_ok
+            && (1..=cfg.max_iter).contains(&it)
+            && self.seen >= it
+            && self.seen.is_multiple_of(it)
+            && self.averaged <= limit
+            && (matches!(cfg.learning_rate, SgdRate::Pa1(_)) || self.averaged == limit)
+            && (self.averaged > 0) == self.mean.is_some()
+            && self.mean.as_ref().is_none_or(valid)
     }
 }
 
@@ -140,37 +174,7 @@ impl<'de> serde::Deserialize<'de> for super::SgdRegressorFit {
         let Snapshot { config, state } = Snapshot::deserialize(d)?;
         let cfg = config.options;
         cfg.validate(config.loss, false).map_err(D::Error::custom)?;
-        let width = state.last.coef.len();
-        let valid = |m: &LinearModel| {
-            m.coef.len() == width
-                && m.coef.iter().all(|v| v.is_finite())
-                && m.intercept.is_finite()
-                && (cfg.fit_intercept || m.intercept == 0.)
-        };
-        let it = state.iterations;
-        let stop_ok = match state.stop_reason {
-            SolverStop::PartialFit => it == 1,
-            SolverStop::FixedEpochs => cfg.tol.is_none() && it == cfg.max_iter,
-            SolverStop::IterationLimit => cfg.tol.is_some() && it == cfg.max_iter,
-            SolverStop::Converged => cfg.tol.is_some() && it > cfg.n_iter_no_change,
-            _ => false,
-        };
-        let limit = cfg
-            .average
-            .map_or(0, |start| state.seen.saturating_sub(start - 1));
-        // PA-I may skip zero-norm rows. They count towards the public sample
-        // clock but do not add an iterate to the running average.
-        if width == 0
-            || !valid(&state.last)
-            || !stop_ok
-            || !(1..=cfg.max_iter).contains(&it)
-            || state.seen < it
-            || !state.seen.is_multiple_of(it)
-            || state.averaged > limit
-            || (!matches!(cfg.learning_rate, SgdRate::Pa1(_)) && state.averaged != limit)
-            || (state.averaged > 0) != state.mean.is_some()
-            || state.mean.as_ref().is_some_and(|m| !valid(m))
-        {
+        if !state.valid_snapshot(cfg, state.last.coef.len()) {
             return Err(D::Error::custom("invalid fitted SGD regression state"));
         }
         // Recheck the coefficient bound before the first in-place update.
