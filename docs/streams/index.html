@@ -316,6 +316,7 @@ cargo xtask streams intervals</code></pre>
       <div class="tag">02 / Controlled experiment · synthetic data</div>
       <h2 id="drift-title">What if the rule <em>flips?</em></h2>
       <p>Keep drawing the same kinds of inputs. After row 1,024, change the first coefficient from +2 to −2. This is <b>concept drift</b>: the same features now imply a different answer. The learner gets no warning.</p>
+      <div id="drift-example">
       <div class="panel">
         <div class="controls">
           <span class="key"><b>Online</b> <i>Frozen</i> <span>Last value</span></span>
@@ -330,6 +331,7 @@ cargo xtask streams intervals</code></pre>
         <p id="errors"></p>
       </div>
       <p id="recovery"></p>
+      </div>
       <p>The frozen weights come from the first 512 labels. Here each input is independent, so repeating the last target is a weak baseline. The chart uses seed 42 and a learning rate of 0.05. A simulated reversal does not establish that a real feed changed its rule.</p>
       <details id="seed-panel" hidden>
         <summary>Does a bigger step help on other draws?</summary>
@@ -401,6 +403,7 @@ cargo xtask streams intervals</code></pre>
       <div class="tag">03 / Synthetic load · no network</div>
       <h2 id="load-title">Fast calls, <em>late answers?</em></h2>
       <p>At a fixed pace, time starts when work is due. The process may still be asleep. Compare that delay with the time inside the estimator. Switch to the short unpaced run to see how the same loop behaves without a schedule.</p>
+      <div id="load-example">
       <div class="panel">
         <div class="controls">
           <label>Run
@@ -449,6 +452,8 @@ cargo xtask streams intervals</code></pre>
           </table>
         </div>
       </details>
+      <p class="note" id="system"></p>
+      </div>
       <details>
         <summary>Can we check hours of learning without waiting hours?</summary>
         <p>The seed fixes the sequence of examples. The log tells us how many the learner processed in each window. Late rows still count. Dropped rows never reach the generator, so replay skips them too.</p>
@@ -456,8 +461,8 @@ cargo xtask streams intervals</code></pre>
         <pre><code>cargo xtask streams check-load docs/streams/paced</code></pre>
         <p class="note">Rust recomputes each window’s RMSE using this formula. Matching errors tell us about the model. They cannot tell us how long the machine took to respond.</p>
       </details>
-      <p class="note" id="system"></p>
       <h3>Did the faster update help?</h3>
+      <div id="load-pairs">
       <p id="shared"></p>
       <table>
         <caption>Median of window p99s · on-time share of all offered rows</caption>
@@ -497,6 +502,7 @@ cargo xtask streams intervals</code></pre>
         <p class="files"><a href="load-comparison.json" download>All pairs and whole runs ↓</a><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#faster-updates-and-the-scheduler">How were windows matched? ↗</a></p>
         <pre><code>cargo xtask streams compare-load docs/streams/paced docs/streams/optimized</code></pre>
       </details>
+      </div>
       <details id="together-panel">
         <summary>How far apart can two copies of the same program be?</summary>
         <p>Three processes started together. A builds an owned input for every example. B borrows the row. C runs the exact same executable as B. Each gets 20 rows every 20 ms. Count every row that finishes late or gets dropped.</p>
@@ -529,7 +535,7 @@ cargo xtask streams intervals</code></pre>
         <p class="files"><a href="together/comparison.json" download>Both comparisons ↓</a> <a href="together/a/windows.jsonl" download>Log A ↓</a> <a href="together/b/windows.jsonl" download>Log B ↓</a> <a href="together/c/windows.jsonl" download>Log C ↓</a> <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/106">Experiment plan ↗</a></p>
         <pre><code>cargo xtask streams together --read docs/streams/together</code></pre>
       </details>
-      <details>
+      <details id="wait-panel">
         <summary>Can we reduce the wait by waking earlier or updating faster?</summary>
         <p>Keep a 20 ms deadline. Try changing how the process sleeps, both for 20 rows at a time and for bursts 100 times larger. Then try changing just the update code in a separate burst experiment.</p>
         <div class="controls">

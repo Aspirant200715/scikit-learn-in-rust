@@ -77,6 +77,9 @@ details{border-top:1px solid var(--line);padding-block:16px}
 summary{color:var(--mint);font-weight:500}
 details:last-child{border-bottom:1px solid var(--line)}
 details table{max-width:700px}
+[data-study]:not([data-study=ready])>:not(summary,.study-status){display:none}
+div[data-study]:not([data-study=ready]){min-height:20rem}
+.study-status button{margin-left:12px}
 #match-panel .controls,#together-panel .controls,#timing-panel .controls{max-width:700px;margin-bottom:16px}
 #match-panel .player,#match-plot,#together-panel .player,#together-plot{max-width:700px}
 #match-panel .controls,#together-panel .controls{align-items:end}

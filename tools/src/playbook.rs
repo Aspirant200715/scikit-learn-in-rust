@@ -348,6 +348,90 @@ fn check_evidence(browser: &mut Browser, url: &str) -> Result<()> {
     Ok(())
 }
 
+/// Check the requests made by the lesson before the independent checks below
+/// fetch their own copies. Fail one optional request, then retry with another
+/// feed selected while the response is deliberately held back.
+fn open_studies(browser: &mut Browser, url: &str, width: u32) -> Result<()> {
+    browser.resize(width, 900, 1.)?;
+    browser.open(&format!("{url}streams/?viewport={width}"))?;
+    let sizes = browser.eval(r#"
+        const until = async (check, label) => {
+            const end = performance.now() + 10000;
+            while(!check() && performance.now() < end) await frame();
+            if(!check()) throw Error(label);
+        };
+        await until(()=>document.body.dataset.ready==='true','core replay');
+        const fetched = () => performance.getEntriesByType('resource').filter(r=>r.initiatorType==='fetch');
+        const initial = fetched();
+        const core = ['capture/manifest.json','capture/report.json','timeline.json'];
+        if(initial.length !== core.length || !core.every(file=>initial.some(r=>r.name.endsWith('/streams/'+file))) ||
+           el('target').disabled || el('scores').rows.length !== 3 || !el('trace').querySelector('path'))
+            throw Error('unexpected first replay requests: '+initial.map(r=>r.name));
+        const original = window.fetch;
+        let attempts = 0, resume, recent;
+        window.fetch = async (path, ...args) => {
+            if(path === 'recent.json') {
+                if(++attempts === 1) return new Response('',{status:503});
+                await new Promise(resolve=>{ resume = resolve; });
+                const response = await original(path, ...args);
+                recent = response.clone().json();
+                return response;
+            }
+            return original(path, ...args);
+        };
+        const panel = el('recent-panel');
+        location.hash = panel.id;
+        await until(()=>panel.dataset.study==='error','deep link and local error');
+        const retry = panel.querySelector('[role=status] button');
+        el('target').value=2;
+        el('target').dispatchEvent(new Event('input'));
+        if(!retry || !panel.open || !el('position').textContent.startsWith('2 /') ||
+           document.body.dataset.ready !== 'true') throw Error('optional failure stopped playback');
+        retry.click();
+        await until(()=>resume,'retry started');
+        const selectFeed = f => {
+            el('feed').value=f;
+            el('feed').dispatchEvent(new Event('change'));
+        };
+        selectFeed('weather');
+        if(!panel.hidden) throw Error('exposed transport history for weather');
+        selectFeed('bikes');
+        resume();
+        const ready = node => node.dataset.study === 'ready';
+        await until(()=>ready(panel),'pending feed change');
+        const bikes = (await recent).feeds.bikes;
+        if(panel.hidden || +el('recent-index').max !== bikes.forecasts.length ||
+           !el('recent-scope').textContent.includes(`${bikes.later.scored} of ${bikes.later.issued}`))
+            throw Error('stale answer after retry');
+        panel.open=false;
+        await frame();
+        panel.open=true;
+        await frame();
+        selectFeed('traffic');
+        if(attempts!==2) throw Error('successful study fetched again');
+        window.fetch = original;
+        location.hash = 'match-panel';
+        await until(()=>el('match-panel').open && ready(el('load-pairs')), 'nested link to paired windows');
+        const panels = [...document.querySelectorAll('[data-study]')];
+        for(const node of panels.filter(p=>p.tagName==='DETAILS')) node.open=true;
+        for(const node of panels.filter(p=>p.tagName!=='DETAILS')) {
+            node.scrollIntoView({behavior:'instant'});
+            await until(()=>ready(node),node.id);
+        }
+        await until(()=>panels.every(ready),'load all studies');
+        const once = file=>fetched().filter(r=>r.name.endsWith('/streams/'+file)).length===1;
+        if(!['holdout.json','paced/windows.jsonl','optimized/windows.jsonl'].every(once))
+            throw Error('repeated shared study fetch');
+        window.scrollTo({top:0,behavior:'instant'});
+        return [initial.length, initial.reduce((total,r)=>total+r.decodedBodySize,0), panels.length];
+    "#)?;
+    println!(
+        "First replay at {width}px: {} data requests · {} decoded bytes · {} optional studies checked",
+        sizes[0], sizes[1], sizes[2]
+    );
+    Ok(())
+}
+
 fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
     browser.open(&format!("{url}streaming-lesson.html"))?;
     ensure!(
@@ -355,13 +439,9 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
             == format!("{url}streams/"),
         "missing link from offline exercise to replay"
     );
-    browser.open(&format!("{url}streams/"))?;
     for width in [1280, 390, 320] {
-        browser.resize(width, 900, 1.)?;
+        open_studies(browser, url, width)?;
         let ok = browser.eval(r#"
-            const end = performance.now() + 10000;
-            while(!document.body.dataset.ready && performance.now() < end) await frame();
-            if(document.body.dataset.ready !== 'true') throw Error(el('status').textContent);
             if(!document.querySelector('a[href="../streaming-lesson.html"]'))
                 throw Error('missing exercise link');
             const select = (id, value) => {

@@ -373,12 +373,35 @@ function pairedStudy(study, feed, method) {
   show();
 }
 
-function replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian, endpoints) {
-  const slider = el('target');
-  let track, report, timer;
-  if (traffic) trafficStudy(traffic);
+function holdoutStudy(panel, holdout, report) {
+  const split = holdout.feeds[report.feed];
+  if (!split.later) throw Error('No later targets for this source');
+  const {prefix_targets, crossing_targets, later_targets, rates, selected_eta, later} = split;
+  const {unit} = report;
+  if (panel === 'split') {
+    text('selection', `The first ${holdout.prefix_minutes} minutes supplied ${prefix_targets} shared targets. ${prefix_targets ? 'Lower MAE wins, with ties going to 0.05.' : 'With no scores we kept 0.05.'} We chose ${selected_eta.toFixed(2)}. ${crossing_targets} pending forecasts crossed the split. They could still train the model but counted in neither score.`);
+    text('later', `Later forecasts only · ${later_targets} targets · ${unit}`);
+    el('holdout').replaceChildren();
+    for (const [i, eta] of rates.entries()) {
+      const mark = eta === selected_eta ? ' ✓' : '';
+      row('holdout', [eta.toFixed(2) + mark, split.prefix_mae[i] == null ? '—' : number(split.prefix_mae[i], 4),
+        number(later.online[i].mae, 4), number(later.online[i].rmse, 4)], eta === selected_eta);
+    }
+    row('holdout', ['Last reading', '—', number(later.persistence.mae, 4), number(later.persistence.rmse, 4)]);
+    return;
+  }
+  if (panel === 'warning') {
+    text('warning-scope', `Try three minimum lead times on the same ${later_targets} later targets. Online and frozen use the rate chosen on early data (${selected_eta.toFixed(2)}).`);
+    text('warning-unit', `Two counts · then MAE on kept targets in ${unit}`);
+    el('warning').replaceChildren();
+    for (const w of later.warning) {
+      const lead = w.minimum_s >= 300 ? `${w.minimum_s / 60} min` : `${w.minimum_s} s`;
+      const scores = [w.online_mae, w.frozen_mae, w.persistence_mae];
+      row('warning', [lead, w.targets, w.using_receipt, ...scores.map(v => v == null ? '—' : number(v, 3))]);
+    }
+    return;
+  }
   function groups() {
-    const {selected_eta, later, later_targets} = holdout.feeds[report.feed];
     const mode = el('cost').value;
     const share = mode === 'contribution';
     text('change-scope', `Of ${later_targets} later targets, ${later.unchanged.targets} equaled the last reading at issue time. Repeating it was exact on those targets. The online and frozen models use the rate chosen on early data (${selected_eta.toFixed(2)}).`);
@@ -392,6 +415,13 @@ function replay(reports, timeline, holdout, traffic, horizon, intervals, changes
       row('groups', [name, group.targets, ...values.map(v => v == null ? '—' : number(v, 4))]);
     }
   }
+  el('cost').onchange = groups;
+  groups();
+}
+
+function replay(reports, timeline) {
+  const slider = el('target');
+  let track, report, timer;
   function render() {
     if (!track.length) {
       chart('trace', [], [], {});
@@ -432,13 +462,6 @@ function replay(reports, timeline, holdout, traffic, horizon, intervals, changes
     el('play').disabled = slider.disabled = track.length < 2;
     el('method').disabled = !track.length;
     const {scheduled, skipped, accepted, outcomes, updates, scored, errors, unit} = report;
-    el('split-panel').hidden = el('change-panel').hidden = el('warning-panel').hidden = true;
-    el('traffic-panel').hidden = !traffic || report.feed !== 'traffic';
-    horizonStudy(horizon, report.feed);
-    intervalStudy(intervals, report.feed, endpoints);
-    changeStudy(changes, report.feed);
-    pairedStudy(recent, report.feed, 'recent');
-    pairedStudy(gaussian, report.feed, 'gaussian');
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
       .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
@@ -463,28 +486,6 @@ function replay(reports, timeline, holdout, traffic, horizon, intervals, changes
     const result = Math.abs(diff) < 1e-9 ? 'matched the last reading' :
       `was ${delta} ${unit} ${diff < 0 ? 'lower' : 'higher'} than repeating the last reading`;
     text('comparison', `Across ${scored} targets, online mean absolute error ${result}. Compare the frozen model to see what changed after warm-up.`);
-    if (!holdout?.feeds[report.feed].later) return;
-    el('split-panel').hidden = el('change-panel').hidden = el('warning-panel').hidden = false;
-    groups();
-    const split = holdout.feeds[report.feed];
-    const {prefix_targets, crossing_targets, later_targets, rates, selected_eta, later} = split;
-    text('selection', `The first ${holdout.prefix_minutes} minutes supplied ${prefix_targets} shared targets. ${prefix_targets ? 'Lower MAE wins, with ties going to 0.05.' : 'With no scores we kept 0.05.'} We chose ${selected_eta.toFixed(2)}. ${crossing_targets} pending forecasts crossed the split. They could still train the model but counted in neither score.`);
-    text('later', `Later forecasts only · ${later_targets} targets · ${unit}`);
-    el('holdout').replaceChildren();
-    for (const [i, eta] of rates.entries()) {
-      const mark = eta === selected_eta ? ' ✓' : '';
-      row('holdout', [eta.toFixed(2) + mark, split.prefix_mae[i] == null ? '—' : number(split.prefix_mae[i], 4),
-        number(later.online[i].mae, 4), number(later.online[i].rmse, 4)], eta === selected_eta);
-    }
-    row('holdout', ['Last reading', '—', number(later.persistence.mae, 4), number(later.persistence.rmse, 4)]);
-    text('warning-scope', `Try three minimum lead times on the same ${later_targets} later targets. Online and frozen use the rate chosen on early data (${selected_eta.toFixed(2)}).`);
-    text('warning-unit', `Two counts · then MAE on kept targets in ${unit}`);
-    el('warning').replaceChildren();
-    for (const w of later.warning) {
-      const lead = w.minimum_s >= 300 ? `${w.minimum_s / 60} min` : `${w.minimum_s} s`;
-      const scores = [w.online_mae, w.frozen_mae, w.persistence_mae];
-      row('warning', [lead, w.targets, w.using_receipt, ...scores.map(v => v == null ? '—' : number(v, 3))]);
-    }
   }
   el('play').onclick = () => {
     if (timer) return pause();
@@ -501,7 +502,6 @@ function replay(reports, timeline, holdout, traffic, horizon, intervals, changes
   slider.oninput = () => { pause(); render(); };
   el('feed').onchange = select;
   el('method').onchange = render;
-  el('cost').onchange = groups;
   select();
   return render;
 }
@@ -575,6 +575,7 @@ function compareDelivery({schedules, warmup, shift_after: flip, window: size}) {
   }
   panel.hidden = false;
   panel.ontoggle = batch.onchange = seed.onchange = render;
+  render();
   return render;
 }
 
@@ -928,6 +929,136 @@ function compareTrials(studies) {
   render();
 }
 
+// Keep the replay usable without any of the optional studies. Share in-flight
+// reads (e.g. the same log feeds two charts), but allow a failed read to retry.
+const studies = new Map();
+function request(path) {
+  if (!studies.has(path)) {
+    studies.set(path, load(path).catch(error => {
+      studies.delete(path);
+      throw error;
+    }));
+  }
+  return studies.get(path);
+}
+
+function study(id, paths, mount, available) {
+  const panel = el(id), fold = panel instanceof HTMLDetailsElement;
+  const status = document.createElement('p');
+  status.className = 'study-status note';
+  status.setAttribute('role', 'status');
+  panel.append(status);
+  panel.dataset.study = 'idle';
+  const feed = () => el('feed').value;
+  let data, source;
+  async function show() {
+    if (panel.hidden || (fold && !panel.open) || panel.dataset.study === 'loading') return;
+    if (data && (!available || source === feed())) return;
+    panel.dataset.study = 'loading';
+    status.hidden = false;
+    status.textContent = 'Loading recorded results…';
+    try {
+      data ??= await Promise.all(paths.map(request));
+      // A reader can change the source while the network request is pending.
+      // Read it only now, and never reveal a transport panel for weather.
+      if (panel.hidden) {
+        panel.dataset.study = 'idle';
+        return;
+      }
+      panel.dataset.study = 'ready';
+      status.hidden = true;
+      const draw = mount(...data);
+      source = feed();
+      if (draw) window.addEventListener('resize', draw);
+    } catch (error) {
+      data = undefined;
+      panel.dataset.study = 'error';
+      status.hidden = false;
+      status.textContent = `Could not load this study: ${error.message}. `;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Retry';
+      retry.onclick = show;
+      status.append(retry);
+    }
+  }
+  panel.hidden = false;
+  if (fold) {
+    panel.addEventListener('toggle', show);
+    if (available) {
+      const select = () => {
+        panel.hidden = !available(feed());
+        show();
+      };
+      el('feed').addEventListener('change', select);
+      select();
+    } else show();
+  } else if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        show();
+      }
+    }, {rootMargin:'160px'});
+    observer.observe(panel);
+  } else show();
+}
+
+function optionalStudies(reports) {
+  const feed = () => el('feed').value;
+  const all = () => true, transport = f => f !== 'weather';
+  for (const key of ['split', 'change', 'warning']) {
+    study(key+'-panel', ['holdout.json'], data =>
+      holdoutStudy(key, data, reports.find(r => r.feed === feed())), all);
+  }
+  study('traffic-panel', ['traffic.json'], trafficStudy, f => f === 'traffic');
+  study('horizon-panel', ['horizon.json'], data => horizonStudy(data, feed()), transport);
+  study('band-panel', ['intervals.json', 'endpoints.json'], (data, costs) =>
+    intervalStudy(data, feed(), costs), all);
+  study('probability-panel', ['changes.json'], data => changeStudy(data, feed()), transport);
+  study('recent-panel', ['recent.json'], data => pairedStudy(data, feed(), 'recent'), transport);
+  study('gaussian-panel', ['gaussian.json'], data => {
+    duplicateClue();
+    pairedStudy(data, feed(), 'gaussian');
+  }, transport);
+  study('drift-example', ['drift.json'], drift);
+  study('seed-panel', ['drift-seeds.json'], compareSeeds);
+  study('batch-panel', ['drift-batches.json'], compareDelivery);
+  study('alarm-panel', ['drift-alarms.json'], compareResets);
+  study('load-example', [
+    'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json',
+    'unpaced/windows.jsonl', 'optimized/report.json', 'optimized/windows.jsonl'
+  ], (paced, pacedWindows, unpaced, unpacedWindows, optimized, optimizedWindows) => loadTest({
+    paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
+    optimized:{report:optimized, windows:optimizedWindows}
+  }));
+  study('load-pairs', ['load-comparison.json', 'paced/windows.jsonl', 'optimized/windows.jsonl'], compareLoad);
+  study('together-panel', ['together/comparison.json'], simultaneous);
+  study('timing-panel', ['timings.json'], onlineTimings);
+  study('csv-panel', ['csv-scale.json'], csvScale);
+  study('wait-panel', ['waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json'],
+    (short, long, heavy, burst) => compareTrials({short, long, heavy, burst}));
+
+  function reveal() {
+    const target = el(location.hash.slice(1));
+    if (!target) return;
+    const container = target.closest('[data-study]');
+    if (container?.hidden && container.closest('#replay')) {
+      el('feed').value = 'traffic';
+      el('feed').dispatchEvent(new Event('change'));
+    }
+    for (let node = target; node; node = node.parentElement) {
+      if (node instanceof HTMLDetailsElement) node.open = true;
+    }
+    // A nested target like #match-panel has no layout box until its parent
+    // enters the viewport and loads the paired windows.
+    const anchor = container && container.dataset.study !== 'ready' ? container : target;
+    anchor.scrollIntoView({behavior:'instant'});
+  }
+  window.addEventListener('hashchange', reveal);
+  reveal();
+}
+
 async function main() {
   if (el('recording')) {
     const data = JSON.parse(el('recording').textContent);
@@ -943,24 +1074,13 @@ async function main() {
     document.body.dataset.ready = 'true';
     return;
   }
-  const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, gaussian, timings, together, endpoints, csv] = await Promise.all([
-    'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
-    'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
-    'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'gaussian.json', 'timings.json', 'together/comparison.json', 'endpoints.json', 'csv-scale.json'
+  const [meta, reports, timeline] = await Promise.all([
+    'capture/manifest.json', 'capture/report.json', 'timeline.json'
   ].map(load));
-  compareSeeds(seeds);
-  csvScale(csv);
-  compareTrials({short, long, heavy, burst});
-  duplicateClue();
-  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian, endpoints), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
-    paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
-    optimized:{report:optimized, windows:optimizedWindows}
-  }), compareLoad(comparison, pacedWindows, optimizedWindows), simultaneous(together), onlineTimings(timings)];
-  window.addEventListener('resize', () => renderers.forEach(draw => draw()));
+  window.addEventListener('resize', replay(reports, timeline));
   text('status', `${number(meta.polls)} polls · ${stamp(meta.start_ms)} to ${stamp(meta.end_ms)} UTC`);
   document.body.dataset.ready = 'true';
+  optionalStudies(reports);
 }
 
 main().catch(error => {

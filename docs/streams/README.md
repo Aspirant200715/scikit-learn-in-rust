@@ -11,6 +11,13 @@ in a synthetic stream, and timed a synthetic workload in separate processes.
 The browser shows a fixed archive. No public feed is called by the page, tests,
 default benchmarks or offline replay.
 
+The [replay](https://dmoliveira.github.io/scikit-learn-in-rust/streams/#replay)
+starts with three files: the capture manifest, feed reports and timeline.
+Open a question to fetch its results. The drift and load charts load as
+you approach them. If one file is unavailable, use **Retry** there; the
+replay stays usable. A shared window log is fetched just once per page.
+To work without a connection, use `cargo xtask streams view` below.
+
 ## Try your own CSV
 
 Start with [36 traffic observations](../../cli/examples/traffic.csv) from
