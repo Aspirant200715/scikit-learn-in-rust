@@ -22,9 +22,9 @@ pub fn number(s: &str) -> Option<f64> {
     s.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
-pub fn reader(path: &Path) -> Result<Reader<File>> {
+pub fn reader(path: &Path, trim: Trim) -> Result<Reader<File>> {
     ReaderBuilder::new()
-        .trim(Trim::All)
+        .trim(trim)
         .from_path(path)
         .with_context(|| format!("opening {}", path.display()))
 }
@@ -57,7 +57,7 @@ impl Data {
         labeled: bool,
         batch_size: usize,
     ) -> Result<Self> {
-        let mut reader = reader(path)?;
+        let mut reader = reader(path, Trim::All)?;
         let header = reader.headers()?;
         let mut names = columns(header)?;
         let label = target.and_then(|s| names.remove(s));

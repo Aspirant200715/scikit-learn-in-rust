@@ -3,7 +3,7 @@
 use crate::data;
 use anyhow::{Context, Error, Result, ensure};
 use clap::Args;
-use csv::{StringRecord, Writer};
+use csv::{StringRecord, Trim, Writer};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sklearn_rust::{
@@ -465,7 +465,10 @@ fn process<S: Experiment>(settings: Ordered) -> Result<()> {
             .all(|s| s.is_finite() && *s > 0.),
         "both scales must be finite and positive"
     );
-    let mut reader = data::reader(&settings.input)?;
+    // csv 1.4's Trim::All copies each row twice (ASCII, then Unicode).
+    // Let read_record check width and UTF-8 across the whole row, then
+    // trim only the borrowed fields we parse.
+    let mut reader = data::reader(&settings.input, Trim::Headers)?;
     let columns = data::columns(reader.headers()?)?;
     let column = |name: &str| {
         columns
@@ -497,10 +500,11 @@ fn process<S: Experiment>(settings: Ordered) -> Result<()> {
     let mut record = StringRecord::new();
     while reader.read_record(&mut record)? {
         row = row.checked_add(1).context("CSV row count overflow")?;
-        let level = data::number(&record[target])
+        let level = data::number(record[target].trim())
             .with_context(|| format!("expected a finite value at record {row}"))?;
         let clock = |t: usize| {
             record[t]
+                .trim()
                 .parse::<i64>()
                 .with_context(|| format!("expected integer time at record {row}"))
         };

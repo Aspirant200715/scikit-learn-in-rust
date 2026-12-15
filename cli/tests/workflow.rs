@@ -311,6 +311,94 @@ fn change_forecasts_reject_bad_restarts_and_publish_only_complete_outputs() {
 }
 
 #[test]
+fn ordered_csv_keeps_identical_traces_and_checkpoints_across_unicode_padding() {
+    let prefix = "t,at,v\n10,11,1.5\n";
+    let plain = format!("{prefix}20,21,-2\n30,31,-2\n40,41,3\n");
+    let padded_suffix = concat!(
+        "\"\u{a0}v \",\"unused,\nheader\", at\u{2003},\u{3000}t\t\n",
+        "\" \u{2003}-2\u{a0}\",\"unused,\nvalue\",21\u{3000},\u{a0}20\t\n",
+        "-2,,31,30\n",
+        "3,ignored,41,40\n",
+    );
+    for command in ["forecast", "changes"] {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        let input = dir.join("s.csv");
+        let args = [
+            command,
+            "s.csv",
+            "--target",
+            "v",
+            "--time",
+            "t",
+            "--issued",
+            "at",
+            "--level-scale",
+            "5",
+            "--change-scale",
+            "2",
+            "--warmup",
+            "1",
+        ];
+        let invoke = |extra: &[&str]| run(dir, &[&args[..], extra].concat(), true);
+        let bytes = |name: &str| fs::read(dir.join(name)).unwrap();
+        fs::write(&input, &plain).unwrap();
+        let full = invoke(&["--save", "full"]);
+        assert_eq!(invoke(&["--trace", "full.csv"]), full);
+        let state = bytes("full");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&state).unwrap()["version"],
+            1
+        );
+
+        // Row one has no answer yet, so the resumed trace covers every answer.
+        fs::write(&input, prefix).unwrap();
+        invoke(&["--save", "prefix"]);
+        fs::write(&input, padded_suffix).unwrap();
+        assert_eq!(invoke(&["--resume", "prefix", "--trace", "end.csv"]), full);
+        assert_eq!(bytes("end.csv"), bytes("full.csv"));
+        assert_eq!(invoke(&["--resume", "prefix", "--save", "end"]), full);
+        assert_eq!(bytes("end"), state);
+    }
+}
+
+#[test]
+fn ordered_csv_validates_even_unused_columns() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    for command in ["forecast", "changes"] {
+        let args = [
+            command,
+            "s.csv",
+            "--target",
+            "v",
+            "--level-scale",
+            "5",
+            "--change-scale",
+            "2",
+            "--trace",
+            "trace.csv",
+        ];
+        let reject = |csv: &[u8], expected: &str| {
+            fs::write(dir.join("s.csv"), csv).unwrap();
+            let error = run(dir, &args, false);
+            assert!(error.contains(expected), "{error}");
+            assert!(!dir.join("trace.csv").exists());
+        };
+        // csv 1.4's Trim::All stripped the space and tab before validating
+        // data (index 0). Both headers and rows now count those bytes.
+        let invalid = "invalid UTF-8 in field 1 near byte index 2";
+        reject(b"v,extra\n1,ok\n2, \t\xff\n", invalid);
+        reject(b"v, \t\xff\n1,ok\n", invalid);
+        reject(b"v,x,y\n1,a,b\n2,a\n", "found record with 2 fields");
+        reject(
+            "v,x,\u{2003}x\u{a0}\n1,a,b\n".as_bytes(),
+            "CSV headers must be nonempty and unique",
+        );
+    }
+}
+
+#[test]
 fn csv_forecasts_reproduce_the_original_traffic_questions() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();
