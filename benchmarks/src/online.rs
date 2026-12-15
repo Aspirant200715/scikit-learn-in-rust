@@ -6,6 +6,7 @@ use sklearn_rust::linear_model::{SGDRegressor, SgdOptions, SgdPenalty, SgdRate, 
 pub mod alarms;
 pub mod delivery;
 pub mod sparse;
+pub mod traffic;
 
 pub const RATE: f64 = 0.05;
 pub const SEED: u64 = 42;
