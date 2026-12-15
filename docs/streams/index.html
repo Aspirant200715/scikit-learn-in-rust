@@ -484,6 +484,38 @@ cargo xtask streams intervals</code></pre>
         <p class="files"><a href="load-comparison.json" download>All pairs and whole runs ↓</a><a href="https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/README.md#faster-updates-and-the-scheduler">How were windows matched? ↗</a></p>
         <pre><code>cargo xtask streams compare-load docs/streams/paced docs/streams/optimized</code></pre>
       </details>
+      <details id="together-panel">
+        <summary>How far apart can two copies of the same program be?</summary>
+        <p>Three processes started together. A builds an owned input for every example. B borrows the row. C runs the exact same executable as B. Each gets 20 rows every 20 ms. Count every row that finishes late or gets dropped.</p>
+        <p id="together-result"></p>
+        <div class="controls">
+          <label>Difference per window
+            <select id="together-metric">
+              <option value="misses">Missed offers · rows</option>
+              <option value="predict">Prediction p99 · ns</option>
+              <option value="update">Update p99 · ns</option>
+              <option value="response">Response p99 · µs</option>
+            </select>
+          </label>
+          <button type="button" id="together-jump">Biggest B/C miss gap</button>
+        </div>
+        <p class="key"><b>B − A · new code</b> <i>C − B · same code</i></p>
+        <svg id="together-plot" role="img" aria-label="Change in the selected measurement for different builds and for identical builds"></svg>
+        <div class="player">
+          <input id="together-index" type="range" min="2" max="23" value="2" aria-label="Window of the simultaneous experiment">
+          <output id="together-position" for="together-index"></output>
+        </div>
+        <p id="together-answer" aria-live="polite"></p>
+        <table>
+          <caption id="together-caption"></caption>
+          <thead><tr><th>Worker</th><th>A</th><th>B</th><th>C</th></tr></thead>
+          <tbody id="together-values"></tbody>
+        </table>
+        <p id="together-note" class="note"></p>
+        <p class="note">Both lines use B. If only B misses 20 extra rows, orange goes up by 20 and mint goes down by 20. That does not mean the code caused either change. The scheduler, collection and builds also shared this machine.</p>
+        <p class="files"><a href="together/comparison.json" download>Both comparisons ↓</a> <a href="together/a/windows.jsonl" download>Log A ↓</a> <a href="together/b/windows.jsonl" download>Log B ↓</a> <a href="together/c/windows.jsonl" download>Log C ↓</a> <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/106">Experiment plan ↗</a></p>
+        <pre><code>cargo xtask streams together --read docs/streams/together</code></pre>
+      </details>
       <details>
         <summary>Can we reduce the wait by waking earlier or updating faster?</summary>
         <p>Keep a 20 ms deadline. Try changing how the process sleeps, both for 20 rows at a time and for bursts 100 times larger. Then try changing just the update code in a separate burst experiment.</p>

@@ -734,6 +734,41 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
                         throw Error('match panel overflow at '+innerWidth);
                 }
             }
+            const trio = await json('together/comparison.json');
+            el('together-panel').open = true;
+            await frame();
+            const workers = await Promise.all(['a','b','c'].map(async name =>
+                (await (await fetch('together/'+name+'/windows.jsonl')).text()).trim().split('\n').map(s => JSON.parse(s))));
+            const totalMissed = workers.map(ws => ws.slice(1,23).reduce((n,w) => n+w.late+w.dropped,0));
+            if (!el('together-result').textContent.includes(
+                `B − A ${formatDelta(totalMissed[1]-totalMissed[0])}, C − B ${formatDelta(totalMissed[2]-totalMissed[1])}`))
+                throw Error('wrong missed-offer totals');
+            for(const metric of ['misses','predict','update','response']) {
+                select('together-metric',metric);
+                checkPlot('together-plot',2);
+                for(const k of [2,11,23]) {
+                    move('together-index',k);
+                    const xs = workers.map(ws => ws[k-1]);
+                    const read = w => metric==='misses' ? w.late+w.dropped : w[metric+'_ns']?.p99;
+                    const [a,b,c] = xs.map(read);
+                    const answer = el('together-answer').textContent;
+                    const diff = (x,y) => x==null || y==null ? 'no paired samples' : formatDelta(x-y);
+                    if (!answer.includes(`Window ${k}: B − A ${diff(b,a)}`) ||
+                        !answer.includes(`C − B ${diff(c,b)}`) ||
+                        xs.some((w,i) => [w.late,w.dropped,w.late+w.dropped].some((v,j) =>
+                            el('together-values').rows[j].cells[i+1].textContent!==v.toLocaleString('en-US'))) ||
+                        document.documentElement.scrollWidth > innerWidth)
+                        throw Error('simultaneous workers '+metric+' '+k+' at '+innerWidth);
+                }
+            }
+            const widest = trio.widest_control_gap;
+            if(el('together-jump').disabled !== (widest.misses_c_minus_b===0))
+                throw Error('wrong control gap state');
+            if (widest.misses_c_minus_b) {
+                el('together-jump').click();
+                if(+el('together-index').value !== widest.window || el('together-metric').value !== 'misses')
+                    throw Error('wrong largest control gap');
+            }
             const timings = await json('timings.json');
             el('timing-panel').open = true;
             await frame();
@@ -857,6 +892,10 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         "recent.json",
         "gaussian.json",
         "load-comparison.json",
+        "together/comparison.json",
+        "together/a/windows.jsonl",
+        "together/b/windows.jsonl",
+        "together/c/windows.jsonl",
         "timings.json",
         "drift-batches.json",
         "drift-alarms.json",
@@ -906,7 +945,7 @@ fn check_streams(browser: &mut Browser, url: &str, files: &str) -> Result<()> {
         );
     }
     println!(
-        "Verified three replays, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, drift, deliveries, alarms, load, window pairs, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
+        "Verified three replays, holdout, traffic lookback, warning times, forecast bands, change probabilities, recent histories, Gaussian likelihoods, drift, deliveries, alarms, load, window pairs, simultaneous control, trial charts, paired timings and {} downloads at 1280, 390 and 320 px",
         downloads.len()
     );
     Ok(())

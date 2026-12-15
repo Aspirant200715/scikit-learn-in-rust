@@ -720,6 +720,48 @@ function compareLoad({matched, baseline:report}, original, optimized) {
   return render;
 }
 
+function simultaneous(data) {
+  const panel = el('together-panel'), menu = el('together-metric'), slider = el('together-index');
+  const studies = [data.comparison, data.control];
+  const windows = studies[0].rows.map(r => r.baseline.window);
+  const widest = data.widest_control_gap;
+  const signed = x => (x > 0 ? '+' : '') + number(x, Number.isInteger(x) ? 0 : 1);
+  const jump = el('together-jump');
+  jump.disabled = widest.misses_c_minus_b === 0;
+  const offered = 1000 * data.recording.window_seconds * windows.length;
+  text('together-result', `Count windows 2–23 only: ${number(offered)} offers per worker. Total missed offers: B − A ${signed(data.misses_b_minus_a)}, C − B ${signed(data.misses_c_minus_b)}. Each window shares ${number(data.shared_ms_per_window / 1000, 3)} seconds across all three schedules.`);
+  function render() {
+    if (!panel.open) return;
+    const i = +slider.value - 2, key = menu.value, misses = key === 'misses';
+    const difference = r => misses ? r.delta.misses : r.delta[key]?.ns;
+    const series = studies.map(m => m.rows.map(r => {
+      const v = difference(r);
+      return v == null ? null : v / (key === 'response' ? 1000 : 1);
+    }));
+    chart('together-plot', windows, series, {label:n => `#${n}`, cursor:i});
+    const [ab, bc] = studies.map(m => m.rows[i]);
+    const sides = [ab.baseline, ab.candidate, bc.candidate];
+    text('together-position', `#${windows[i]}`);
+    text('together-caption', `Window ${windows[i]} · deadline counts`);
+    el('together-values').replaceChildren();
+    for (const [label, value] of [['Late',w => w.late], ['Dropped',w => w.dropped], ['Missed',w => w.dropped + w.late]]) {
+      row('together-values', [label, ...sides.map(w => number(value(w)))], label === 'Missed');
+    }
+    const describe = r => difference(r) == null ? 'no paired samples' :
+      signed(difference(r)) + (misses ? ' rows' : ` ns (${signed(r.delta[key].lo)} to ${signed(r.delta[key].hi)})`);
+    text('together-answer', `Window ${windows[i]}: B − A ${describe(ab)}; C − B ${describe(bc)}.`);
+    const medians = studies.map(m => m.deltas[key].median_x2);
+    text('together-note', misses
+      ? 'A negative number means fewer misses for the worker named first. The totals include the same 22 windows even when all rows in a window are dropped.'
+      : `Median p99 changes, B − A and C − B: ${medians.map(n => n == null ? 'unavailable' : signed(n/2)+' ns').join(' and ')}. Ranges above reflect histogram rounding. Only windows with completions on both sides contribute.`);
+    slider.setAttribute('aria-valuetext', el('together-answer').textContent);
+  }
+  jump.onclick = () => { slider.value = widest.window; menu.value = 'misses'; render(); };
+  slider.oninput = menu.onchange = panel.ontoggle = render;
+  render();
+  return render;
+}
+
 function onlineTimings(files) {
   const names = {
     buffer:'Probability buffer', transport:'Transport loop', rank:'Rolling rank',
@@ -876,11 +918,11 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, gaussian, timings] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent, gaussian, timings, together] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'gaussian.json', 'timings.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json', 'gaussian.json', 'timings.json', 'together/comparison.json'
   ].map(load));
   compareSeeds(seeds);
   compareTrials({short, long, heavy, burst});
@@ -888,7 +930,7 @@ async function main() {
   const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent, gaussian), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
-  }), compareLoad(comparison, pacedWindows, optimizedWindows), onlineTimings(timings)];
+  }), compareLoad(comparison, pacedWindows, optimizedWindows), simultaneous(together), onlineTimings(timings)];
   window.addEventListener('resize', () => renderers.forEach(draw => draw()));
   text('status', `${number(meta.polls)} polls · ${stamp(meta.start_ms)} to ${stamp(meta.end_ms)} UTC`);
   document.body.dataset.ready = 'true';
