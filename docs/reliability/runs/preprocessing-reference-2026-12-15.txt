@@ -1,0 +1,7 @@
+cargo xtask reference preprocessing_reference
+Rust 1.100.0 • scikit-learn 1.10.0 • CPython 3.12.16 • Linux x86_64 • 2026-12-15
+
+running 1 test
+test standard_scaler_constant_column_matches_sklearn ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
