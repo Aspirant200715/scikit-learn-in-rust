@@ -38,3 +38,17 @@ Read `issue_row` and `answer_row` in the full CSV, starting at 1 after
 the header. An issue row can precede the restart. To keep learning,
 replace `--trace target/later-answers.csv` with `--save target/next.json`.
 Use a new output path each time.
+
+Look up `161,165` in the traffic trace. The original issue time was
+`1797297016070` ms. Row 164 was measured 214.930 seconds later, too
+soon. Row 165 was measured 339.930 seconds later. The answer was **84**
+vehicles/hour, above all three forecasts: online 31.541, frozen 24.733
+and last reading 36. The next bike reading that qualified for issue
+241 was row 247, measured 357.653 seconds later. It showed 1,048 bikes.
+These are two worked examples, not a comparison of overall performance.
+
+`cargo test --locked -p sklearn-cli --test stream_series -- --nocapture`
+checks the posted hashes, recreates the saved states from the first
+four hours and compares a resumed process with one reading the full CSV.
+It compares both the reports and the serialized states, including
+questions *still* waiting at the end.
