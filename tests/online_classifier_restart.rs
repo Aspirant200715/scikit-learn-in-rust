@@ -100,7 +100,7 @@ fn binary_and_multiclass_restarts_keep_in_place_updates_atomic() -> Test {
         let mut control = cfg.partial_fit_one(&[1., 0.], 5, classes)?;
         let mut fit = restart(&control)?;
         let saved = to_value(&fit)?;
-        assert_eq!(saved.as_object().unwrap().len(), 3);
+        assert_eq!(saved["fit_rows"], 0);
         assert!(saved.get("coefficients_bounded").is_none());
         assert!(fit.partial_fit_one(&[0., 1e200], 19).is_err());
         assert_eq!(to_value(&fit)?, saved);
@@ -148,6 +148,7 @@ fn reject_invalid_configuration_layout_models_and_clocks() -> Test {
         ("/classes", json!([19, 5, 73])),
         ("/classes", json!([5, 5, 73])),
         ("/states", json!([])),
+        ("/fit_rows", json!(usize::MAX)),
         ("/config/class_weight", json!("Balanced")),
         ("/config/class_weight", json!({"Values":[1., 2.]})),
         ("/config/options/learning_rate", json!({"Pa1":0.5})),
@@ -212,6 +213,8 @@ fn independent_early_stops_preserve_clock_offsets_through_online_updates() -> Te
     let saved = to_value(&resumed)?;
     assert_eq!(saved["states"][0]["seen"], 6);
     assert_eq!(saved["states"][2]["seen"], 9);
+    assert_eq!(saved["fit_rows"], 3);
+    reject(&saved, &[("/fit_rows", json!(0))]);
     assert_eq!(resumed.stop_reason(), SolverStop::IterationLimit);
     reject(
         &saved,
@@ -227,6 +230,8 @@ fn independent_early_stops_preserve_clock_offsets_through_online_updates() -> Te
         assert_eq!(to_vec(&resumed)?, to_vec(&control)?);
         assert_eq!(resumed.stop_reason(), SolverStop::PartialFit);
     }
+    reject(&to_value(&resumed)?, &[("/fit_rows", json!(4))]);
+    reject(&to_value(&resumed)?, &[("/fit_rows", json!(0))]);
     reject(
         &to_value(&resumed)?,
         &[

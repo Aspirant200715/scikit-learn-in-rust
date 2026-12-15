@@ -330,6 +330,10 @@ pub struct SgdClassifierFit {
     config: SGDClassifier,
     classes: Vec<usize>,
     states: Vec<State>,
+    // A full fit can stop at a different epoch for each class. Remember its
+    // row count to validate clock offsets after subsequent online updates.
+    #[cfg(feature = "serde")]
+    fit_rows: usize,
 }
 
 impl SGDClassifier {
@@ -385,7 +389,7 @@ impl SGDClassifier {
         y: &Labels,
         w: Option<&Vector>,
         declared: Option<&[usize]>,
-        old: Option<&[State]>,
+        old: Option<&SgdClassifierFit>,
     ) -> Result<SgdClassifierFit> {
         validate(x, w)?;
         self.options.validate(self.loss, true)?;
@@ -452,7 +456,7 @@ impl SGDClassifier {
                         };
                         (sign, factor * w.map_or(1., |w| w[i]))
                     },
-                    old.map(|v| &v[j]),
+                    old.map(|v| &v.states[j]),
                     partial,
                     seeds.as_ref().map(|v| v[j]),
                 )
@@ -462,6 +466,12 @@ impl SGDClassifier {
             config: self.clone(),
             states,
             classes,
+            #[cfg(feature = "serde")]
+            fit_rows: if partial {
+                old.map_or(0, |m| m.fit_rows)
+            } else {
+                x.shape().0
+            },
         })
     }
 }
@@ -500,7 +510,7 @@ impl SgdClassifierFit {
     ) -> Result<()> {
         *self = self
             .config
-            .train(x.into(), y, w, Some(&self.classes), Some(&self.states))?;
+            .train(x.into(), y, w, Some(&self.classes), Some(self))?;
         Ok(())
     }
     pub fn classes(&self) -> &[usize] {

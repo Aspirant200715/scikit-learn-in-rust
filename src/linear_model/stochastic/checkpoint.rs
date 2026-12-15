@@ -44,11 +44,13 @@ impl<'de> Deserialize<'de> for SgdClassifierFit {
             config: SGDClassifier,
             classes: Vec<usize>,
             states: Vec<State>,
+            fit_rows: usize,
         }
         let Snapshot {
             config,
             classes,
             states,
+            fit_rows,
         } = Snapshot::deserialize(d)?;
         let k = classes.len();
         if k < 2
@@ -65,7 +67,7 @@ impl<'de> Deserialize<'de> for SgdClassifierFit {
                 (s.stop_reason == SolverStop::PartialFit) != partial
                     || !s.valid_snapshot(config.options, width)
             })
-            || !compatible_clocks(&states, k, config.options, partial)
+            || !compatible_clocks(&states, k, config.options, partial, fit_rows)
         {
             return Err(D::Error::custom("invalid fitted SGD classifier state"));
         }
@@ -73,6 +75,7 @@ impl<'de> Deserialize<'de> for SgdClassifierFit {
             config,
             classes,
             states,
+            fit_rows,
         })
     }
 }
@@ -90,26 +93,34 @@ fn earliest_stop(cfg: SgdOptions) -> usize {
     epochs
 }
 
-fn compatible_clocks(states: &[State], k: usize, cfg: SgdOptions, partial: bool) -> bool {
-    if partial {
+fn compatible_clocks(
+    states: &[State],
+    k: usize,
+    cfg: SgdOptions,
+    partial: bool,
+    rows: usize,
+) -> bool {
+    if rows == 0 {
         let first = &states[0];
-        if states.iter().all(|s| s.seen == first.seen) {
-            return states.iter().all(|s| s.averaged == first.averaged);
-        }
-        return continued_fit(states, k, cfg);
+        return partial
+            && states
+                .iter()
+                .all(|s| s.seen == first.seen && s.averaged == first.averaged);
+    }
+    if rows < k || cfg.max_iter.checked_mul(rows).is_none() {
+        return false;
+    }
+    if partial {
+        return continued_fit(states, rows, cfg);
     }
 
     // Early stopping is independent per class, but each epoch visits the
     // same training rows. A full fit discovers all its classes in those rows.
-    let rows = states[0].seen / states[0].iterations;
     let earliest = earliest_stop(cfg);
-    if rows < k
-        || cfg.max_iter.checked_mul(rows).is_none()
-        || states.iter().any(|s| {
-            s.seen / s.iterations != rows
-                || (s.stop_reason == SolverStop::Converged && s.iterations < earliest)
-        })
-    {
+    if states.iter().any(|s| {
+        s.seen / s.iterations != rows
+            || (s.stop_reason == SolverStop::Converged && s.iterations < earliest)
+    }) {
         return false;
     }
     // PA-I skips zero-norm rows in every class, regardless of shuffle order.
@@ -132,40 +143,25 @@ fn compatible_clocks(states: &[State], k: usize, cfg: SgdOptions, partial: bool)
 // A partial_fit following an early-stopped fit resets iterations to one
 // but adds the same positive number of rows to every previous sample clock.
 // Thus seen[j] = rows * epochs[j] + online, with a common original row count.
-fn continued_fit(states: &[State], k: usize, cfg: SgdOptions) -> bool {
-    let earliest = earliest_stop(cfg);
-    if cfg.tol.is_none() || earliest >= cfg.max_iter {
-        return false;
-    }
+fn continued_fit(states: &[State], rows: usize, cfg: SgdOptions) -> bool {
+    let earliest = if cfg.tol.is_none() {
+        cfg.max_iter
+    } else {
+        earliest_stop(cfg).min(cfg.max_iter)
+    };
     let mut clocks: Vec<_> = states.iter().map(|s| (s.seen, s.averaged)).collect();
     clocks.sort_unstable();
-    let mut gap = 0;
-    for pair in clocks.windows(2) {
+    let first = clocks[0].0;
+    let span = clocks.last().unwrap().0 - first;
+    if first <= rows * earliest || span > rows * (cfg.max_iter - earliest) {
+        return false;
+    }
+    // Test the recorded epoch size directly. Never enumerate possible row
+    // counts or epoch counts from a file, even for very large clocks.
+    clocks.windows(2).all(|pair| {
         let (a, u) = pair[0];
         let (b, v) = pair[1];
         // Skips can reduce an average-count gap, never reverse or widen it.
-        if v < u || v - u > b - a {
-            return false;
-        }
-        let mut d = b - a;
-        while d != 0 {
-            (gap, d) = (d, gap % d);
-        }
-    }
-    let first = clocks[0].0;
-    let span = clocks.last().unwrap().0 - first;
-    let min_rows = k.max(span.div_ceil(cfg.max_iter - earliest));
-    let max_rows = ((first - 1) / earliest).min(usize::MAX / cfg.max_iter);
-    if min_rows > max_rows || gap < min_rows {
-        return false;
-    }
-    // The original row count must divide every clock gap. Check the shorter
-    // interval of candidate divisors (row counts or their paired epoch gaps).
-    let min_epochs = gap.div_ceil(max_rows);
-    let max_epochs = gap / min_rows;
-    if max_rows - min_rows < max_epochs.saturating_sub(min_epochs) {
-        (min_rows..=max_rows).any(|rows| gap.is_multiple_of(rows))
-    } else {
-        (min_epochs..=max_epochs).any(|epochs| gap.is_multiple_of(epochs))
-    }
+        (b - a).is_multiple_of(rows) && v >= u && v - u <= b - a
+    })
 }
