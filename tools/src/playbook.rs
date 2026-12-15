@@ -1195,6 +1195,7 @@ pub fn live() -> Result<()> {
         "streams/timing-repeat.txt",
         "streams/timing-direct.txt",
         "streams/timing-direct-repeat.txt",
+        "streams/timing-gaussian.txt",
         "streams/checkpoints/README.md",
         "streams/before.json",
         "streams/after.json",

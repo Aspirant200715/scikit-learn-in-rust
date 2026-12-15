@@ -688,7 +688,8 @@ function onlineTimings(files) {
     buffer:'Probability buffer', transport:'Transport loop', rank:'Rolling rank',
     ap:'Average precision', log_loss:'Log loss', levels:'Discrete ranking',
     summary:'Regression checks', repeat:'Regression checks · repeat',
-    direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat'
+    direct:'Checked scalar update', 'direct-repeat':'Checked scalar update · repeat',
+    gaussian:'GaussianNB loop'
   };
   const menu = el('timing-group'), kind = el('timing-kind'), slider = el('timing-index');
   const experiments = [];

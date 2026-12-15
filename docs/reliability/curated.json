@@ -1193,6 +1193,38 @@
       ]
     },
     {
+      "module": "naive_bayes",
+      "name": "GaussianNB",
+      "tests": [
+        "tests/online_gaussian.rs",
+        "benchmarks/tests/online_gaussian_reference.rs"
+      ],
+      "theorems": [
+        {
+          "name": "gaussian_append",
+          "path": "proofs/Streaming.lean",
+          "scope": "One observation adds a scaled squared deviation to the centered sum of squares, for either the whole stream or one class."
+        },
+        {
+          "name": "duplicate_likelihood",
+          "path": "proofs/Streaming.lean",
+          "scope": "With equal prior odds, counting a likelihood ratio above one twice increases the probability of the favored class."
+        }
+      ],
+      "checks": [
+        {
+          "command": "cargo xtask reference online_gaussian_reference",
+          "date": "2026-12-15",
+          "options": "Six training prefixes (4, 5, 7, 8, 11 and 12 rows); mixed batch and strided row updates, new class, JSON reload and four probability probes per prefix. Compare against fresh fits for full-history variance smoothing, absolute tolerance 1e-12.",
+          "report": "docs/reliability/runs/online-2026-12-15.txt",
+          "samples": 12,
+          "status": "passed",
+          "test": "gaussian_probabilities_after_mixed_updates_and_restarts",
+          "version": "Rust 1.100.1 · scikit-learn 1.10.0 · CPython 3.12.16"
+        }
+      ]
+    },
+    {
       "benchmarks": [
         {
           "case": "digits"

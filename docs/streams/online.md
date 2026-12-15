@@ -22,6 +22,7 @@ SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --examp
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_log_loss
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_levels
 SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_summary
+SKLEARN_PROFILE_PAIRS=1 RAYON_NUM_THREADS=1 cargo run --locked --release --features serde --example online_gaussian
 ```
 
 Measured on 15 December 2026, Apple M5 Pro, macOS 26.4.1 arm64, Rust
@@ -571,6 +572,52 @@ updates, CSV parsing and I/O. Both binaries gave identical final
 metrics. The test also compares serialized bytes with single-row batch
 updates, including weighted history and recovery after rejected inputs.
 
+## 14. Learn a class distribution one answer at a time
+
+When the latest reading is 60, how typical is that value before a change?
+How typical before a repeat? Gaussian naive Bayes estimates a mean and a
+variance per input **within each class**. It also tracks the overall
+variance of each input to keep a constant feature from dividing by zero.
+
+```rust
+use sklearn_rust::naive_bayes::GaussianNB;
+
+let mut fit = GaussianNB::fit_one(&[0.010, 0.2, 1.], 1)?;
+fit.partial_fit_one(&[0.012, 0., 0.], 0)?;
+assert_eq!(fit.classes(), [0, 1]);
+let mut p = [0.; 2];
+let row = [0.010, 0.1, 1.];
+fit.predict_proba_one_into(&row, &mut p)?;
+let chance_of_change = p[1]; // save before seeing the next measurement
+fit.partial_fit_one(&row, 0)?; // the next measurement repeated
+# Ok::<(), &'static str>(())
+```
+
+The output needs one slot per **observed** class, always in ascending
+label order. When a new label arrives, check the column order and resize
+once. Updating a known label and filling the supplied output use borrowed
+rows without allocating. Both a row and a batch must pass the class and
+overall moment checks before an update takes effect. See
+[`gaussian_append`](../../proofs/Streaming.lean) for the exact identity.
+
+The [first measurement](https://github.com/dmoliveira/scikit-learn-in-rust/tree/0ad2b6f)
+compares predicting then learning from an already prepared one-row matrix
+with borrowing the row and reusing the output. The traffic example uses
+level, rate of change and time gap. After 10 warm-up examples, it repeats
+24 prepared questions 2,560 times. It never infers a change between
+passes. The wider run uses 32 warm-up rows per class, then 8,192 updates.
+
+| [Raw pairs](timing-gaussian.txt) | Matrix A | Borrowed B | Paired throughput [Q1, Q3] | B/B control | Faster |
+|---|---:|---:|---:|---:|---:|
+| Traffic · 3 inputs, 2 labels | 483.65 | 88.58 | 5.483× [5.433, 5.559] | 0.999× | 8/8 |
+| Seed 73 · 32 inputs, 7 labels | 1,369.13 | 1,348.20 | 1.011× [1.007, 1.026] | 1.000× | 8/8 |
+
+For the wider case the paired median barely exceeds the control’s upper
+quartile (1.011× rounded). The first borrowed implementation calculated
+every likelihood twice to keep the caller’s output intact if a late
+class overflowed. As the number of inputs and classes grows, that work
+can cost as much as the allocations it saves.
+
 ## Independent checks
 
 ```sh
@@ -592,6 +639,8 @@ cargo xtask reference online_log_loss_reference
 cargo test --locked --features serde --test online_levels --test regression_metrics --test checkpoints
 cargo xtask reference online_levels_reference
 cargo xtask reference online_summary_reference
+cargo test --locked --features serde --test online_gaussian
+cargo xtask reference online_gaussian_reference
 ```
 
 The [recorded checks](../reliability/runs/online-2026-12-15.txt) use
@@ -643,3 +692,11 @@ scikit-learn warns and returns NaN. An exhaustive Rust check covered all
 1,296 sequences of four binary labels paired with three possible levels.
 See `level_count_merge`, `level_pair_partition` and `recent_level_order`
 in the [Lean proofs](../../proofs/Streaming.lean).
+
+For GaussianNB, four probes at six reloaded prefixes agreed with fresh
+scikit-learn fits within `1e-12`, including insertion of a label between
+two existing classes. Rust adds `1e-9` times the largest population
+variance over **all** earlier rows, floored at the smallest positive
+normal `f64`. Scikit-learn’s `partial_fit` computes the smoothing term
+on the incoming batch, which has zero variance for a singleton. Fresh
+prefix fits compare the same smoothing rule on these nonconstant data.
