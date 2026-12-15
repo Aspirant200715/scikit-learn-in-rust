@@ -683,6 +683,26 @@ theorem band_history_bounds (k h available : Nat) (answered : available < k)
     (k ≤ 19 → available < 19) ∧ (19 + h ≤ k → 19 ≤ available) := by
   omega
 
+-- CSV scaling workload. Consecutive rows normally advance one tick.
+-- Every 4096th step crosses a gap; a different step gives zero warning.
+theorem csv_tick (i : Nat) :
+    let measured := fun j : Nat => j + 3 * (j / 4096)
+    let issued := measured i + if i % 4096 = 2047 then 1 else 0
+    (measured i + 2 < measured (i+1) ↔ i % 4096 = 4095) ∧
+    (measured (i+1) ≤ issued ↔ i % 4096 = 2047) := by
+  dsimp
+  split <;> omega
+
+-- Of n complete periods, the last ends with a question still open.
+-- Each period has one zero-lead question, but only n-1 cross a gap.
+theorem csv_eligibility (n : Nat) (periods : 0 < n) :
+    let updates := 4096*n - 1 - n - (n-1)
+    let scored := updates - 32
+    updates = 4094*n ∧
+      scored + 12 + 20 + n + (n-1) + 1 = 4096*n := by
+  dsimp
+  omega
+
 -- Symmetric 90% band: pay for width and for distance outside the band.
 -- Use the same integer millionths as for the rounded absolute errors.
 def bandScore (r : Int) (errors : List Int) :=

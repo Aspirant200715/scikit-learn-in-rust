@@ -707,6 +707,7 @@
       "name": "SGDClassifier",
       "tests": [
         "benchmarks/tests/solver_reference.rs",
+        "benchmarks/tests/stream_reference/changes.rs",
         "benchmarks/tests/online_classifier_reference.rs",
         "benchmarks/tests/online_class_updates_reference.rs",
         "benchmarks/tests/online_classifier_restart_reference.rs",
@@ -719,6 +720,26 @@
           "name": "signed_bucket",
           "path": "proofs/Coordinate.lean",
           "scope": "Colliding signed feature contributions combine linearly in a hash bucket."
+        },
+        {
+          "name": "change_answer_partition",
+          "path": "proofs/Streaming.lean",
+          "scope": "One open change question, pre-cutoff questions, skips, later warm-up and scored answers account for all input rows."
+        },
+        {
+          "name": "recent_change_update",
+          "path": "proofs/Streaming.lean",
+          "scope": "Removing the oldest answer and adding the newest preserves the exact sum over the latest 32 answers."
+        },
+        {
+          "name": "csv_tick",
+          "path": "proofs/Streaming.lean",
+          "scope": "In the CSV scaling workload, a gap and a measurement at the previous issue time occur at distinct positions in each 4,096-row cycle."
+        },
+        {
+          "name": "csv_eligibility",
+          "path": "proofs/Streaming.lean",
+          "scope": "For complete cycles, the accounting leaves 4,094 updates per cycle and excludes the first 32 updates from scoring."
         }
       ]
     },
@@ -889,6 +910,11 @@
           "scope": "The second-largest of 19 absolute errors minimizes the 90% interval score on those calibration errors, including ties. This does not imply future coverage."
         },
         {
+          "name": "band_endpoint_losses",
+          "path": "proofs/Streaming.lean",
+          "scope": "A 90% interval score equals 20 times the sum of the two endpoint pinball losses, including ties and zero width."
+        },
+        {
           "name": "batch_missing_labels",
           "path": "proofs/Streaming.lean",
           "scope": "When n labels arrive together, the predictions in that group lack a total of n(n−1)/2 previous labels relative to immediate feedback."
@@ -932,6 +958,21 @@
           "name": "pooled_rank_bounds",
           "path": "proofs/Streaming.lean",
           "scope": "Adding window bounds on counts below and through a pooled percentile must bracket its one-based rank, even for unequal or empty windows."
+        },
+        {
+          "name": "common_window_span",
+          "path": "proofs/Streaming.lean",
+          "scope": "Equal-length windows whose starts differ by at most half a window overlap for at least half their length."
+        },
+        {
+          "name": "paired_deadline_delta",
+          "path": "proofs/Streaming.lean",
+          "scope": "With equal offers the difference in missed deadlines is the negative of the difference in on-time completions."
+        },
+        {
+          "name": "shared_candidate_totals",
+          "path": "proofs/Streaming.lean",
+          "scope": "When comparison and control share worker B on the same windows, B cancels from the sum of the two signed totals."
         },
         {
           "name": "sparse_untouched",
@@ -1197,7 +1238,8 @@
       "name": "GaussianNB",
       "tests": [
         "tests/online_gaussian.rs",
-        "benchmarks/tests/online_gaussian_reference.rs"
+        "benchmarks/tests/online_gaussian_reference.rs",
+        "benchmarks/tests/stream_reference/changes/compare.rs"
       ],
       "theorems": [
         {

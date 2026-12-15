@@ -113,3 +113,11 @@ test gaussian_probabilities_after_mixed_updates_and_restarts ... ok
 test moving_a_constant_sensor_preserves_the_reduced_posterior ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.30s
+
+After choosing the Gaussian likelihood loop once per row (#107):
+target/release/sklearn-bench reference online_gaussian_reference
+running 2 tests
+test gaussian_probabilities_after_mixed_updates_and_restarts ... ok
+test moving_a_constant_sensor_preserves_the_reduced_posterior ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
