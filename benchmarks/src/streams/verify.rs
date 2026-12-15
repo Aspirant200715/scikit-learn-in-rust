@@ -102,6 +102,13 @@ pub(super) fn archive(root: &Path) -> Result<()> {
             root.join("changes.json"),
             serde_json::to_value(replay::changes::evaluate(&capture, replay::changes::FROM)?)?,
         ),
+        (
+            root.join("recent.json"),
+            serde_json::to_value(replay::changes::recent::evaluate(
+                &capture,
+                replay::changes::recent::FROM,
+            )?)?,
+        ),
     ] {
         let saved = serde_json::from_slice(&read_bounded(&path, 1024 * 1024)?)?;
         ensure!(

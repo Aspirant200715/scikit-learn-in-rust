@@ -140,6 +140,33 @@
         <p class="note">The running frequency starts with one change and one repeat, then counts only answers already received. All three methods face the same questions. <a href="changes.json" download>Probabilities and answers ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/80">Experiment plan ↗</a></p>
         <pre><code>cargo xtask streams changes</code></pre>
       </details>
+      <details id="recent-panel" hidden>
+        <summary>Do we need the whole night or just 32 answers?</summary>
+        <p>Slide one question forward. An answer enters on the right. Once the strip is full, the oldest answer on the left leaves. Would you trust this shorter history if the pace of change picked up?</p>
+        <p id="recent-scope"></p>
+        <div class="player">
+          <input id="recent-index" type="range" aria-label="Change question and its earlier answers" min="1" max="1" value="1">
+          <output id="recent-position" for="recent-index"></output>
+        </div>
+        <div id="recent-history" role="img"></div>
+        <p class="note">Mint bar: changed. Orange dash: repeated. A discarded question adds neither. Both counts start with one extra change and one extra repeat.</p>
+        <p id="recent-question"></p>
+        <p id="recent-answer" class="note"></p>
+        <table>
+          <caption id="recent-caption"></caption>
+          <thead><tr><th>History</th><th>Brier</th><th>Log loss</th><th>AP</th></tr></thead>
+          <tbody id="recent-scores"></tbody>
+        </table>
+        <p class="note">Lower Brier and log loss are better. Log loss charges more for a confident mistake. Average precision (AP) rewards ranking actual changes high, even if every probability is below 50%. Higher is better. A constant score ranks everyone together and gives the change rate. A dash means no answers, or no changes to rank.</p>
+        <p id="recent-result"></p>
+        <table>
+          <caption>By issue time · negative Δ favors recent answers</caption>
+          <thead><tr><th>Minutes</th><th>Changes / scored</th><th>Δ Brier</th></tr></thead>
+          <tbody id="recent-blocks"></tbody>
+        </table>
+        <p class="note">The highlighted block contains the selected question. The overall score gives every eligible question the same weight. Short blocks can move a lot with just a few surprises. <a href="recent.json" download>Questions, history and results ↓</a> · <a href="https://github.com/dmoliveira/scikit-learn-in-rust/issues/93">Experiment plan ↗</a></p>
+        <pre><code>cargo xtask streams recent</code></pre>
+      </details>
       <details id="warning-panel" hidden>
         <summary>How much time did we have to act?</summary>
         <p>Suppose the next reading was measured 40 seconds after our forecast, then took 25 seconds to arrive. We waited 65 seconds for the answer, but had only 40 seconds of warning.</p>

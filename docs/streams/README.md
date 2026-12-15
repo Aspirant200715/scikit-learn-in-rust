@@ -272,6 +272,7 @@ cargo xtask streams traffic
 cargo xtask streams horizon
 cargo xtask streams intervals
 cargo xtask streams changes
+cargo xtask streams recent
 ```
 
 `bench` times fresh calls on the same small development sample; `compare`
@@ -452,6 +453,55 @@ cargo ml changes docs/streams/series/traffic.csv --target vehicles_per_hour --le
 cargo ml changes docs/streams/series/bikes.csv --target available_bikes --level-scale 10000 --change-scale 10 --time measured_ms --issued issued_ms --max-gap 180000 --score-from-row 301
 ```
 
+### How much history should we keep?
+
+If a station gets quieter overnight, a running average can be slow to
+notice. Try one alternative: keep the last **32 eligible answers**, with
+one extra change and one extra repeat for smoothing. The [plan](https://github.com/dmoliveira/scikit-learn-in-rust/issues/93)
+sets aside issues from minute **420 through 599** for comparison. The
+forecast, gap and warm-up rules match the preceding exercise. A gap
+discards the question but keeps both histories. A rejected poll adds
+nothing. A newly answered question can inform the very next forecast.
+
+For example, at minute 158, before this test period, traffic was 60
+vehicles/hour. Of 105 eligible answers, 89 were changes; 26 of the last
+32 were changes. At issue time `1797292095198` ms, the two smoothed
+forecasts were `90/107 ≈ 84.1%` and `27/34 ≈ 79.4%`. The next reading
+was measured **42.802 s** later and received **60.949 s** later. It was
+still 60. The recent forecast paid `0.63062` in squared error against
+`0.70749` for the full history. The oldest change then left, a repeat
+entered, and the next recent forecast was `26/34`. Only the later
+forecast can use that repeat.
+
+```sh
+cargo xtask streams recent
+cargo xtask streams recent docs/streams/capture --from-minute 158 --output target/practice.json
+```
+
+Use the second command to find the worked example. It changes the
+evaluation period. In [the planned replay](recent.json), the primary
+comparison is the mean of the **recent minus full-history** Brier
+differences on the same answered questions, separately per feed. A
+negative result favors the 32-answer forecast. Inspect 30-minute blocks
+by **issue** time to see when the difference arose. Each answer gets
+equal weight overall, even in a block with fewer observations.
+
+For all three methods, including the original logistic SGD, also inspect
+[log loss and average precision](online.md#10-rank-questions-even-if-no-probability-exceeds-50).
+Log loss penalizes confident mistakes. AP measures ranking. A constant
+score has AP equal to the observed fraction of changes. When no changes
+occur we leave AP blank; with no scored answers all scores are blank.
+We compute AP once on retained answers for each feed, without averaging
+block rankings or treating adjacent readings as independent.
+
+In the lesson, move the slider to inspect the 32 earlier answers. The
+newest answer occupies the lowest bit of `recent_bits`. The [independent
+check](../../benchmarks/tests/stream_reference/changes/recent.rs) instead
+slices the complete history at each issue, then compares every bit,
+probability, loss and block, using scikit-learn for the three metrics.
+See `rolling_at_issue` and `recent_change_update` in the
+[Lean checks](../../proofs/Streaming.lean).
+
 ### How wide should a forecast be?
 
 Predict 60 with a radius of 12. The interval is 48–72. If we observe
@@ -564,6 +614,7 @@ all three models using the recorded issue times. It compares all issued
 predictions, [matched targets](timeline.json), [scores](capture/report.json),
 [rate choices](holdout.json), [traffic experiment](traffic.json), [five-minute warning](horizon.json),
 [forecast bands](intervals.json), [change probabilities](changes.json),
+[recent histories](recent.json),
 [drift windows](drift.json), [repeated draws](drift-seeds.json),
 [delivery schedules](drift-batches.json) and [reset decisions](drift-alarms.json)
 to the saved results (absolute tolerance

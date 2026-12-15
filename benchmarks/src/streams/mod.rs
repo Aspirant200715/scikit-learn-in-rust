@@ -109,6 +109,18 @@ enum Command {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Predict transport changes from the last 32 answers versus the full history.
+    Recent {
+        /// A completed capture or immutable preview.
+        #[arg(default_value = "docs/streams/capture")]
+        directory: PathBuf,
+        /// First issue minute to score. Keep earlier answers in both histories.
+        #[arg(long, default_value_t = replay::changes::recent::FROM, value_parser = clap::value_parser!(u32).range(0..1440))]
+        from_minute: u32,
+        /// Write the probabilities, outcomes and half-hour blocks to a new JSON file.
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
     /// Inspect two saved bench reports without rerunning the workloads.
     Compare {
         baseline: PathBuf,
@@ -253,6 +265,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             from_minute,
             output,
         } => replay::changes::run(&directory, from_minute, output.as_deref()),
+        Command::Recent {
+            directory,
+            from_minute,
+            output,
+        } => replay::changes::recent::run(&directory, from_minute, output.as_deref()),
         Command::Compare {
             baseline,
             candidate,

@@ -274,7 +274,62 @@ function changeStudy(study, feed) {
   bins();
 }
 
-function replay(reports, timeline, holdout, traffic, horizon, intervals, changes) {
+function recentStudy(study, feed) {
+  const q = study?.feeds[feed];
+  el('recent-panel').hidden = !q;
+  if (!q) return;
+  const {forecasts, later, scores, blocks} = q;
+  const slider = el('recent-index'), strip = el('recent-history');
+  const format = v => v == null ? '—' : number(v, 5);
+  text('recent-scope', `Issues from minute ${study.from_minute}: ${later.scored} of ${later.issued} scored. ${later.gap} gaps, ${later.nonpositive_lead} without warning, ${later.warmup} in warm-up, ${later.pending} pending.`);
+  text('recent-caption', scores ? `${scores.changes} changes in ${later.scored} answers (${number(scores.prevalence * 100, 1)}%)` : 'No scores yet');
+  el('recent-scores').replaceChildren();
+  for (const [key, name] of [['recent','Last 32'], ['frequency','All'], ['online','SGD']]) {
+    const m = scores?.[key];
+    row('recent-scores', [name, ...[m?.brier, m?.log_loss, m?.average_precision].map(format)]);
+  }
+  text('recent-result', scores ? `Mean paired Brier difference, last 32 minus full history: ${format(scores.mean_brier_delta)}.` : 'No eligible answers to compare.');
+  const table = el('recent-blocks');
+  table.replaceChildren();
+  for (const b of blocks) {
+    row('recent-blocks', [`${b.from_minute}–${b.until_minute - 1}`, `${b.changes} / ${b.scored}`, format(b.mean_brier_delta)]);
+  }
+  slider.max = Math.max(1, forecasts.length);
+  slider.value = 1;
+  slider.disabled = forecasts.length < 2;
+  function show() {
+    const p = forecasts[+slider.value - 1];
+    text('recent-position', p ? `${slider.value} / ${forecasts.length}` : '—');
+    strip.replaceChildren();
+    strip.hidden = !p;
+    strip.removeAttribute('aria-label');
+    slider.removeAttribute('aria-valuetext');
+    text('recent-answer', '');
+    if (!p) return text('recent-question', 'No questions issued in this period.');
+    const bits = p.recent_bits.toString(2).padStart(study.window, '0');
+    for (let i = 0; i < bits.length; i++) {
+      const tick = document.createElement('span');
+      if (i < study.window - p.recent_answers) tick.className = 'unknown';
+      else if (bits[i] === '1') tick.className = 'change';
+      strip.append(tick);
+    }
+    strip.setAttribute('aria-label', `${p.recent_changes} changes in ${p.recent_answers} earlier answers, oldest first.`);
+    const percent = x => `${number(x * 100, 1)}%`;
+    text('recent-question', `Minute ${p.issue_minute} · issued at ${clock(p.issued_ms)} UTC. Recent: (${p.recent_changes} + 1) / (${p.recent_answers} + 2) = ${percent(p.recent)} chance of change. Full history: (${p.changes} + 1) / (${p.answers} + 2) = ${percent(p.frequency)}. SGD: ${percent(p.online)}.`);
+    slider.setAttribute('aria-valuetext', el('recent-question').textContent);
+    if (p.status === 'answered') {
+      const result = p.changed ? `Changed: ${number(p.current)} → ${number(p.observed)}.` : `Repeated: ${number(p.current)}.`;
+      text('recent-answer', `${result} Measured ${clock(p.event_s * 1000)}, received ${clock(p.received_ms)} UTC. ${p.scored ? `Squared error: recent ${format(p.recent_loss)}, full history ${format(p.frequency_loss)}.` : 'Warm-up only.'}`);
+    } else {
+      text('recent-answer', {pending:'Still waiting at the end of the recording.', gap:'Skipped: a gap exceeded three minutes.', nonpositive_lead:'Skipped: no warning before measurement.'}[p.status]);
+    }
+    blocks.forEach((b, i) => table.rows[i].classList.toggle('selected', b.from_minute <= p.issue_minute && p.issue_minute < b.until_minute));
+  }
+  slider.oninput = show;
+  show();
+}
+
+function replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent) {
   const slider = el('target');
   let track, report, timer;
   if (traffic) trafficStudy(traffic);
@@ -338,6 +393,7 @@ function replay(reports, timeline, holdout, traffic, horizon, intervals, changes
     horizonStudy(horizon, report.feed);
     intervalStudy(intervals, report.feed);
     changeStudy(changes, report.feed);
+    recentStudy(recent, report.feed);
     text('scope', `${scored} shared targets · ${unit}`);
     const rejected = Object.entries(outcomes).filter(([k]) => k !== 'accepted')
       .map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'none';
@@ -687,16 +743,16 @@ async function main() {
     return;
   }
   const [meta, reports, timeline, shift, paced, pacedWindows, unpaced, unpacedWindows,
-    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms] = await Promise.all([
+    optimized, optimizedWindows, comparison, holdout, seeds, traffic, horizon, short, long, heavy, burst, batches, intervals, changes, alarms, recent] = await Promise.all([
     'capture/manifest.json', 'capture/report.json', 'timeline.json', 'drift.json',
     'paced/report.json', 'paced/windows.jsonl', 'unpaced/report.json', 'unpaced/windows.jsonl',
     'optimized/report.json', 'optimized/windows.jsonl', 'load-comparison.json', 'holdout.json', 'drift-seeds.json', 'traffic.json',
-    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json'
+    'horizon.json', 'waits.json', 'waits-long.json', 'waits-burst.json', 'bursts.json', 'drift-batches.json', 'intervals.json', 'changes.json', 'drift-alarms.json', 'recent.json'
   ].map(load));
   compareSeeds(seeds);
   compareLoad(comparison);
   compareTrials({short, long, heavy, burst});
-  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
+  const renderers = [replay(reports, timeline, holdout, traffic, horizon, intervals, changes, recent), drift(shift), compareDelivery(batches), compareResets(alarms), loadTest({
     paced:{report:paced, windows:pacedWindows}, unpaced:{report:unpaced, windows:unpacedWindows},
     optimized:{report:optimized, windows:optimizedWindows}
   })];

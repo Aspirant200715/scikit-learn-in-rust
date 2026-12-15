@@ -10,6 +10,8 @@ use sklearn_rust::{
 };
 use std::{collections::BTreeMap, path::Path};
 
+pub(in crate::streams) mod recent;
+
 pub(in crate::streams) const FROM: u32 = 300;
 const BINS: usize = 5;
 

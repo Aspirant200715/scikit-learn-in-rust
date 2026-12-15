@@ -7,8 +7,27 @@ use serde_json::Value;
 use sklearn_rust::array;
 use std::{fs, path::Path};
 
+#[path = "changes/recent.rs"]
+mod recent;
+
 pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool) -> PyResult<()> {
     let report: Value = serde_json::from_slice(&fs::read(path)?).unwrap();
+    let file = path.with_file_name("recent.json");
+    let recent: Option<Value> = if published || file.try_exists()? {
+        Some(serde_json::from_slice(&fs::read(file)?).unwrap())
+    } else {
+        None
+    };
+    if let Some(r) = &recent {
+        assert_eq!(r["events_sha256"], report["events_sha256"]);
+        assert_eq!(r["minutes"], report["minutes"]);
+        assert_eq!(r["window"], 32);
+        assert_eq!(r["eta"], 0.05);
+        assert_eq!(r["warmup_updates"], 12);
+        if published {
+            assert_eq!(r["from_minute"], 420);
+        }
+    }
     let from = report["from_minute"].as_u64().unwrap() as u32;
     if published {
         assert_eq!(from, 300);
@@ -40,6 +59,7 @@ pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool
         let mut counts = [0_usize; 5];
         let mut labels = vec![];
         let mut probs = vec![];
+        let mut queries = Vec::new();
         for (i, &(poll, r, issued)) in rows.iter().enumerate() {
             let delta = i
                 .checked_sub(1)
@@ -69,6 +89,16 @@ pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool
                 _ => ("answered", 4),
             };
             let later = poll.minute >= from;
+            queries.push(recent::Query {
+                minute: poll.minute,
+                issued,
+                current: r.value,
+                online,
+                status,
+                next: rows
+                    .get(i + 1)
+                    .map(|(p, r, _)| (r.event_s, p.received_ms, r.value)),
+            });
             let logged = later.then(|| saved.next().unwrap());
             if let Some(p) = logged {
                 counts[bucket] += 1;
@@ -122,6 +152,9 @@ pub(super) fn check(py: Python<'_>, polls: &[Poll], path: &Path, published: bool
             assert_eq!(result["later"][k], n);
         }
         scores(py, &result["scores"], &labels, &probs)?;
+        if let Some(study) = &recent {
+            recent::check(py, study, name, &queries)?;
+        }
     }
     Ok(())
 }
