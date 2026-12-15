@@ -402,6 +402,48 @@ theorem warning_counts (rows : List (Nat × Nat)) (short long : Nat)
     simp only [List.filter_cons, decide_eq_true_eq]
     split <;> split <;> split <;> grind
 
+-- Re-express a linear prediction after changing the scaler. Before:
+-- w * (x-m)/s + b. After: v * (x-n)/t + c. Clear the denominators.
+theorem rebase_coordinate (w v b c m n s t x : Int)
+    (slope : s*v = t*w) (bias : s*(c-b) = w*(n-m)) :
+    t*(w*(x-m)+s*b) = s*(v*(x-n)+t*c) := by
+  have h := congrArg (fun k : Int => k*(x-n)) slope
+  have g := congrArg (fun k : Int => t*k) bias
+  grind
+
+-- A truth and a prediction cannot both contribute to this label's
+-- off-diagonal counts on the same mistake. Necessary for a checkpoint.
+theorem one_label_errors (rows : List (Nat × Nat)) (label : Nat) :
+    (rows.filter (fun r => r.1 == label && r.2 != label)).length +
+    (rows.filter (fun r => r.2 == label && r.1 != label)).length ≤
+    (rows.filter (fun r => r.1 != r.2)).length := by
+  induction rows with
+  | nil => simp
+  | cons r rs ih =>
+    simp only [List.filter_cons]
+    split <;> split <;> split <;> grind
+
+-- With k changes in n answers and a constant probability p/d, multiplying
+-- the total Brier loss by n*d² isolates a squared distance from k/n.
+theorem binary_brier (n k p d : Int) :
+    n*(k*(d-p)*(d-p) + (n-k)*p*p) =
+      k*(n-k)*d*d + (n*p-k*d)*(n*p-k*d) := by grind
+
+-- Add one example of each outcome. The running fraction (k+1)/(n+2)
+-- minimizes this augmented *past* loss, not the loss on future labels.
+theorem smoothed_brier (n k p d : Int) :
+    (k+1)*(n+1-k)*d*d ≤ (n+2)*((k+1)*(d-p)*(d-p) + (n+1-k)*p*p) := by
+  have h := binary_brier (n+2) (k+1) p d
+  have := square_nonneg ((n+2)*p-(k+1)*d)
+  grind
+
+-- Two forecasts can be in the same probability bin but have different
+-- labels. Replacing them by their mean need not preserve the true loss.
+-- Double the sum of (p - y)^2 to avoid division by two.
+theorem brier_bin_pair (p q a b : Int) :
+    2*((p-a)*(p-a) + (q-b)*(q-b)) =
+    (p+q-a-b)*(p+q-a-b) + (p-q-a+b)*(p-q-a+b) := by grind
+
 -- Symmetric 90% band: pay for width and for distance outside the band.
 -- Use the same integer millionths as for the rounded absolute errors.
 def bandScore (r : Int) (errors : List Int) :=
