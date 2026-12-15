@@ -150,6 +150,16 @@ impl ClassificationStats {
         self.classes.get(&class).map_or(0, |c| c.actual)
     }
 
+    /// Number of predictions of this label, including incorrect calls.
+    pub fn predicted_count(&self, class: usize) -> usize {
+        self.classes.get(&class).map_or(0, |c| c.predicted)
+    }
+
+    /// Number of rows where both the observation and prediction equal this label.
+    pub fn true_positives(&self, class: usize) -> usize {
+        self.classes.get(&class).map_or(0, |c| c.correct)
+    }
+
     fn require_rows(&self) -> Result<()> {
         if self.rows == 0 {
             return Err("cannot score an empty stream");

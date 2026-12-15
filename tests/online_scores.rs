@@ -30,11 +30,16 @@ fn sparse_labels_include_true_only_and_predicted_only_in_macro_f1() -> Result<()
     assert_eq!(stats.recall(3)?, 3. / 5.);
     assert_eq!(stats.f1(3)?, 3. / 4.);
     assert_eq!(stats.support(high), 2);
+    assert_eq!(stats.predicted_count(high), 4);
+    assert_eq!(stats.true_positives(high), 2);
+    assert_eq!(stats.predicted_count(99), 1);
+    assert_eq!(stats.predicted_count(43), 0);
     assert_eq!(stats.precision(high)?, 0.5);
     assert_eq!(stats.recall(high)?, 1.);
     assert_eq!(stats.f1(high)?, 2. / 3.);
     for (class, support) in [(43, 1), (99, 0), (7, 0)] {
         assert_eq!(stats.support(class), support);
+        assert_eq!(stats.true_positives(class), 0);
         assert_eq!(stats.precision(class)?, 0.);
         assert_eq!(stats.recall(class)?, 0.);
         assert_eq!(stats.f1(class)?, 0.);

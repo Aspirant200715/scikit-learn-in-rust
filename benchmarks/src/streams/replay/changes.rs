@@ -99,8 +99,6 @@ struct Bin {
 
 struct Totals {
     labels: ClassificationStats,
-    predicted_changes: usize,
-    true_positives: usize,
     probabilities: BinaryCalibration,
 }
 
@@ -108,8 +106,6 @@ impl Totals {
     fn new() -> Result<Self> {
         Ok(Self {
             labels: ClassificationStats::default(),
-            predicted_changes: 0,
-            true_positives: 0,
             probabilities: BinaryCalibration::new(BINS).map_err(Error::msg)?,
         })
     }
@@ -118,19 +114,17 @@ impl Totals {
         self.probabilities
             .partial_fit_one(y, p)
             .map_err(Error::msg)?;
-        let label = usize::from(p > 0.5);
-        self.labels.partial_fit_one(y, label).map_err(Error::msg)?;
-        self.predicted_changes += label;
-        self.true_positives += label * y;
-        Ok(())
+        self.labels
+            .partial_fit_one(y, usize::from(p > 0.5))
+            .map_err(Error::msg)
     }
 
     fn metrics(&self) -> Result<Metrics> {
         Ok(Metrics {
             brier: self.probabilities.brier_score_loss().map_err(Error::msg)?,
             accuracy: self.labels.accuracy().map_err(Error::msg)?,
-            predicted_changes: self.predicted_changes,
-            true_positives: self.true_positives,
+            predicted_changes: self.labels.predicted_count(1),
+            true_positives: self.labels.true_positives(1),
             f1: self.labels.f1(1).map_err(Error::msg)?,
             bins: self
                 .probabilities
