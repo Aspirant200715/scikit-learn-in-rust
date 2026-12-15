@@ -732,6 +732,26 @@
           "scope": "Removing the oldest answer and adding the newest preserves the exact sum over the latest 32 answers."
         },
         {
+          "name": "fraction_level_lt",
+          "path": "proofs/Streaming.lean",
+          "scope": "Two strictly ordered smoothed frequencies keep their order after integer scaling when the scale is at least the product of their denominators."
+        },
+        {
+          "name": "fraction_level_tie",
+          "path": "proofs/Streaming.lean",
+          "scope": "Equal smoothed frequencies map to the same integer level, even when one forecast had fewer earlier answers."
+        },
+        {
+          "name": "brier_group",
+          "path": "proofs/Streaming.lean",
+          "scope": "After replacing each forecast with its bin mean, squared loss equals uncertainty minus resolution plus reliability."
+        },
+        {
+          "name": "brier_within",
+          "path": "proofs/Streaming.lean",
+          "scope": "The difference between original and grouped squared loss is the within-bin forecast variance minus twice its covariance with the outcome."
+        },
+        {
           "name": "csv_tick",
           "path": "proofs/Streaming.lean",
           "scope": "In the CSV scaling workload, a gap and a measurement at the previous issue time occur at distinct positions in each 4,096-row cycle."
@@ -968,6 +988,11 @@
           "name": "paired_deadline_delta",
           "path": "proofs/Streaming.lean",
           "scope": "With equal offers the difference in missed deadlines is the negative of the difference in on-time completions."
+        },
+        {
+          "name": "three_way_overlap",
+          "path": "proofs/Streaming.lean",
+          "scope": "For three simultaneous schedules, each shared window has duration equal to one full window minus the spread between starts, provided the spread is shorter than a window."
         },
         {
           "name": "shared_candidate_totals",
