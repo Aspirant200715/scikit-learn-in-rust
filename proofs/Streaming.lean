@@ -472,6 +472,53 @@ theorem paired_loss_totals (losses : List (Int × Int)) :
     simp only [List.map_cons, List.sum_cons, ih]
     omega
 
+-- After computing the individual losses, combine the sums and counts.
+-- For shards of sizes m,n and sums s,t this is the difference between
+-- the pooled mean and the mean of the means, scaled by 2*m*n*(m+n).
+theorem shard_mean_gap (m n s t : Int) :
+    2*m*n*(s+t) - (m+n)*(n*s+m*t) = (m-n)*(n*s-m*t) := by
+  grind
+
+-- Average precision with equal scores grouped together, in descending
+-- score order. Each pair gives the numbers of positives and negatives in
+-- a group. Add k * precision AFTER accepting the entire tied group.
+-- Keep a numerator and denominator; divide once more by all positives.
+def precisionMass (hits seen : Nat) : List (Nat × Nat) → Nat × Nat
+  | [] => (0, 1)
+  | (k, m) :: tail =>
+    let n := seen + k + m
+    let rest := precisionMass (hits+k) n tail
+    (k * (hits+k) * rest.2 + rest.1 * n, n * rest.2)
+
+-- Every positive receives at most one unit of credit. Nonempty groups
+-- keep the denominator positive, even if the first group has no hits.
+theorem precision_mass_bounds (groups : List (Nat × Nat)) (hits seen : Nat)
+    (valid : hits ≤ seen) (nonempty : ∀ p ∈ groups, 0 < p.1 + p.2) :
+    let q := precisionMass hits seen groups
+    0 < q.2 ∧ q.1 ≤ (groups.map Prod.fst).sum * q.2 := by
+  induction groups generalizing hits seen with
+  | nil => simp [precisionMass]
+  | cons p tail ih =>
+    obtain ⟨k,m⟩ := p
+    have h : 0 < k+m := nonempty (k,m) (by simp)
+    have inside : hits+k ≤ seen+k+m := by omega
+    obtain ⟨pos, bound⟩ := ih (hits+k) (seen+k+m) inside
+      (fun g hg => nonempty g (List.mem_cons_of_mem _ hg))
+    simp only [precisionMass, List.map_cons, List.sum_cons]
+    refine ⟨Nat.mul_pos (by omega) pos, ?_⟩
+    have credit := Nat.mul_le_mul_right (precisionMass (hits+k) (seen+k+m) tail).2
+      (Nat.mul_le_mul_left k inside)
+    have total := Nat.add_le_add credit (Nat.mul_le_mul_right (seen+k+m) bound)
+    exact Nat.le_trans total (Nat.le_of_eq (by grind))
+
+-- A constant score admits everyone at one threshold. The reported mass
+-- divided by k is k/(k+m), the prevalence, for k > 0.
+theorem constant_score_precision (k m : Nat) (positive : 0 < k) :
+    let q := precisionMass 0 0 [(k, m)]
+    0 < q.2*k ∧ q.1 * (k+m) = k * (q.2*k) := by
+  simp only [precisionMass]
+  exact ⟨Nat.mul_pos (by simp; omega) positive, by grind⟩
+
 -- Boolean observations here are threshold decisions on *completed*
 -- non-overlapping windows. Count from zero until the second high window.
 def firstAlarm (previous : Bool) : List Bool → Option Nat
@@ -539,6 +586,15 @@ theorem rolling_at_issue (window : Nat) (past future : List Int) (rank : List In
   · rw [List.take_left]
   · simp only [recentErrors, List.length_drop]
     omega
+
+-- Updating the sum of a full window of change indicators: only the
+-- oldest answer leaves. Equal outgoing and incoming values still count.
+theorem recent_change_update (outgoing incoming : Int) (middle : List Int)
+    (full : middle.length = 31) :
+    (recentErrors 32 ((outgoing :: middle) ++ [incoming])).sum =
+       (outgoing :: middle).sum - outgoing + incoming := by
+  simp [recentErrors, full]
+  omega
 
 -- With one question per row and a delay h, at most h-1 earlier answers
 -- can still be outstanding when the k-th comparable question is asked.
