@@ -1001,6 +1001,28 @@ theorem batch_missing_labels (n : Nat) :
     rw [List.range_succ, List.sum_append, List.sum_singleton]
     grind
 
+-- Change units before a reduction. After clearing denominators,
+-- absolute errors scale once, squared errors twice. Using nonnegative
+-- magnitudes also covers residuals with opposite signs.
+theorem error_units (magnitudes : List Nat) (scale : Nat) :
+    (magnitudes.map (fun x => scale*x)).sum = scale*magnitudes.sum ∧
+    (magnitudes.map (fun x => (scale*x)*(scale*x))).sum =
+      scale*scale*(magnitudes.map (fun x => x*x)).sum := by
+  induction magnitudes with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.map_cons, List.sum_cons, ih.1, ih.2, Nat.mul_add]
+    grind
+
+-- A nonnegative root of a mean square in scaled units gives a root
+-- in original units after multiplying once. No unscaled square root
+-- or division is needed to state the identity.
+theorem rms_units (n scale root squares : Nat)
+    (measured : n * (root*root) = squares) :
+    n * ((scale*root)*(scale*root)) = scale*scale*squares := by
+  rw [← measured]
+  grind
+
 -- A window contributes a lower bound on the number strictly below a
 -- proposed pooled rank value and an upper bound on the number through it.
 -- Add the counts, not percentiles. Windows may be empty or unequal.
