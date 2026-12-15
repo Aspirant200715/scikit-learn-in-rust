@@ -4982,6 +4982,16 @@
         },
         {
           "path": "proofs/Streaming.lean",
+          "name": "p99_difference",
+          "scope": "Given two duration intervals, subtracting opposite endpoints bounds the measured difference and certifies its sign when the bounds exclude zero."
+        },
+        {
+          "path": "proofs/Streaming.lean",
+          "name": "paired_middle_bound",
+          "scope": "Pointwise bounds on paired differences also bound the sum of the middle two ranks, even if the rankings differ or include ties."
+        },
+        {
+          "path": "proofs/Streaming.lean",
           "name": "sparse_untouched",
           "scope": "A step applied only at stored columns of a sparse row leaves all other coordinates unchanged."
         },

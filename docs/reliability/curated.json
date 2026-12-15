@@ -805,6 +805,16 @@
           "scope": "Passing state between ordered windows yields the same final state as processing the rows uninterrupted."
         },
         {
+          "name": "p99_difference",
+          "path": "proofs/Streaming.lean",
+          "scope": "Given two duration intervals, subtracting opposite endpoints bounds the measured difference and certifies its sign when the bounds exclude zero."
+        },
+        {
+          "name": "paired_middle_bound",
+          "path": "proofs/Streaming.lean",
+          "scope": "Pointwise bounds on paired differences also bound the sum of the middle two ranks, even if the rankings differ or include ties."
+        },
+        {
           "name": "sparse_untouched",
           "path": "proofs/Streaming.lean",
           "scope": "A step applied only at stored columns of a sparse row leaves all other coordinates unchanged."

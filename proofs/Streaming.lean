@@ -453,4 +453,47 @@ theorem future_flow_window (issued measured received : Int)
     measured - issued ≤ received - issued := by
   omega
 
+-- Subtract opposite bin endpoints. A smaller reported upper bound
+-- alone does not certify a smaller measured duration.
+theorem p99_difference (aLo a aHi bLo b bHi : Int)
+    (ha : aLo ≤ a ∧ a ≤ aHi) (hb : bLo ≤ b ∧ b ≤ bHi) :
+    bLo - aHi ≤ b - a ∧ b - a ≤ bHi - aLo ∧
+    (bHi - aLo < 0 → b < a) ∧ (0 < bLo - aHi → a < b) := by
+  omega
+
+-- At rank k (one based), strictly fewer than k values are below x
+-- and at least k are at or below it. This includes repeated values.
+def atRank {Row : Type} (rows : List Row) (f : Row → Int) (k : Nat) (x : Int) : Prop :=
+  (rows.filter (fun r => decide (f r < x))).length < k ∧
+  k ≤ (rows.filter (fun r => decide (f r ≤ x))).length
+
+-- The pairs need not have the same order after sorting on each endpoint.
+theorem rank_mono {Row : Type} (rows : List Row) (f g : Row → Int) (k : Nat)
+    (le : ∀ r ∈ rows, f r ≤ g r) (x y : Int)
+    (hx : atRank rows f k x) (hy : atRank rows g k y) : x ≤ y := by
+  by_cases h : x ≤ y
+  · exact h
+  have counts : (rows.filter (fun r => decide (g r ≤ y))).length ≤
+      (rows.filter (fun r => decide (f r < x))).length := by
+    clear hx hy
+    induction rows with
+    | nil => simp
+    | cons row rows ih =>
+      simp only [List.forall_mem_cons] at le
+      have rest := ih le.2
+      simp only [List.filter_cons, decide_eq_true_eq]
+      split <;> split <;> grind
+  exact False.elim (by have := hx.1; have := hy.2; omega)
+
+-- Apply to (lower, actual) and (actual, upper) separately. The sum is
+-- twice the median, preserving half-nanoseconds without division.
+theorem paired_middle_bound {Row : Type} (rows : List Row) (f g : Row → Int) (k : Nat)
+    (le : ∀ r ∈ rows, f r ≤ g r) (x x' y y' : Int)
+    (hx : atRank rows f k x) (hx' : atRank rows f (k+1) x')
+    (hy : atRank rows g k y) (hy' : atRank rows g (k+1) y') :
+    x + x' ≤ y + y' := by
+  have left := rank_mono rows f g k le x y hx hy
+  have right := rank_mono rows f g (k+1) le x' y' hx' hy'
+  omega
+
 end Streaming

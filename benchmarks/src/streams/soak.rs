@@ -58,6 +58,42 @@ pub(super) struct Latency {
     pub max: u64,
 }
 
+impl Latency {
+    fn check(&self, count: u64) -> Result<()> {
+        ensure!(count > 0, "latency without samples");
+        // ceil(n * (1 - 1/d)) = n - floor(n/d), without overflow.
+        let mut previous = (0, 0);
+        for (rank, value) in [
+            (count - count / 2, self.p50),
+            (count - count / 20, self.p95),
+            (count - count / 100, self.p99),
+            (count, self.max),
+        ] {
+            ensure!(
+                previous.1 <= value && (previous.0 < rank || previous.1 == value),
+                "inconsistent latency ranks"
+            );
+            ensure!(
+                value == ceiling(bucket(value)).min(self.max),
+                "latency is neither a bin ceiling nor the observed maximum"
+            );
+            previous = (rank, value);
+        }
+        Ok(())
+    }
+
+    // Even when the bin ceiling was capped, the reported value still
+    // belongs to that bin. Only a last rank forces the exact maximum.
+    fn p99_floor(&self, count: u64) -> u64 {
+        let index = bucket(self.p99);
+        if count < 100 || index == 0 {
+            self.p99
+        } else {
+            ceiling(index - 1) + 1
+        }
+    }
+}
+
 pub(super) struct Histogram {
     bins: Vec<u64>,
     count: u64,
@@ -427,10 +463,7 @@ impl Window {
                 "unexpected latency sample count"
             );
             if let Some(q) = latency {
-                ensure!(
-                    q.p50 <= q.p95 && q.p95 <= q.p99 && q.p99 <= q.max,
-                    "unordered latencies"
-                );
+                q.check(self.completed)?;
             }
         }
         Ok(())
