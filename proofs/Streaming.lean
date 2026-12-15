@@ -512,6 +512,42 @@ theorem post_alarm_labels (k row : Nat) (later : 512 + 16*k < row) :
   · simp only [List.length_drop, List.length_range]
   · omega
 
+-- Keep errors in order of receipt. No sorting or deduplication occurs in
+-- the queue: even an error tied with the one being evicted is a new answer.
+def recentErrors (window : Nat) (errors : List Int) :=
+  errors.drop (errors.length - window)
+
+-- Starting with just the retained queue and appending any new answers
+-- gives precisely the suffix obtained from the full history.
+theorem rolling_retention (window : Nat) (past more : List Int) :
+    recentErrors window (recentErrors window past ++ more) =
+      recentErrors window (past ++ more) := by
+  have le : past.length - window ≤ past.length := by omega
+  unfold recentErrors
+  simp only [List.length_append, List.length_drop]
+  rw [← List.drop_append_of_le_length le, List.drop_drop]
+  congr 1
+  omega
+
+-- Even if we know the answers later, restricting a replay to what was
+-- in hand at issue recovers the same ordered queue and hence the same rank.
+theorem rolling_at_issue (window : Nat) (past future : List Int) (rank : List Int → Int) :
+    rank (recentErrors window ((past ++ future).take past.length)) =
+      rank (recentErrors window past) ∧
+    (recentErrors window past).length = min window past.length := by
+  constructor
+  · rw [List.take_left]
+  · simp only [recentErrors, List.length_drop]
+    omega
+
+-- With one question per row and a delay h, at most h-1 earlier answers
+-- can still be outstanding when the k-th comparable question is asked.
+-- This also bounds how many warm-up bands may be missing across a restart.
+theorem band_history_bounds (k h available : Nat) (answered : available < k)
+    (pending : k - 1 - available < h) :
+    (k ≤ 19 → available < 19) ∧ (19 + h ≤ k → 19 ≤ available) := by
+  omega
+
 -- Symmetric 90% band: pay for width and for distance outside the band.
 -- Use the same integer millionths as for the rounded absolute errors.
 def bandScore (r : Int) (errors : List Int) :=
